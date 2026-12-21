@@ -1445,8 +1445,9 @@ class EditorActivity : Activity() {
     }
 
     private fun cleanupIncompleteExports() {
+        if (ExportCoordinator.transformer != null) return
         runCatching { File(cacheDir, "processed_export_frames").deleteRecursively() }
-        runCatching { File(filesDir, "exports").listFiles()?.filter { it.isFile && it.name.endsWith(".partial") }?.forEach { it.delete() } }
+        runCatching { File(filesDir, "exports").listFiles()?.filter { it.isFile }?.forEach { it.delete() } }
         if (Build.VERSION.SDK_INT >= 29) runCatching {
             val collection = MediaStore.Video.Media.EXTERNAL_CONTENT_URI
             val projection = arrayOf(MediaStore.Video.Media._ID)
