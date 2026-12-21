@@ -19,8 +19,6 @@ import android.graphics.drawable.RippleDrawable
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
-import android.os.Handler
-import android.os.Looper
 import android.graphics.drawable.BitmapDrawable
 import android.text.InputType
 import android.text.TextUtils
