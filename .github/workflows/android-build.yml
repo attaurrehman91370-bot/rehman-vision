@@ -29,13 +29,13 @@ jobs:
         with:
           gradle-version: '9.3.1'
 
-      - name: Set up Android SDK
-        uses: android-actions/setup-android@v3
-
       - name: Install Android SDK 37
         run: |
-          yes | sdkmanager --licenses
-          sdkmanager --install "platforms;android-37" "build-tools;36.0.0"
+          SDK_ROOT="${ANDROID_HOME:-/usr/local/lib/android/sdk}"
+          SDKMANAGER="$(find "$SDK_ROOT/cmdline-tools" -type f -name sdkmanager | sort -V | tail -n 1)"
+          test -n "$SDKMANAGER"
+          yes | "$SDKMANAGER" --licenses
+          "$SDKMANAGER" --install "platforms;android-37" "build-tools;36.0.0"
 
       - name: Run Android Lint, compile APK, and run unit tests
         run: gradle --no-daemon :app:lintDebug :app:assembleDebug :app:testDebugUnitTest :app:compileDebugAndroidTestKotlin
