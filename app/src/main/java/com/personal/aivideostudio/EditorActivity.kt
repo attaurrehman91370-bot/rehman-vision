@@ -5,6 +5,8 @@ import android.app.ProgressDialog
 import android.content.Intent
 import android.media.MediaPlayer
 import android.media.MediaMetadataRetriever
+import android.media.MediaExtractor
+import android.media.MediaFormat
 import android.media.PlaybackParams
 import android.graphics.Bitmap
 import android.graphics.Matrix
@@ -32,7 +34,6 @@ import androidx.media3.effect.OverlaySettings
 import androidx.media3.effect.MatrixTransformation
 import androidx.media3.effect.Presentation
 import androidx.media3.effect.RgbFilter
-import androidx.media3.effect.ScaleAndRotateTransformation
 import androidx.media3.effect.SpeedChangeEffect
 import androidx.media3.transformer.EditedMediaItem
 import androidx.media3.transformer.EditedMediaItemSequence
@@ -100,7 +101,6 @@ class EditorActivity : Activity() {
     private var contrast = 100
     private var saturation = 100
     private val splitMarkers = mutableListOf<Long>()
-    private var toolName = "Keyframe"
     private var activeTransformer: Transformer? = null
     private var exportDialog: ProgressDialog? = null
     private val exportProgressHandler = Handler(Looper.getMainLooper())
@@ -299,7 +299,6 @@ class EditorActivity : Activity() {
 
 
     private fun openTool(name: String) {
-        toolName = name
         val panel = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(dp(8), dp(6), dp(8), dp(6)); setBackgroundColor(tile) }
         panel.addView(LinearLayout(this).apply {
             gravity = Gravity.CENTER_VERTICAL
@@ -420,7 +419,6 @@ class EditorActivity : Activity() {
                 isLooping = !isVoice
                 setOnPreparedListener { mp ->
                     mp.setVolume(if (audioMuted) 0f else if (isVoice) voiceVolume else audioVolume, if (audioMuted) 0f else if (isVoice) voiceVolume else audioVolume)
-                    runCatching { mp.playbackParams = PlaybackParams().setSpeed(playbackSpeed) }
                     val videoPosition = (videoView?.currentPosition ?: trimStartMs) - trimStartMs
                     if (videoView?.isPlaying == true) {
                         mp.seekTo(videoPosition.coerceAtLeast(0))
@@ -512,6 +510,20 @@ class EditorActivity : Activity() {
         addPreviewOverlays()
         applyAspectRatio()
         preview.contentDescription="Video preview. Ratio "+aspectRatio+". Filter "+filterPreset+". Effect "+fxPreset
+    }
+
+    private fun hasAudioTrack(uri: Uri): Boolean {
+        val extractor = MediaExtractor()
+        return try {
+            extractor.setDataSource(this, uri, null)
+            (0 until extractor.trackCount).any { index ->
+                extractor.getTrackFormat(index).getString(MediaFormat.KEY_MIME)?.startsWith("audio/") == true
+            }
+        } catch (_: Exception) {
+            false
+        } finally {
+            runCatching { extractor.release() }
+        }
     }
 
     private fun exportProject() {
@@ -690,14 +702,15 @@ class EditorActivity : Activity() {
                         }
                     })))
                 }
-                val speedPair = if (isVideo && playbackSpeed != 1f && !audioMuted) {
+                val hasSourceAudio = isVideo && hasAudioTrack(uri)
+                val speedPair = if (isVideo && playbackSpeed != 1f && !audioMuted && hasSourceAudio) {
                     Effects.createExperimentalSpeedChangingEffect(object : SpeedProvider {
                         override fun getSpeed(timeUs: Long) = playbackSpeed.coerceIn(0.25f, 4f)
                         override fun getNextSpeedChangeTimeUs(timeUs: Long) = C.TIME_UNSET
                     })
                 } else null
                 if (speedPair != null) segmentEffects.add(speedPair.second)
-                if (isVideo && playbackSpeed != 1f && audioMuted) segmentEffects.add(SpeedChangeEffect(playbackSpeed.coerceIn(0.25f, 4f)))
+                if (isVideo && playbackSpeed != 1f && (audioMuted || !hasSourceAudio)) segmentEffects.add(SpeedChangeEffect(playbackSpeed.coerceIn(0.25f, 4f)))
                 val item = EditedMediaItem.Builder(mediaBuilder.build())
                     .setFrameRate(30)
                     .setRemoveAudio(isVideo && audioMuted)
@@ -845,8 +858,6 @@ class EditorActivity : Activity() {
         }
     }
 
-    private fun exportPlaceholderAnchor() = Unit
-
     private fun openSheet() {
         sheet?.let { root.removeView(it); sheet=null; render(); return }
         val p=LinearLayout(this).apply { orientation=LinearLayout.VERTICAL; setPadding(dp(7),dp(5),dp(7),dp(5)); setBackgroundColor(tile) }
@@ -918,7 +929,6 @@ class EditorActivity : Activity() {
         if(i>=0) frames[i]=frames[i].copy(easing=e)
         saveDraft();announce("$e interpolation selected")
     }
-    private fun split(){ saveSnapshot(); announce("Split point marked at "+clock(playhead)+". Media clip splitting requires an imported source clip.") ; window.decorView.performHapticFeedback(HapticFeedbackConstants.LONG_PRESS) }
     private fun move(delta:Long){
         val lower = trimStartMs.toLong().coerceAtLeast(0L)
         val upper = trimEndMs.takeIf { it > 0 }?.toLong() ?: Long.MAX_VALUE
@@ -966,7 +976,6 @@ class EditorActivity : Activity() {
             audioPlayer?.let {
                 runCatching {
                     it.setVolume(if (audioMuted) 0f else audioVolume, if (audioMuted) 0f else audioVolume)
-                    it.playbackParams = PlaybackParams().setSpeed(playbackSpeed)
                     it.seekTo((video.currentPosition - trimStartMs).coerceAtLeast(0))
                     it.start()
                 }
