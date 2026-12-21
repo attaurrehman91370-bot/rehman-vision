@@ -117,6 +117,7 @@ class EditorActivity : Activity() {
     private var timeLabel: TextView? = null
     private val playbackHandler = Handler(Looper.getMainLooper())
     private var previewMediaUris: List<Uri> = emptyList()
+    private var savedMediaOrder: List<String> = emptyList()
     private var currentPreviewIndex = 0
     private var previewPlaying = false
     private var imagePreviewStartedAt = 0L
@@ -310,11 +311,15 @@ class EditorActivity : Activity() {
             if (i == 0 && previewMediaUris.isNotEmpty()) {
                 val clipButtons = LinearLayout(this@EditorActivity).apply { gravity = Gravity.CENTER_VERTICAL }
                 previewMediaUris.forEachIndexed { clipIndex, _ ->
+                    val group = LinearLayout(this@EditorActivity).apply { gravity = Gravity.CENTER_VERTICAL }
                     val chip = button("Clip ${clipIndex + 1}" + if (clipIndex == currentPreviewIndex) " ✓" else "", "Select clip ${clipIndex + 1}") {
                         selectPreviewClip(clipIndex)
                     }
                     chip.background = shape(if (clipIndex == currentPreviewIndex) 0xff315b45.toInt() else 0xff303038.toInt())
-                    clipButtons.addView(chip, lp(dp(82), dp(34)))
+                    group.addView(chip, lp(dp(78), dp(34)))
+                    group.addView(button("←", "Move clip ${clipIndex + 1} earlier") { movePreviewClip(clipIndex, -1) }, lp(dp(32), dp(34)))
+                    group.addView(button("→", "Move clip ${clipIndex + 1} later") { movePreviewClip(clipIndex, 1) }, lp(dp(32), dp(34)))
+                    clipButtons.addView(group, lp(-2, dp(36)))
                 }
                 row.addView(HorizontalScrollView(this@EditorActivity).apply { isHorizontalScrollBarEnabled = false; addView(clipButtons) }, LinearLayout.LayoutParams(0, dp(36), 1f))
             } else {
@@ -619,7 +624,7 @@ class EditorActivity : Activity() {
 
     private fun exportProject() {
         if (activeTransformer != null) { announce("An export is already running."); return }
-        val uris = intent.getStringArrayListExtra(EXTRA_MEDIA_URIS).orEmpty()
+        val uris = if (previewMediaUris.isNotEmpty()) previewMediaUris.map { it.toString() } else intent.getStringArrayListExtra(EXTRA_MEDIA_URIS).orEmpty()
         val mediaSources = uris.filter { raw ->
             val type = contentResolver.getType(Uri.parse(raw)) ?: ""
             type.startsWith("video/") || type.startsWith("image/")
@@ -1077,6 +1082,33 @@ class EditorActivity : Activity() {
         return ((trim.endMs - trim.startMs).coerceAtLeast(1) / playbackSpeed.coerceIn(0.25f, 4f)).toLong().coerceAtLeast(1L)
     }
 
+    private fun movePreviewClip(index: Int, direction: Int) {
+        val destination = (index + direction).coerceIn(0, previewMediaUris.lastIndex)
+        if (destination == index) {
+            announce("Clip is already at that end of the sequence.")
+            return
+        }
+        val selectedUri = previewMediaUris.getOrNull(currentPreviewIndex)
+        val reordered = previewMediaUris.toMutableList()
+        val moved = reordered.removeAt(index)
+        reordered.add(destination, moved)
+        previewMediaUris = reordered
+        savedMediaOrder = previewMediaUris.map { it.toString() }
+        currentPreviewIndex = selectedUri?.let { previewMediaUris.indexOf(it) }?.takeIf { it >= 0 } ?: destination
+        currentClipTimelineStartMs = (0 until currentPreviewIndex).sumOf { clipDurationMs(it) }
+        playhead = currentClipTimelineStartMs
+        val trim = clipTrimFor(currentPreviewIndex)
+        trimStartMs = trim.startMs
+        trimEndMs = trim.endMs
+        previewPlaying = false
+        playbackHandler.removeCallbacks(playbackTicker)
+        videoView?.pause()
+        displayPreviewMedia(currentPreviewIndex, false)
+        saveDraft()
+        render()
+        announce("Clip order updated. Clip ${destination + 1} is now in the new position.")
+    }
+
     private fun selectPreviewClip(index: Int) {
         if (index !in previewMediaUris.indices) return
         previewPlaying = false
@@ -1098,13 +1130,18 @@ class EditorActivity : Activity() {
     }
 
     private fun attachMediaPreview(): Boolean {
-        previewMediaUris = intent.getStringArrayListExtra(EXTRA_MEDIA_URIS).orEmpty()
+        val incomingMedia = intent.getStringArrayListExtra(EXTRA_MEDIA_URIS).orEmpty()
             .map { Uri.parse(it) }
             .filter { uri ->
                 val type = contentResolver.getType(uri) ?: ""
                 type.startsWith("video/") || type.startsWith("image/")
             }
-        if (previewMediaUris.isEmpty()) return false
+        if (incomingMedia.isEmpty()) return false
+        val incomingByUri = incomingMedia.associateBy { it.toString() }
+        previewMediaUris = if (savedMediaOrder.isNotEmpty()) {
+            savedMediaOrder.mapNotNull { incomingByUri[it] } + incomingMedia.filter { it.toString() !in savedMediaOrder }
+        } else incomingMedia
+        savedMediaOrder = previewMediaUris.map { it.toString() }
         val firstVideoUri = previewMediaUris.firstOrNull { contentResolver.getType(it)?.startsWith("video/") == true }
         firstVideoUri?.let { uri ->
             val key = uri.toString()
@@ -1335,7 +1372,7 @@ class EditorActivity : Activity() {
     private fun saveDraft(){
         val a=JSONArray()
         frames.forEach{a.put(JSONObject().put("timeMs",it.time).put("scale",it.zoom).put("posX",it.x).put("posY",it.y).put("rotation",it.rotation).put("opacity",it.opacity).put("easing",it.easing))}
-        draftPreferences().edit().putString("keyframes",a.toString()).putLong("playhead",playhead).putInt("scale",scale).putInt("x",xPos).putInt("y",yPos).putInt("rotation",rotation).putInt("opacity",opacity).putString("selectedEasing",selectedEasing).putInt("trimStartMs",trimStartMs).putInt("trimEndMs",trimEndMs).putFloat("playbackSpeed",playbackSpeed).putFloat("audioVolume",audioVolume).putBoolean("audioMuted",audioMuted).putString("audioUri",audioUri).putString("voiceUri",voiceUri).putString("exportResolution",exportResolution).putFloat("voiceVolume",voiceVolume).putString("overlayUri",overlayUri).putString("textOverlay",textOverlay).putInt("textSizeSp",textSizeSp).putString("aspectRatio",aspectRatio).putString("filterPreset",filterPreset).putString("fxPreset",fxPreset).putInt("brightness",brightness).putInt("contrast",contrast).putInt("saturation",saturation) .putString("splitMarkers",JSONArray(splitMarkers).toString()).putString("clipTrims",JSONObject().apply { clipTrims.forEach { (key, trim) -> put(key, JSONObject().put("start", trim.startMs).put("end", trim.endMs)) } }.toString()).apply()
+        draftPreferences().edit().putString("keyframes",a.toString()).putLong("playhead",playhead).putInt("scale",scale).putInt("x",xPos).putInt("y",yPos).putInt("rotation",rotation).putInt("opacity",opacity).putString("selectedEasing",selectedEasing).putInt("trimStartMs",trimStartMs).putInt("trimEndMs",trimEndMs).putFloat("playbackSpeed",playbackSpeed).putFloat("audioVolume",audioVolume).putBoolean("audioMuted",audioMuted).putString("audioUri",audioUri).putString("voiceUri",voiceUri).putString("exportResolution",exportResolution).putFloat("voiceVolume",voiceVolume).putString("overlayUri",overlayUri).putString("textOverlay",textOverlay).putInt("textSizeSp",textSizeSp).putString("aspectRatio",aspectRatio).putString("filterPreset",filterPreset).putString("fxPreset",fxPreset).putInt("brightness",brightness).putInt("contrast",contrast).putInt("saturation",saturation) .putString("splitMarkers",JSONArray(splitMarkers).toString()).putString("clipTrims",JSONObject().apply { clipTrims.forEach { (key, trim) -> put(key, JSONObject().put("start", trim.startMs).put("end", trim.endMs)) } }.toString()).putString("mediaOrder",JSONArray(previewMediaUris.map { it.toString() }).toString()).apply()
     }
     private fun draftPreferences() = getSharedPreferences("vcs_editor_draft_"+(intent.getStringExtra(EXTRA_PROJECT_ID) ?: "unsaved"), MODE_PRIVATE)
     private fun loadDraft(){
@@ -1344,6 +1381,7 @@ class EditorActivity : Activity() {
         trimStartMs=p.getInt("trimStartMs",0);trimEndMs=p.getInt("trimEndMs",0);playbackSpeed=p.getFloat("playbackSpeed",1f);audioVolume=p.getFloat("audioVolume",1f);audioMuted=p.getBoolean("audioMuted",false);audioUri=p.getString("audioUri",null);voiceUri=p.getString("voiceUri",null);exportResolution=p.getString("exportResolution","1080p") ?: "1080p";voiceVolume=p.getFloat("voiceVolume",1f);audioUri?.let { prepareAudioTrack(Uri.parse(it), false) };voiceUri?.let { prepareAudioTrack(Uri.parse(it), true) };overlayUri=p.getString("overlayUri",null);textOverlay=p.getString("textOverlay","") ?: "";textSizeSp=p.getInt("textSizeSp",22);aspectRatio=p.getString("aspectRatio","9:16") ?: "9:16";filterPreset=p.getString("filterPreset","Original") ?: "Original";fxPreset=p.getString("fxPreset","None") ?: "None";brightness=p.getInt("brightness",0);contrast=p.getInt("contrast",100);saturation=p.getInt("saturation",100)
         runCatching { val a=JSONArray(p.getString("splitMarkers","[]")); for(i in 0 until a.length()) splitMarkers.add(a.getLong(i)) }
         runCatching { val o=JSONObject(p.getString("clipTrims","{}")); val keys=o.keys(); while(keys.hasNext()){val key=keys.next();val item=o.getJSONObject(key);clipTrims[key]=ClipTrim(item.optInt("start",0),item.optInt("end",0))} }
+        runCatching { val a=JSONArray(p.getString("mediaOrder","[]")); savedMediaOrder=(0 until a.length()).map { a.getString(it) } }
         runCatching{val a=JSONArray(p.getString("keyframes","[]"));for(i in 0 until a.length()){val o=a.getJSONObject(i);frames.add(Frame(o.getLong("timeMs"),o.getInt("scale"),o.getInt("posX"),o.getInt("posY"),o.getInt("rotation"),o.getInt("opacity"),o.optString("easing","Linear")))}}
     }
     private fun button(text:String,desc:String,click:()->Unit)=Button(this).apply{
