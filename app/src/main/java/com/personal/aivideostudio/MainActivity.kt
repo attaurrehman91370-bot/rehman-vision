@@ -219,7 +219,10 @@ class MainActivity : ComponentActivity() {
 
     override fun onResume() {
         super.onResume()
-        if (::store.isInitialized && !settingsPrefs.getString("update.pending_uri", null).isNullOrBlank()) installPendingUpdate()
+        if (::store.isInitialized) {
+            checkCompletedUpdateDownload()
+            if (!settingsPrefs.getString("update.pending_uri", null).isNullOrBlank()) installPendingUpdate()
+        }
         if (::store.isInitialized) {
             val id = editorReturnProjectId
             if (id != null) {
@@ -234,6 +237,29 @@ class MainActivity : ComponentActivity() {
         if (downloadReceiverRegistered) runCatching { unregisterReceiver(updateDownloadReceiver) }
         super.onDestroy()
         ioExecutor.shutdown()
+    }
+
+    private fun checkCompletedUpdateDownload() {
+        val id = settingsPrefs.getLong("update.download_id", -1L)
+        if (id <= 0L || !settingsPrefs.getString("update.pending_uri", null).isNullOrBlank()) return
+        runCatching {
+            val manager = getSystemService(android.app.DownloadManager::class.java)
+            manager.query(android.app.DownloadManager.Query().setFilterById(id))?.use { cursor ->
+                if (cursor.moveToFirst()) {
+                    when (cursor.getInt(cursor.getColumnIndexOrThrow(android.app.DownloadManager.COLUMN_STATUS))) {
+                        android.app.DownloadManager.STATUS_SUCCESSFUL -> {
+                            manager.getUriForDownloadedFile(id)?.let { uri ->
+                                settingsPrefs.edit().putString("update.pending_uri", uri.toString()).apply()
+                            }
+                        }
+                        android.app.DownloadManager.STATUS_FAILED -> {
+                            settingsPrefs.edit().remove("update.download_id").apply()
+                            AlertDialog.Builder(this).setTitle("Update download failed").setMessage("The update could not be downloaded. Check your connection and try again.").setPositiveButton("OK", null).show()
+                        }
+                    }
+                }
+            }
+        }
     }
 
     private fun createPreUpdateBackup(): File {
