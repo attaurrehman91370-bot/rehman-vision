@@ -118,6 +118,10 @@ class MainActivity : ComponentActivity() {
         AccessibilityHelper.announce(root, if (granted) "Update notifications enabled" else "Notification permission not granted")
         render()
     }
+    private val microphonePermissionLauncher = registerForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
+        AccessibilityHelper.announce(root, if (granted) "Microphone permission granted" else "Microphone permission not granted")
+        render()
+    }
     private val themeImagePicker = registerForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri ->
         if (uri != null) {
             runCatching { contentResolver.takePersistableUriPermission(uri, Intent.FLAG_GRANT_READ_URI_PERMISSION) }
@@ -261,12 +265,15 @@ class MainActivity : ComponentActivity() {
     override fun onDestroy() {
         if (downloadReceiverRegistered) runCatching { unregisterReceiver(updateDownloadReceiver) }
         super.onDestroy()
-        ioExecutor.shutdown()
-        cachedThemeImageBitmap?.recycle()
+        ioExecutor.shutdownNow()
+        thumbnailHandler.removeCallbacksAndMessages(null)
+        cachedThemeImageBitmap?.takeIf { !it.isRecycled }?.recycle()
         cachedThemeImageBitmap = null
         cachedThemeImageUri = null
         thumbnailExecutor.shutdownNow()
         thumbnailRequests.clear()
+        thumbnailCache.snapshot().values.forEach { bitmap -> if (!bitmap.isRecycled) runCatching { bitmap.recycle() } }
+        thumbnailCache.evictAll()
     }
 
     private fun checkCompletedUpdateDownload() {
@@ -389,8 +396,8 @@ class MainActivity : ComponentActivity() {
             }
             Screen.SETTINGS -> content.addView(buildSettings(), FrameLayout.LayoutParams(MATCH, MATCH))
         }
-        bottomNav.visibility = if (screen == Screen.HOME) View.VISIBLE else View.GONE
-        if (screen == Screen.HOME) updateNav()
+        bottomNav.visibility = if (screen == Screen.HOME || screen == Screen.SETTINGS) View.VISIBLE else View.GONE
+        if (screen == Screen.HOME || screen == Screen.SETTINGS) updateNav()
         applyInsets()
     }
 
@@ -795,21 +802,23 @@ class MainActivity : ComponentActivity() {
         bottomNav.removeAllViews()
         val tabHeight = dp(64)
         bottomNav.addView(
-            navTab(R.drawable.ic_projects, R.string.tab_projects, R.string.tab_projects_desc, tab == Tab.PROJECTS) {
+            navTab(R.drawable.ic_projects, R.string.tab_projects, R.string.tab_projects_desc, screen == Screen.HOME && tab == Tab.PROJECTS) {
+                screen = Screen.HOME
                 tab = Tab.PROJECTS
                 render()
             },
             LinearLayout.LayoutParams(0, tabHeight, 1f)
         )
         bottomNav.addView(
-            navTab(R.drawable.ic_recent, R.string.tab_recent, R.string.tab_recent_desc, tab == Tab.RECENT) {
+            navTab(R.drawable.ic_recent, R.string.tab_recent, R.string.tab_recent_desc, screen == Screen.HOME && tab == Tab.RECENT) {
+                screen = Screen.HOME
                 tab = Tab.RECENT
                 render()
             },
             LinearLayout.LayoutParams(0, tabHeight, 1f)
         )
         bottomNav.addView(
-            navTab(R.drawable.ic_settings, R.string.tab_settings, R.string.tab_settings_desc, false) {
+            navTab(R.drawable.ic_settings, R.string.tab_settings, R.string.tab_settings_desc, screen == Screen.SETTINGS) {
                 navigateTo(Screen.SETTINGS)
             },
             LinearLayout.LayoutParams(0, tabHeight, 1f)
