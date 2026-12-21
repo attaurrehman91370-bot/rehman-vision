@@ -1628,7 +1628,7 @@ class EditorActivity : Activity() {
         var settingsDialog: AlertDialog? = null
         optionRow("Resolution", listOf("720p", "1080p", "4K"), { exportResolution }) { exportResolution = it; exportBitrateOverride = 0; preferSoftwareEncoder = false }
         optionRow("Frame rate", listOf("24fps", "30fps", "60fps"), { "${exportFrameRate}fps" }) { exportFrameRate = it.removeSuffix("fps").toInt(); exportBitrateOverride = 0; preferSoftwareEncoder = false }
-        optionRow("Quality", listOf("Standard", "High", "Maximum"), { exportQuality }) { exportQuality = it; exportBitrateOverride = 0; preferSoftwareEncoder = false }
+        optionRow("Quality", listOf("Standard", "High", "Max"), { exportQuality }) { exportQuality = it; exportBitrateOverride = 0; preferSoftwareEncoder = false }
         optionRow("Codec", listOf("H.264 Compatible", "H.265/HEVC"), { exportCodec }) { exportCodec = it; exportBitrateOverride = 0; preferSoftwareEncoder = false }
         val bitrateRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
         val bitrateValue = TextView(this).apply { textSize = 15f; setTextColor(Color.WHITE); gravity = Gravity.CENTER; contentDescription = "Custom bitrate" }
