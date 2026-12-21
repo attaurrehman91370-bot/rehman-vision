@@ -1748,7 +1748,7 @@ class EditorActivity : Activity() {
                     activeTransformer = null; ExportCoordinator.finish(); ExportService.finish(applicationContext)
                     restorePreviewDecodersAfterExport(); progress.dismiss(); testImage.delete(); output.delete()
                     if (wasCancelled) announce("Encoder self-test cancelled.")
-                    else showExportErrorSheet("Encoder test failed", exportException.message ?: "The device encoder failed the 2-second test.")
+                    else showExportErrorSheet("Encoder test failed", userFacingExportFailure(exportException))
                 }
             }
             val transformer = Transformer.Builder(this)
@@ -1764,7 +1764,7 @@ class EditorActivity : Activity() {
             runCatching { ExportDiagnostics.write(this, "ENCODER SELF-TEST START", failure) }
             activeTransformer = null; ExportCoordinator.finish(); ExportService.finish(applicationContext)
             restorePreviewDecodersAfterExport(); testImage.delete(); output.delete()
-            showExportErrorSheet("Encoder test could not start", failure.message ?: failure.javaClass.simpleName)
+            showExportErrorSheet("Encoder test could not start", userFacingExportFailure(failure))
         }
     }
 
@@ -1788,6 +1788,23 @@ class EditorActivity : Activity() {
         clipboard?.setPrimaryClip(android.content.ClipData.newPlainText("Vision Craft Studio export log", content))
         announce("Export error log copied to clipboard.")
         Toast.makeText(this, "Export log copied.", Toast.LENGTH_SHORT).show()
+    }
+
+    private fun userFacingExportFailure(error: Throwable): String {
+        val raw = error.message.orEmpty()
+        val detail = raw.take(350)
+        return when {
+            error is OutOfMemoryError -> "Not enough memory to prepare or encode this project. Close other apps, then retry at 720p Safe Mode."
+            error is SecurityException -> "A selected clip or audio file is no longer accessible. Re-import that media and try again."
+            raw.contains("no space", true) || raw.contains("storage", true) ->
+                "Not enough free storage to finish the export. Free space and retry. Details: ${detail}"
+            raw.contains("decoder", true) || raw.contains("decode", true) ->
+                "The device could not decode one of the selected clips. Re-import or replace the affected clip. Details: ${detail}"
+            raw.contains("codec", true) || raw.contains("encoder", true) ->
+                "The device video encoder could not process the selected settings. Retry with H.264 Safe Mode. Details: ${detail}"
+            raw.isNotBlank() -> detail
+            else -> "Export failed (${error.javaClass.simpleName}). Open or copy the error log for details."
+        }
     }
 
     private fun showExportErrorSheet(title: String, reason: String) {
@@ -1869,7 +1886,7 @@ class EditorActivity : Activity() {
             exportPreviewBitmap = null
             runCatching { cleanupIncompleteExports() }
             announce("Export preparation failed. Retry at 720p, 30fps, Standard quality.")
-            showExportErrorSheet("Export could not be prepared", error.message ?: "The device ran out of memory or could not prepare the video.")
+            showExportErrorSheet("Export could not be prepared", userFacingExportFailure(error))
         }
     }
 
@@ -2459,7 +2476,7 @@ class EditorActivity : Activity() {
                         return
                     }
                     val reason = exportException.message ?: "The device encoder could not process this export."
-                    showExportErrorSheet("Export failed", reason)
+                    showExportErrorSheet("Export failed", userFacingExportFailure(exportException))
                 } catch (failure: Throwable) {
                     runCatching { ExportDiagnostics.write(this@EditorActivity, "MEDIA3 ERROR CALLBACK", failure) }
                     activeTransformer = null; isExporting = false
@@ -2501,7 +2518,7 @@ class EditorActivity : Activity() {
             exportDialog?.dismiss()
             exportDialog = null
             output.delete()
-            showExportErrorSheet("Export could not start", it.message ?: "The device encoder could not start this export.")
+            showExportErrorSheet("Export could not start", userFacingExportFailure(it))
         }
     }
 
