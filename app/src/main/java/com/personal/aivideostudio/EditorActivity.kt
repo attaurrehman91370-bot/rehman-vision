@@ -1997,7 +1997,7 @@ class EditorActivity : Activity() {
             return
         }
         runCatching {
-            val outputUri: Uri
+            var outputUri: Uri? = null
             if (android.os.Build.VERSION.SDK_INT >= 29) {
                 val values = ContentValues().apply {
                     put(MediaStore.Video.Media.DISPLAY_NAME, file.name)
@@ -2007,7 +2007,7 @@ class EditorActivity : Activity() {
                 }
                 outputUri = contentResolver.insert(MediaStore.Video.Media.EXTERNAL_CONTENT_URI, values)
                     ?: throw IllegalStateException("Could not create Movies output entry")
-                contentResolver.openOutputStream(outputUri)?.use { target -> file.inputStream().use { it.copyTo(target) } }
+                contentResolver.openOutputStream(outputUri!!)?.use { target -> file.inputStream().use { it.copyTo(target) } }
                     ?: throw IllegalStateException("Could not write exported video")
                 values.clear()
                 values.put(MediaStore.Video.Media.IS_PENDING, 0)
@@ -2023,22 +2023,21 @@ class EditorActivity : Activity() {
             Toast.makeText(applicationContext, "Video saved to Movies/VisionCraftStudio.", Toast.LENGTH_LONG).show()
             if (!isFinishing && !isDestroyed) {
                 announce("Export complete. Video saved.")
-                AlertDialog.Builder(this)
-                    .setTitle("Export complete")
-                    .setMessage("Your video is saved in Movies/VisionCraftStudio.")
-                    .setPositiveButton("Share") { _, _ ->
-                        startActivity(Intent.createChooser(Intent(Intent.ACTION_SEND).apply {
-                            type = "video/mp4"
-                            putExtra(Intent.EXTRA_STREAM, outputUri)
-                            addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
-                        }, "Share exported video"))
-                    }
-                    .setNegativeButton("Done", null)
-                    .show()
+                val previewPanel = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(dp(12), dp(8), dp(12), dp(8)); setBackgroundColor(0xff0c0c0f.toInt()) }
+                val videoPreview = VideoView(this).apply { setVideoURI(outputUri); contentDescription = "Preview of exported video"; setOnPreparedListener { player -> player.isLooping = true; player.setVolume(0f, 0f); start() } }
+                previewPanel.addView(videoPreview, LinearLayout.LayoutParams(-1, dp(220)))
+                val info = TextView(this).apply { setTextColor(Color.WHITE); textSize = 13f; text = "${file.length() / 1048576f} MB · ${exportResolution} · ${exportFrameRate}fps · MP4 H.264\\nSaved to Movies/VisionCraftStudio"; contentDescription = text }
+                previewPanel.addView(info, lp(-1, dp(56)))
+                val dialog = AlertDialog.Builder(this).setTitle("Export complete").setView(previewPanel)
+                    .setPositiveButton("Share", null).setNegativeButton("Done", null).create()
+                dialog.setOnShowListener { dialog.getButton(AlertDialog.BUTTON_POSITIVE).apply { contentDescription = "Share exported video"; minHeight = dp(48); setOnClickListener { startActivity(Intent.createChooser(Intent(Intent.ACTION_SEND).apply { type = "video/mp4"; putExtra(Intent.EXTRA_STREAM, outputUri); addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION) }, "Share exported video")) } }; dialog.getButton(AlertDialog.BUTTON_NEGATIVE).contentDescription = "Done" }
+                dialog.setOnDismissListener { videoPreview.stopPlayback() }
+                dialog.show()
             } else {
                 ExportService.complete(applicationContext)
             }
         }.onFailure {
+            outputUri?.let { runCatching { contentResolver.delete(it, null, null) } }
             Toast.makeText(this, "Export completed but saving failed: " + (it.message ?: "Unknown error"), Toast.LENGTH_LONG).show()
         }
     }
@@ -2581,7 +2580,7 @@ class EditorActivity : Activity() {
         val trims=JSONObject().apply{clipTrims.forEach{(key,value)->put(key,JSONObject().put("startMs",value.startMs).put("endMs",value.endMs))}}
         val splits=JSONObject().apply{clipSplits.forEach{(key,value)->put(key,JSONArray(value))}}
         val keyframes=JSONArray().apply{frames.forEach{put(JSONObject().put("timeMs",it.time).put("zoom",it.zoom).put("x",it.x).put("y",it.y).put("rotation",it.rotation).put("opacity",it.opacity).put("easing",it.easing))}}
-        return JSONObject().put("schemaVersion",2).put("playheadMs",playhead).put("selectedClipIndex",currentPreviewIndex).put("mediaOrder",JSONArray(previewMediaUris.map{it.toString()})).put("keyframes",keyframes).put("trimStartMs",trimStartMs).put("trimEndMs",trimEndMs).put("scale",scale).put("x",xPos).put("y",yPos).put("rotation",rotation).put("opacity",opacity).put("selectedEasing",selectedEasing).put("splitMarkers",JSONArray(splitMarkers)).put("clipTrims",trims).put("clipSplits",splits).put("audio",JSONObject().put("musicUri",audioUri).put("voiceUri",voiceUri).put("musicVolume",audioVolume).put("voiceVolume",voiceVolume).put("musicStartMs",audioStartMs).put("voiceStartMs",voiceStartMs).put("sfxUri",sfxUri).put("sfxVolume",sfxVolume).put("sfxStartMs",sfxStartMs).put("muted",audioMuted)).put("overlayUri",overlayUri).put("text",JSONObject().put("content",textOverlay).put("sizeSp",textSizeSp).put("captions",toolSettings.optJSONArray("text.captions")?:JSONArray()).put("srt",toolSettings.optString("text.srt",""))).put("filter",filterPreset).put("fx",fxPreset).put("adjust",JSONObject().put("brightness",brightness).put("contrast",contrast).put("saturation",saturation)).put("ratio",aspectRatio).put("speed",playbackSpeed).put("exportResolution",exportResolution).put("toolSettings",JSONObject(toolSettings.toString()))
+        return JSONObject().put("schemaVersion",2).put("playheadMs",playhead).put("selectedClipIndex",currentPreviewIndex).put("mediaOrder",JSONArray(previewMediaUris.map{it.toString()})).put("keyframes",keyframes).put("trimStartMs",trimStartMs).put("trimEndMs",trimEndMs).put("scale",scale).put("x",xPos).put("y",yPos).put("rotation",rotation).put("opacity",opacity).put("selectedEasing",selectedEasing).put("splitMarkers",JSONArray(splitMarkers)).put("clipTrims",trims).put("clipSplits",splits).put("audio",JSONObject().put("musicUri",audioUri).put("voiceUri",voiceUri).put("musicVolume",audioVolume).put("voiceVolume",voiceVolume).put("musicStartMs",audioStartMs).put("voiceStartMs",voiceStartMs).put("sfxUri",sfxUri).put("sfxVolume",sfxVolume).put("sfxStartMs",sfxStartMs).put("muted",audioMuted)).put("overlayUri",overlayUri).put("text",JSONObject().put("content",textOverlay).put("sizeSp",textSizeSp).put("captions",toolSettings.optJSONArray("text.captions")?:JSONArray()).put("srt",toolSettings.optString("text.srt",""))).put("filter",filterPreset).put("fx",fxPreset).put("adjust",JSONObject().put("brightness",brightness).put("contrast",contrast).put("saturation",saturation)).put("ratio",aspectRatio).put("speed",playbackSpeed).put("exportResolution",exportResolution).put("exportFrameRate",exportFrameRate).put("exportQuality",exportQuality).put("toolSettings",JSONObject(toolSettings.toString()))
     }
     private fun saveDraft(){
         val a=JSONArray()
@@ -2666,6 +2665,8 @@ class EditorActivity : Activity() {
         aspectRatio = project.optString("ratio", aspectRatio)
         playbackSpeed = project.optDouble("speed", playbackSpeed.toDouble()).toFloat()
         exportResolution = project.optString("exportResolution", exportResolution)
+        exportFrameRate = project.optInt("exportFrameRate", exportFrameRate).coerceIn(24, 60)
+        exportQuality = project.optString("exportQuality", exportQuality)
         project.optJSONObject("toolSettings")?.let { saved ->
             val existingKeys = mutableListOf<String>()
             val existingIterator = toolSettings.keys()
