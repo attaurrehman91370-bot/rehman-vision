@@ -123,6 +123,8 @@ class EditorActivity : Activity() {
     private var imagePreviewBaseTime = 0L
     private var currentClipTimelineStartMs = 0L
     private var currentPreviewSourceStartMs = 0L
+    private var currentPreviewSourceEndMs = 0L
+    private val clipTrims = mutableMapOf<String, ClipTrim>()
     private val imagePreviewDurationMs = 5000L
     private val playbackTicker = object : Runnable {
         override fun run() {
@@ -167,7 +169,8 @@ class EditorActivity : Activity() {
     private val redo = ArrayDeque<State>()
     private val tracks = listOf("Main Video", "Overlay / PiP", "Text / Captions", "FX", "Music", "SFX / Voiceover")
     data class Frame(val time: Long, val zoom: Int, val x: Int, val y: Int, val rotation: Int, val opacity: Int, val easing: String)
-    data class State(val zoom: Int, val x: Int, val y: Int, val rotation: Int, val opacity: Int, val time: Long, val easing: String, val frames: List<Frame>, val trimStart: Int, val trimEnd: Int, val speed: Float, val volume: Float, val muted: Boolean, val audio: String?, val overlay: String?, val text: String, val textSize: Int, val ratio: String, val filter: String, val fx: String, val brightness: Int, val contrast: Int, val saturation: Int, val splits: List<Long>, val voice: String?, val resolution: String, val voiceVol: Float)
+    data class ClipTrim(val startMs: Int, val endMs: Int)
+    data class State(val zoom: Int, val x: Int, val y: Int, val rotation: Int, val opacity: Int, val time: Long, val easing: String, val frames: List<Frame>, val trimStart: Int, val trimEnd: Int, val speed: Float, val volume: Float, val muted: Boolean, val audio: String?, val overlay: String?, val text: String, val textSize: Int, val ratio: String, val filter: String, val fx: String, val brightness: Int, val contrast: Int, val saturation: Int, val splits: List<Long>, val voice: String?, val resolution: String, val voiceVol: Float, val clipTrims: Map<String, ClipTrim>)
     companion object { const val EXTRA_PROJECT_ID = "project_id"; const val EXTRA_PROJECT_TITLE = "project_title"; const val EXTRA_MEDIA_URIS = "media_uris"; private const val REQUEST_AUDIO = 4101; private const val REQUEST_OVERLAY = 4102; private const val REQUEST_VOICE = 4103 }
     private val bg = 0xff0c0c0f.toInt()
     private val tile = 0xff17171c.toInt()
@@ -304,7 +307,19 @@ class EditorActivity : Activity() {
                 }
             }
             clip.background=shape(when(i){2->0xff3b4cca.toInt();3->0xff4c1d95.toInt();4,5->0xff0f766e.toInt();else->0xff303038.toInt()})
-            row.addView(clip,lp(dp(220),dp(34)))
+            if (i == 0 && previewMediaUris.isNotEmpty()) {
+                val clipButtons = LinearLayout(this@EditorActivity).apply { gravity = Gravity.CENTER_VERTICAL }
+                previewMediaUris.forEachIndexed { clipIndex, _ ->
+                    val chip = button("Clip ${clipIndex + 1}" + if (clipIndex == currentPreviewIndex) " ✓" else "", "Select clip ${clipIndex + 1}") {
+                        selectPreviewClip(clipIndex)
+                    }
+                    chip.background = shape(if (clipIndex == currentPreviewIndex) 0xff315b45.toInt() else 0xff303038.toInt())
+                    clipButtons.addView(chip, lp(dp(82), dp(34)))
+                }
+                row.addView(HorizontalScrollView(this@EditorActivity).apply { isHorizontalScrollBarEnabled = false; addView(clipButtons) }, LinearLayout.LayoutParams(0, dp(36), 1f))
+            } else {
+                row.addView(clip,lp(dp(220),dp(34)))
+            }
             rows.addView(row,lp(-1,dp(42)))
         }
         scroll.addView(rows)
@@ -333,19 +348,40 @@ class EditorActivity : Activity() {
         }, lp(-1, dp(42)))
         when (name) {
             "Edit" -> {
-                val duration = (videoView?.duration?.takeIf { it > 0 } ?: firstVideoDurationMs()).coerceAtLeast(1)
+                val selectedUri = previewMediaUris.getOrNull(currentPreviewIndex)?.toString()
+                val duration = (selectedUri?.let { mediaDurationMs(Uri.parse(it)) } ?: firstVideoDurationMs().toLong()).coerceIn(1L, Int.MAX_VALUE.toLong()).toInt()
+                val firstVideoIndex = previewMediaUris.indexOfFirst { contentResolver.getType(it)?.startsWith("video/") == true }
+                val savedTrim = selectedUri?.let { clipTrims[it] }
+                if (savedTrim != null) {
+                    trimStartMs = savedTrim.startMs
+                    trimEndMs = savedTrim.endMs
+                } else if (currentPreviewIndex == firstVideoIndex) {
+                    trimStartMs = trimStartMs.coerceIn(0, duration)
+                    trimEndMs = trimEndMs.takeIf { it > 0 }?.coerceIn(trimStartMs + 1, duration) ?: duration
+                } else {
+                    trimStartMs = 0
+                    trimEndMs = duration
+                }
+                panel.addView(label("Editing clip ${currentPreviewIndex + 1} of ${previewMediaUris.size}",12,Color.LTGRAY))
                 panel.addView(toolSlider("Trim start", 0, duration, trimStartMs.coerceIn(0,duration), { clock(it.toLong()) }) {
                     trimStartMs = it.coerceAtMost((trimEndMs - 100).coerceAtLeast(0))
-                    if (playhead < trimStartMs) { playhead = trimStartMs.toLong(); videoView?.seekTo(trimStartMs) }
+                    selectedUri?.let { key -> clipTrims[key] = ClipTrim(trimStartMs, trimEndMs) }
+                    if (playhead < currentClipTimelineStartMs + trimStartMs) { playhead = currentClipTimelineStartMs + trimStartMs; videoView?.seekTo(trimStartMs) }
                     saveDraft()
                 })
                 panel.addView(toolSlider("Trim end", 1, duration, trimEndMs.coerceIn(1,duration), { clock(it.toLong()) }) {
                     trimEndMs = it.coerceAtLeast(trimStartMs + 100).coerceAtMost(duration)
-                    if (playhead > trimEndMs) { playhead = trimEndMs.toLong(); videoView?.seekTo(trimEndMs) }
+                    selectedUri?.let { key -> clipTrims[key] = ClipTrim(trimStartMs, trimEndMs) }
                     saveDraft()
                 })
-                panel.addView(button("Reset Trim", "Reset clip trim points") { saveSnapshot(); trimStartMs=0;trimEndMs=duration;saveDraft();openTool("Edit") }, lp(-1,dp(42)))
-                panel.addView(label("Trim applies to preview playback. Export trimming still needs render integration.",11,Color.LTGRAY))
+                panel.addView(button("Reset Trim", "Reset selected clip trim points") {
+                    saveSnapshot()
+                    trimStartMs = 0
+                    trimEndMs = duration
+                    selectedUri?.let { key -> clipTrims[key] = ClipTrim(0, duration) }
+                    saveDraft();openTool("Edit")
+                }, lp(-1,dp(42)))
+                panel.addView(label("Trim is saved separately for each selected clip and applied during export.",11,Color.LTGRAY))
             }
             "Split" -> {
                 panel.addView(label("Playhead: " + clock(playhead),12,Color.WHITE))
@@ -701,8 +737,11 @@ class EditorActivity : Activity() {
                     }
                 }.getOrDefault(5000L)
             } else 5000L
-            val clipStart = if (mediaIndex == mediaSources.indexOf(sourceVideo)) firstClipStart else 0L
-            val clipEnd = if (mediaIndex == mediaSources.indexOf(sourceVideo)) firstClipEnd else duration.coerceAtLeast(1L)
+            val savedTrim = clipTrims[raw]
+            val isFirstVideo = mediaIndex == mediaSources.indexOf(sourceVideo)
+            val clipStart = (savedTrim?.startMs?.toLong() ?: if (isFirstVideo) firstClipStart else 0L).coerceIn(0L, duration.coerceAtLeast(2L) - 1L)
+            val defaultEnd = if (isFirstVideo) firstClipEnd else duration.coerceAtLeast(1L)
+            val clipEnd = (savedTrim?.endMs?.takeIf { it > 0 }?.toLong() ?: defaultEnd).coerceIn(clipStart + 1L, duration.coerceAtLeast(clipStart + 1L))
             val clipTimelineOffset = sequenceOffsetMs
             val splitPoints = if (mediaIndex == mediaSources.indexOf(sourceVideo) && isVideo) {
                 splitMarkers.filter { it > clipStart && it < clipEnd }.distinct().sorted()
@@ -1000,6 +1039,54 @@ class EditorActivity : Activity() {
         voicePlayer?.let { runCatching { it.seekTo((playhead - currentClipTimelineStartMs).coerceAtLeast(0).toInt()) } }
         timeLabel?.text=clock(playhead);applyInterpolatedTransform();applyFadeEffect();saveDraft();announce("Playhead "+clock(playhead))
     }
+    private fun mediaDurationMs(uri: Uri): Long {
+        if ((contentResolver.getType(uri) ?: "").startsWith("image/")) return imagePreviewDurationMs
+        return runCatching {
+            MediaMetadataRetriever().let { retriever ->
+                try {
+                    retriever.setDataSource(this, uri)
+                    retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_DURATION)?.toLongOrNull() ?: 5000L
+                } finally { retriever.release() }
+            }
+        }.getOrDefault(5000L).coerceAtLeast(1L)
+    }
+
+    private fun clipTrimFor(index: Int, durationMs: Long = mediaDurationMs(previewMediaUris[index])): ClipTrim {
+        val key = previewMediaUris[index].toString()
+        clipTrims[key]?.let { return ClipTrim(it.startMs.coerceIn(0, durationMs.toInt()), it.endMs.coerceIn(it.startMs + 1, durationMs.toInt())) }
+        val firstVideoIndex = previewMediaUris.indexOfFirst { contentResolver.getType(it)?.startsWith("video/") == true }
+        if (index == firstVideoIndex) {
+            val start = trimStartMs.coerceIn(0, durationMs.toInt() - 1)
+            val end = trimEndMs.takeIf { it > start }?.coerceAtMost(durationMs.toInt()) ?: durationMs.toInt()
+            return ClipTrim(start, end)
+        }
+        return ClipTrim(0, durationMs.toInt())
+    }
+
+    private fun clipDurationMs(index: Int): Long {
+        if (index !in previewMediaUris.indices) return 0L
+        val duration = mediaDurationMs(previewMediaUris[index])
+        val trim = clipTrimFor(index, duration)
+        return ((trim.endMs - trim.startMs).coerceAtLeast(1) / playbackSpeed.coerceIn(0.25f, 4f)).toLong().coerceAtLeast(1L)
+    }
+
+    private fun selectPreviewClip(index: Int) {
+        if (index !in previewMediaUris.indices) return
+        previewPlaying = false
+        playbackHandler.removeCallbacks(playbackTicker)
+        videoView?.pause()
+        audioPlayer?.pause()
+        voicePlayer?.pause()
+        currentPreviewIndex = index
+        currentClipTimelineStartMs = (0 until index).sumOf { clipDurationMs(it) }
+        playhead = currentClipTimelineStartMs
+        displayPreviewMedia(index, false)
+        timeLabel?.text = clock(playhead)
+        saveDraft()
+        announce("Selected clip ${index + 1} of ${previewMediaUris.size}")
+        render()
+    }
+
     private fun attachMediaPreview(): Boolean {
         previewMediaUris = intent.getStringArrayListExtra(EXTRA_MEDIA_URIS).orEmpty()
             .map { Uri.parse(it) }
@@ -1030,9 +1117,10 @@ class EditorActivity : Activity() {
                 mp.setVolume(if (audioMuted) 0f else 1f, if (audioMuted) 0f else 1f)
                 val duration = mp.duration.coerceAtLeast(1)
                 val firstVideo = previewMediaUris.take(index).none { contentResolver.getType(it)?.startsWith("video/") == true }
-                currentPreviewSourceStartMs = if (firstVideo) trimStartMs.toLong() else 0L
-                if (firstVideo && trimEndMs <= 0) trimEndMs = duration
-                val startAt = if (firstVideo) trimStartMs else 0
+                val clipTrim = clipTrimFor(index, duration.toLong())
+                currentPreviewSourceStartMs = clipTrim.startMs.toLong()
+                currentPreviewSourceEndMs = clipTrim.endMs.toLong()
+                val startAt = clipTrim.startMs
                 playerView.seekTo(startAt.coerceIn(0, duration - 1))
                 runCatching { mp.playbackParams = PlaybackParams().setSpeed(playbackSpeed) }
                 if (autoplay && previewPlaying) {
@@ -1088,14 +1176,8 @@ class EditorActivity : Activity() {
             announce("Preview finished.")
             return
         }
-        val completedDuration = if (imagePreviewView != null) {
-            imagePreviewDurationMs
-        } else {
-            val videoDuration = videoView?.duration?.takeIf { it > 0 }?.toLong() ?: 0L
-            val firstVideo = previewMediaUris.take(currentPreviewIndex).none { contentResolver.getType(it)?.startsWith("video/") == true }
-            if (firstVideo && trimEndMs > trimStartMs) (trimEndMs - trimStartMs).toLong() else videoDuration
-        }
-        currentClipTimelineStartMs += (completedDuration / playbackSpeed.coerceIn(0.25f, 4f)).toLong()
+        val completedDuration = clipDurationMs(currentPreviewIndex)
+        currentClipTimelineStartMs += completedDuration
         playhead = currentClipTimelineStartMs
         currentPreviewIndex = next
         displayPreviewMedia(currentPreviewIndex, true)
@@ -1225,15 +1307,15 @@ class EditorActivity : Activity() {
     }
 
     private fun applyTransform(){ val target=canvasContainer; if(target!=null){target.scaleX=scale/100f;target.scaleY=scale/100f;target.rotation=rotation.toFloat();target.alpha=opacity/100f;target.translationX=dp(xPos).toFloat();target.translationY=dp(yPos).toFloat()} }
-    private fun state()=State(scale,xPos,yPos,rotation,opacity,playhead,selectedEasing,frames.toList(),trimStartMs,trimEndMs,playbackSpeed,audioVolume,audioMuted,audioUri,overlayUri,textOverlay,textSizeSp,aspectRatio,filterPreset,fxPreset,brightness,contrast,saturation,splitMarkers.toList(),voiceUri,exportResolution,voiceVolume)
+    private fun state()=State(scale,xPos,yPos,rotation,opacity,playhead,selectedEasing,frames.toList(),trimStartMs,trimEndMs,playbackSpeed,audioVolume,audioMuted,audioUri,overlayUri,textOverlay,textSizeSp,aspectRatio,filterPreset,fxPreset,brightness,contrast,saturation,splitMarkers.toList(),voiceUri,exportResolution,voiceVolume,clipTrims.toMap())
     private fun saveSnapshot(){undo.addLast(state());if(undo.size>40)undo.removeFirst();redo.clear()}
-    private fun restore(s:State){scale=s.zoom;xPos=s.x;yPos=s.y;rotation=s.rotation;opacity=s.opacity;playhead=s.time;selectedEasing=s.easing;frames.clear();frames.addAll(s.frames);trimStartMs=s.trimStart;trimEndMs=s.trimEnd;playbackSpeed=s.speed;audioVolume=s.volume;audioMuted=s.muted;audioUri=s.audio;voiceUri=s.voice;exportResolution=s.resolution;voiceVolume=s.voiceVol;audioUri?.let { prepareAudioTrack(Uri.parse(it), false) } ?: run { audioPlayer?.release();audioPlayer=null };voiceUri?.let { prepareAudioTrack(Uri.parse(it), true) } ?: run { voicePlayer?.release();voicePlayer=null };overlayUri=s.overlay;textOverlay=s.text;textSizeSp=s.textSize;aspectRatio=s.ratio;filterPreset=s.filter;fxPreset=s.fx;brightness=s.brightness;contrast=s.contrast;saturation=s.saturation;splitMarkers.clear();splitMarkers.addAll(s.splits);saveDraft();render()}
+    private fun restore(s:State){scale=s.zoom;xPos=s.x;yPos=s.y;rotation=s.rotation;opacity=s.opacity;playhead=s.time;selectedEasing=s.easing;frames.clear();frames.addAll(s.frames);trimStartMs=s.trimStart;trimEndMs=s.trimEnd;playbackSpeed=s.speed;audioVolume=s.volume;audioMuted=s.muted;audioUri=s.audio;voiceUri=s.voice;exportResolution=s.resolution;voiceVolume=s.voiceVol;audioUri?.let { prepareAudioTrack(Uri.parse(it), false) } ?: run { audioPlayer?.release();audioPlayer=null };voiceUri?.let { prepareAudioTrack(Uri.parse(it), true) } ?: run { voicePlayer?.release();voicePlayer=null };overlayUri=s.overlay;textOverlay=s.text;textSizeSp=s.textSize;aspectRatio=s.ratio;filterPreset=s.filter;fxPreset=s.fx;brightness=s.brightness;contrast=s.contrast;saturation=s.saturation;splitMarkers.clear();splitMarkers.addAll(s.splits);clipTrims.clear();clipTrims.putAll(s.clipTrims);saveDraft();render()}
     private fun undoEdit(){if(undo.isNotEmpty()){redo.addLast(state());restore(undo.removeLast())}}
     private fun redoEdit(){if(redo.isNotEmpty()){undo.addLast(state());restore(redo.removeLast())}}
     private fun saveDraft(){
         val a=JSONArray()
         frames.forEach{a.put(JSONObject().put("timeMs",it.time).put("scale",it.zoom).put("posX",it.x).put("posY",it.y).put("rotation",it.rotation).put("opacity",it.opacity).put("easing",it.easing))}
-        draftPreferences().edit().putString("keyframes",a.toString()).putLong("playhead",playhead).putInt("scale",scale).putInt("x",xPos).putInt("y",yPos).putInt("rotation",rotation).putInt("opacity",opacity).putString("selectedEasing",selectedEasing).putInt("trimStartMs",trimStartMs).putInt("trimEndMs",trimEndMs).putFloat("playbackSpeed",playbackSpeed).putFloat("audioVolume",audioVolume).putBoolean("audioMuted",audioMuted).putString("audioUri",audioUri).putString("voiceUri",voiceUri).putString("exportResolution",exportResolution).putFloat("voiceVolume",voiceVolume).putString("overlayUri",overlayUri).putString("textOverlay",textOverlay).putInt("textSizeSp",textSizeSp).putString("aspectRatio",aspectRatio).putString("filterPreset",filterPreset).putString("fxPreset",fxPreset).putInt("brightness",brightness).putInt("contrast",contrast).putInt("saturation",saturation).putString("splitMarkers",JSONArray(splitMarkers).toString()).apply()
+        draftPreferences().edit().putString("keyframes",a.toString()).putLong("playhead",playhead).putInt("scale",scale).putInt("x",xPos).putInt("y",yPos).putInt("rotation",rotation).putInt("opacity",opacity).putString("selectedEasing",selectedEasing).putInt("trimStartMs",trimStartMs).putInt("trimEndMs",trimEndMs).putFloat("playbackSpeed",playbackSpeed).putFloat("audioVolume",audioVolume).putBoolean("audioMuted",audioMuted).putString("audioUri",audioUri).putString("voiceUri",voiceUri).putString("exportResolution",exportResolution).putFloat("voiceVolume",voiceVolume).putString("overlayUri",overlayUri).putString("textOverlay",textOverlay).putInt("textSizeSp",textSizeSp).putString("aspectRatio",aspectRatio).putString("filterPreset",filterPreset).putString("fxPreset",fxPreset).putInt("brightness",brightness).putInt("contrast",contrast).putInt("saturation",saturation) .putString("splitMarkers",JSONArray(splitMarkers).toString()).putString("clipTrims",JSONObject().apply { clipTrims.forEach { (key, trim) -> put(key, JSONObject().put("start", trim.startMs).put("end", trim.endMs)) } }.toString()).apply()
     }
     private fun draftPreferences() = getSharedPreferences("vcs_editor_draft_"+(intent.getStringExtra(EXTRA_PROJECT_ID) ?: "unsaved"), MODE_PRIVATE)
     private fun loadDraft(){
@@ -1241,6 +1323,7 @@ class EditorActivity : Activity() {
         playhead=p.getLong("playhead",0);scale=p.getInt("scale",100);xPos=p.getInt("x",0);yPos=p.getInt("y",0);rotation=p.getInt("rotation",0);opacity=p.getInt("opacity",100);selectedEasing=p.getString("selectedEasing","Linear") ?: "Linear"
         trimStartMs=p.getInt("trimStartMs",0);trimEndMs=p.getInt("trimEndMs",0);playbackSpeed=p.getFloat("playbackSpeed",1f);audioVolume=p.getFloat("audioVolume",1f);audioMuted=p.getBoolean("audioMuted",false);audioUri=p.getString("audioUri",null);voiceUri=p.getString("voiceUri",null);exportResolution=p.getString("exportResolution","1080p") ?: "1080p";voiceVolume=p.getFloat("voiceVolume",1f);audioUri?.let { prepareAudioTrack(Uri.parse(it), false) };voiceUri?.let { prepareAudioTrack(Uri.parse(it), true) };overlayUri=p.getString("overlayUri",null);textOverlay=p.getString("textOverlay","") ?: "";textSizeSp=p.getInt("textSizeSp",22);aspectRatio=p.getString("aspectRatio","9:16") ?: "9:16";filterPreset=p.getString("filterPreset","Original") ?: "Original";fxPreset=p.getString("fxPreset","None") ?: "None";brightness=p.getInt("brightness",0);contrast=p.getInt("contrast",100);saturation=p.getInt("saturation",100)
         runCatching { val a=JSONArray(p.getString("splitMarkers","[]")); for(i in 0 until a.length()) splitMarkers.add(a.getLong(i)) }
+        runCatching { val o=JSONObject(p.getString("clipTrims","{}")); val keys=o.keys(); while(keys.hasNext()){val key=keys.next();val item=o.getJSONObject(key);clipTrims[key]=ClipTrim(item.optInt("start",0),item.optInt("end",0))} }
         runCatching{val a=JSONArray(p.getString("keyframes","[]"));for(i in 0 until a.length()){val o=a.getJSONObject(i);frames.add(Frame(o.getLong("timeMs"),o.getInt("scale"),o.getInt("posX"),o.getInt("posY"),o.getInt("rotation"),o.getInt("opacity"),o.optString("easing","Linear")))}}
     }
     private fun button(text:String,desc:String,click:()->Unit)=Button(this).apply{
