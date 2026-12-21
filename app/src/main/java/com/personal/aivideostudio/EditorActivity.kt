@@ -167,6 +167,7 @@ class EditorActivity : Activity() {
     private var opacity = 100
     private var step = 1
     private var sheet: View? = null
+    private var sheetTrigger: View? = null
     private var activeToolName: String = ""
     private val toolSettings = JSONObject()
     private var selectedEasing = "Linear"
@@ -351,6 +352,7 @@ class EditorActivity : Activity() {
 
 
     private fun openTool(name: String) {
+        sheetTrigger = currentFocus
         activeToolName = name
         val panel = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(dp(8), dp(6), dp(8), dp(6)); setBackgroundColor(bg) }
         panel.addView(LinearLayout(this).apply {
@@ -529,7 +531,7 @@ class EditorActivity : Activity() {
         val row=LinearLayout(this).apply{gravity=Gravity.CENTER_VERTICAL}
         val readout=button(toolSettings.optInt(key,initial).toString()+unit,title+" exact value. Tap to enter a number"){
             val field=EditText(this).apply{inputType=InputType.TYPE_CLASS_NUMBER or InputType.TYPE_NUMBER_FLAG_SIGNED or InputType.TYPE_NUMBER_FLAG_DECIMAL;setText(toolSettings.optInt(key,initial).toString());selectAll()}
-            AlertDialog.Builder(this).setTitle("Set "+title).setView(field).setNegativeButton("Cancel",null).setPositiveButton("Apply"){_,_->field.text.toString().toFloatOrNull()?.toInt()?.let{v->val n=v.coerceIn(min,max);putSetting(key,n);text=n.toString()+unit;announce(title+" "+n+unit)}}.show()
+            AlertDialog.Builder(this).setTitle("Set "+title).setView(field).setNegativeButton("Cancel",null).setPositiveButton("Apply"){_,_->field.text.toString().toFloatOrNull()?.toInt()?.let{v->val n=v.coerceIn(min,max);putSetting(key,n);readout.text=n.toString()+unit;announce(title+" "+n+unit)}}.show()
         }
         fun update(delta:Int){val n=(toolSettings.optInt(key,initial)+delta).coerceIn(min,max);putSetting(key,n);readout.text=n.toString()+unit;readout.contentDescription=title+" "+n+unit;announce(title+" "+n+unit)}
         row.addView(button("+","Increase "+title){update(stepSize)},lp(dp(56),dp(52)));row.addView(readout,LinearLayout.LayoutParams(0,dp(52),1f));row.addView(button("−","Decrease "+title){update(-stepSize)},lp(dp(56),dp(52)))
@@ -1098,7 +1100,7 @@ class EditorActivity : Activity() {
         return box
     }
     private fun refreshSheet(){ sheet=null; openSheet() }
-    private fun closeSheet(){ sheet?.let{root.removeView(it)};sheet=null;render();announce(activeToolName + " controls closed.") }
+    private fun closeSheet(){ sheet?.let{root.removeView(it)};sheet=null;render();sheetTrigger?.requestFocus();sheetTrigger?.sendAccessibilityEvent(android.view.accessibility.AccessibilityEvent.TYPE_VIEW_FOCUSED);announce(activeToolName + " controls closed.") }
     private fun toggleFrame(){
         saveSnapshot()
         val index=frames.indexOfFirst{it.time==playhead}
