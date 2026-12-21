@@ -61,8 +61,8 @@ internal object ExportDiagnostics {
         target.writeText(report)
     }
 
-    fun capturePreviousProcessExit(context: Context) {
-        if (Build.VERSION.SDK_INT < 30) return
+    fun capturePreviousProcessExit(context: Context): Boolean {
+        if (Build.VERSION.SDK_INT < 30) return false
         try {
             val manager = context.getSystemService(Context.ACTIVITY_SERVICE) as ActivityManager
             val exit = manager.getHistoricalProcessExitReasons(context.packageName, 0, 8)
@@ -71,9 +71,9 @@ internal object ExportDiagnostics {
                         it.reason == android.app.ApplicationExitInfo.REASON_CRASH ||
                         it.reason == android.app.ApplicationExitInfo.REASON_LOW_MEMORY ||
                         it.reason == android.app.ApplicationExitInfo.REASON_ANR
-                } ?: return
+                } ?: return false
             val prefs = context.getSharedPreferences("export_diagnostics", Context.MODE_PRIVATE)
-            if (exit.timestamp <= prefs.getLong("last_exit_timestamp", 0L)) return
+            if (exit.timestamp <= prefs.getLong("last_exit_timestamp", 0L)) return false
             val trace = runCatching {
                 exit.traceInputStream?.use { input ->
                     val buffer = ByteArray(65_536)
@@ -95,8 +95,10 @@ internal object ExportDiagnostics {
                 }
             })
             prefs.edit().putLong("last_exit_timestamp", exit.timestamp).apply()
+            return true
         } catch (failure: Throwable) {
             runCatching { write(context, "PREVIOUS PROCESS EXIT CAPTURE", failure) }
+            return false
         }
     }
 
