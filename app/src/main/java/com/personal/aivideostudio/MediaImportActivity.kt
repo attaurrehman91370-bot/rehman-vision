@@ -9,6 +9,9 @@ import android.content.Intent
 import android.content.pm.PackageManager
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
+import android.util.LruCache
+import android.os.Handler
+import android.os.Looper
 import android.graphics.Color
 import android.media.MediaMetadataRetriever
 import android.net.Uri
@@ -37,6 +40,8 @@ import com.personal.aivideostudio.ui.AccessibilityHelper
 import java.util.Locale
 import java.text.SimpleDateFormat
 import java.util.Date
+import java.util.concurrent.Executors
+import java.util.concurrent.ConcurrentHashMap
 
 private data class ImportMediaItem(
     val uri: Uri,
@@ -53,6 +58,12 @@ class MediaImportActivity : ComponentActivity() {
     }
 
     private val allItems = mutableListOf<ImportMediaItem>()
+    private val thumbnailExecutor = Executors.newFixedThreadPool(2)
+    private val thumbnailHandler = Handler(Looper.getMainLooper())
+    private val thumbnailRequests = ConcurrentHashMap.newKeySet<String>()
+    private val thumbnailCache = object : LruCache<String, Bitmap>(8 * 1024) {
+        override fun sizeOf(key: String, value: Bitmap): Int = value.byteCount / 1024
+    }
     private val selected = linkedMapOf<String, ImportMediaItem>()
     private var activeFilter = "All"
     private var activeAlbum = "All Albums"
@@ -66,6 +77,12 @@ class MediaImportActivity : ComponentActivity() {
     private lateinit var adapter: MediaAdapter
     private val permissionLauncher = registerForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) {
         if (hasMediaPermission()) loadMedia() else showPermissionMessage()
+    }
+
+    override fun onDestroy() {
+        thumbnailExecutor.shutdownNow()
+        thumbnailRequests.clear()
+        super.onDestroy()
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -316,8 +333,25 @@ class MediaImportActivity : ComponentActivity() {
             val preview = ImageView(this@MediaImportActivity).apply {
                 scaleType = ImageView.ScaleType.CENTER_CROP
                 contentDescription = item.name
-                setImageBitmap(loadThumbnail(item))
                 importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
+                tag = item.uri.toString()
+                val key = item.uri.toString()
+                val cached = thumbnailCache.get(key)
+                if (cached != null) {
+                    setImageBitmap(cached)
+                } else {
+                    setImageResource(android.R.drawable.ic_menu_gallery)
+                    if (thumbnailRequests.add(key)) {
+                        thumbnailExecutor.execute {
+                            val loaded = loadThumbnail(item)
+                            if (loaded != null) thumbnailCache.put(key, loaded)
+                            thumbnailRequests.remove(key)
+                            thumbnailHandler.post {
+                                if (!isFinishing && !isDestroyed && tag == key && loaded != null) setImageBitmap(loaded)
+                            }
+                        }
+                    }
+                }
             }
             frame.addView(preview, FrameLayout.LayoutParams(-1, dp(104)))
             val index = selected.keys.indexOf(item.uri.toString())
