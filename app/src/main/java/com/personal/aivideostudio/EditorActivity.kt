@@ -537,7 +537,7 @@ class EditorActivity : Activity() {
                 val delta = frame.time - playhead
                 move(delta)
                 scale = frame.zoom; xPos = frame.x; yPos = frame.y
-                rotation = frame.rotation; opacity = frame.opacity
+                this@EditorActivity.rotation = frame.rotation; opacity = frame.opacity
                 applyTransform()
                 announce("Keyframe " + (index + 1) + " at " + clock(frame.time))
             }.apply {
