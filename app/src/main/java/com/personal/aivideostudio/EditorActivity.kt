@@ -166,7 +166,7 @@ class EditorActivity : Activity() {
                     advancePreviewMedia()
                     return
                 }
-                playhead = currentClipTimelineStartMs + ((video.currentPosition - currentPreviewSourceStartMs).coerceAtLeast(0) / playbackSpeed.coerceIn(0.25f, 4f)).toLong()
+                playhead = currentClipTimelineStartMs + ((video.currentPosition - currentPreviewSourceStartMs).coerceAtLeast(0) / playbackSpeed.coerceIn(0.2f, 8f)).toLong()
             } else if (imagePreviewView != null) {
                 playhead = imagePreviewBaseTime + (android.os.SystemClock.elapsedRealtime() - imagePreviewStartedAt)
                 if (playhead >= imagePreviewBaseTime + clipDurationMs(currentPreviewIndex)) {
@@ -457,7 +457,7 @@ class EditorActivity : Activity() {
             "Split" -> {
                 val selectedUri = previewMediaUris.getOrNull(currentPreviewIndex)?.toString()
                 val selectedSplits = selectedUri?.let { clipSplits.getOrPut(it) { mutableListOf() } } ?: splitMarkers
-                val localPlayhead = currentPreviewSourceStartMs + ((playhead - currentClipTimelineStartMs).coerceAtLeast(0) * playbackSpeed.coerceIn(0.25f,4f)).toLong()
+                val localPlayhead = currentPreviewSourceStartMs + ((playhead - currentClipTimelineStartMs).coerceAtLeast(0) * playbackSpeed.coerceIn(0.2f,8f)).toLong()
                 panel.addView(label("Clip ${currentPreviewIndex + 1} · Playhead: " + clock(playhead),12,Color.WHITE))
                 panel.addView(button("Add Split Here","Add split marker to selected clip at playhead") {
                     if (selectedUri == null || contentResolver.getType(Uri.parse(selectedUri))?.startsWith("video/") != true) {
@@ -615,16 +615,18 @@ class EditorActivity : Activity() {
     }
     private fun numericStepper(title:String,key:String,initial:Int,min:Int,max:Int,unit:String,pills:List<Int>):View{
         val box=LinearLayout(this).apply{orientation=LinearLayout.VERTICAL;setPadding(0,dp(4),0,dp(4))}
+        fun display(v:Int)=if(key=="speed.speed")String.format(java.util.Locale.US,"%.1fx",v/100f) else v.toString()+unit
+        fun parse(raw:String):Int?=raw.toFloatOrNull()?.let{if(key=="speed.speed")(it*100f).toInt() else it.toInt()}
         box.addView(label(title,12,Color.WHITE),lp(-1,dp(24)));var stepSize=pills.first()
         val row=LinearLayout(this).apply{gravity=Gravity.CENTER_VERTICAL}
-        lateinit var readout: Button
-        readout=button(toolSettings.optInt(key,initial).toString()+unit,title+" exact value. Tap to enter a number"){
-            val field=EditText(this).apply{inputType=InputType.TYPE_CLASS_NUMBER or InputType.TYPE_NUMBER_FLAG_SIGNED or InputType.TYPE_NUMBER_FLAG_DECIMAL;setText(toolSettings.optInt(key,initial).toString());selectAll()}
-            AlertDialog.Builder(this).setTitle("Set "+title).setView(field).setNegativeButton("Cancel",null).setPositiveButton("Apply"){_,_->field.text.toString().toFloatOrNull()?.toInt()?.let{v->val n=v.coerceIn(min,max);putSetting(key,n);readout.text=n.toString()+unit;announce(title+" "+n+unit)}}.show()
+        lateinit var readout:Button
+        readout=button(display(toolSettings.optInt(key,initial)),title+" exact value. Tap to enter"){
+            val field=EditText(this).apply{inputType=InputType.TYPE_CLASS_NUMBER or InputType.TYPE_NUMBER_FLAG_SIGNED or InputType.TYPE_NUMBER_FLAG_DECIMAL;setText(if(key=="speed.speed")String.format(java.util.Locale.US,"%.1f",toolSettings.optInt(key,initial)/100f) else toolSettings.optInt(key,initial).toString());selectAll()}
+            AlertDialog.Builder(this).setTitle("Set "+title).setView(field).setNegativeButton("Cancel",null).setPositiveButton("Apply"){_,_->parse(field.text.toString())?.let{v->val n=v.coerceIn(min,max);putSetting(key,n);readout.text=display(n);readout.contentDescription=title+" "+display(n);announce(title+" "+display(n))}}.show()
         }
-        fun update(delta:Int){val n=(toolSettings.optInt(key,initial)+delta).coerceIn(min,max);putSetting(key,n);readout.text=n.toString()+unit;readout.contentDescription=title+" "+n+unit;announce(title+" "+n+unit)}
+        fun update(delta:Int){val n=(toolSettings.optInt(key,initial)+delta).coerceIn(min,max);putSetting(key,n);readout.text=display(n);readout.contentDescription=title+" "+display(n);announce(title+" "+display(n))}
         row.addView(button("+","Increase "+title){update(stepSize)},lp(dp(56),dp(52)));row.addView(readout,LinearLayout.LayoutParams(0,dp(52),1f));row.addView(button("−","Decrease "+title){update(-stepSize)},lp(dp(56),dp(52)))
-        box.addView(row,lp(-1,dp(54)));val steps=LinearLayout(this).apply{gravity=Gravity.CENTER_VERTICAL};steps.addView(label("Step",10,Color.LTGRAY),lp(dp(42),dp(40)))
+        box.addView(row,lp(-1,dp(54)));val steps=LinearLayout(this).apply{gravity=Gravity.CENTER_VERTICAL};steps.addView(label("Step",10,Color.LTGRAY),lp(dp(42),dp(48)))
         pills.forEach{amount->steps.addView(button(if(amount==stepSize)"✓ "+amount else amount.toString(),"Set step "+amount){stepSize=amount;for(i in 1 until steps.childCount)(steps.getChildAt(i) as Button).text=if(pills[i-1]==stepSize)"✓ "+stepSize else pills[i-1].toString();announce(title+" step "+amount)},LinearLayout.LayoutParams(0,dp(48),1f))}
         box.addView(steps,lp(-1,dp(50)));return box
     }
@@ -663,7 +665,7 @@ class EditorActivity : Activity() {
             "Filter"->{pick("Filter","None","Cinematic","Warm","Cool","Vintage","Teal & Orange","B&W","Vivid");num("Intensity",100,0,100,"%",listOf(1,5,10))}
             "Adjust"->{listOf("Brightness","Contrast","Saturation","Exposure","Temperature","Tint","Highlights","Shadows","Sharpen","Vignette","Fade").forEach{num(it,if(it=="Contrast"||it=="Saturation")100 else 0,-100,200,"",listOf(1,5,10))}}
             "Ratio"->{pick("Aspect Ratio","9:16","16:9","1:1","4:5","4:3","21:9");pick("Canvas Background","Blur Low","Blur Medium","Blur High","Black","White","Navy","Purple","Gray","Green","Gradient 1","Gradient 2","Custom Image");panel.addView(button("Choose Background Image","Choose canvas image"){chooseFile("image/*",REQUEST_CANVAS)},lp(-1,dp(48)))}
-            "Speed"->{pick("Speed Preset","0.25x","0.5x","1x","1.5x","2x","4x");num("Speed",100,20,800,"%",listOf(1,5,10));pick("Speed Curve","None","Montage","Hero","Jump Cut")}
+            "Speed"->{pick("Speed Preset","0.25x","0.5x","1x","1.5x","2x","4x");num("Speed",100,20,800,"",listOf(10,50,100));pick("Speed Curve","None","Montage","Hero","Jump Cut")}
         }
     }
 
