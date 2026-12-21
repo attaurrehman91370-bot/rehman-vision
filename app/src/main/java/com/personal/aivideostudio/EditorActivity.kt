@@ -422,8 +422,8 @@ class EditorActivity : Activity() {
 
     private fun topBar() = LinearLayout(this).apply {
         gravity=Gravity.CENTER_VERTICAL
-        addView(button("Export", "Open export settings") { showExportSettings() }, LinearLayout.LayoutParams(0,dp(48),1f))
-        addView(button("$exportResolution · ${exportFrameRate}fps ▾","Open export settings") { showExportSettings() }, LinearLayout.LayoutParams(0,dp(44),2f))
+        addView(button("↑", "Open export settings") { showExportSettings() }.apply { background = GradientDrawable().apply { setColor(Color.WHITE); shape = GradientDrawable.OVAL }; setTextColor(Color.BLACK); textSize = 18f; minWidth = dp(48); minHeight = dp(48) }, LinearLayout.LayoutParams(0,dp(48),1f))
+        addView(button("$exportResolution · ${exportFrameRate}fps ▾","Open export settings") { showExportSettings() }.apply { background = GradientDrawable().apply { setColor(0xff17171c.toInt()); cornerRadius = dp(22).toFloat() } }, LinearLayout.LayoutParams(0,dp(44),2f))
         addView(button("✕","Save draft and close editor") { saveDraft(); announce("Draft saved."); finish() }, LinearLayout.LayoutParams(0,dp(48),1f))
     }
     private fun playback() = LinearLayout(this).apply {
