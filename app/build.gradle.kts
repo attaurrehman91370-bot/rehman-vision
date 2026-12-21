@@ -34,8 +34,8 @@ android {
         applicationId = "com.personal.aivideostudio"
         minSdk = 26
         targetSdk = 35
-        versionCode = 120181
-        versionName = "1.2.181"
+        versionCode = 120182
+        versionName = "1.2.182"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
@@ -44,7 +44,6 @@ android {
         sourceCompatibility = JavaVersion.VERSION_17
         targetCompatibility = JavaVersion.VERSION_17
     }
-
 
     buildFeatures {
         buildConfig = true
