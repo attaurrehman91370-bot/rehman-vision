@@ -272,13 +272,13 @@ class EditorActivity : Activity() {
     data class ClipTrim(val startMs: Int, val endMs: Int)
     data class State(val zoom: Int, val x: Int, val y: Int, val rotation: Int, val opacity: Int, val time: Long, val easing: String, val frames: List<Frame>, val trimStart: Int, val trimEnd: Int, val speed: Float, val volume: Float, val muted: Boolean, val audio: String?, val overlay: String?, val text: String, val textSize: Int, val ratio: String, val filter: String, val fx: String, val brightness: Int, val contrast: Int, val saturation: Int, val splits: List<Long>, val voice: String?, val resolution: String, val voiceVol: Float, val clipTrims: Map<String, ClipTrim>, val clipSplits: Map<String, List<Long>>, val settingsJson: String)
     companion object { const val EXTRA_PROJECT_ID = "project_id"; const val EXTRA_PROJECT_TITLE = "project_title"; const val EXTRA_MEDIA_URIS = "media_uris"; private const val REQUEST_AUDIO = 4101; private const val REQUEST_OVERLAY = 4102; private const val REQUEST_VOICE = 4103; private const val REQUEST_REPLACE = 4105; private const val REQUEST_CANVAS = 4106 }
-    private val bg = 0xff0c0c0f.toInt()
-    private val tile = 0xff17171c.toInt()
+    private val bg: Int get() = when (getSharedPreferences("vcs_settings", MODE_PRIVATE).getString("theme.mode", "Dark")) { "Black" -> Color.BLACK; "Light" -> 0xfff5f5f5.toInt(); else -> 0xff0c0c0f.toInt() }
+    private val tile: Int get() = if (getSharedPreferences("vcs_settings", MODE_PRIVATE).getString("theme.mode", "Dark") == "Light") 0xffe5e5e5.toInt() else 0xff17171c.toInt()
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        window.statusBarColor = Color.BLACK
-        window.navigationBarColor = Color.BLACK
+        window.statusBarColor = bg
+        window.navigationBarColor = bg
         WindowCompat.setDecorFitsSystemWindows(window, false)
         WindowCompat.getInsetsController(window, window.decorView).apply {
             isAppearanceLightStatusBars = false
@@ -287,7 +287,7 @@ class EditorActivity : Activity() {
         loadDraft()
         root = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            setBackgroundColor(Color.BLACK)
+            background = appThemeDrawable()
             setPadding(dp(8), dp(6), dp(8), dp(6))
         }
         setContentView(root)
@@ -2049,11 +2049,24 @@ class EditorActivity : Activity() {
         runCatching { val project=JSONObject(p.getString("projectJson","{}"));val saved=project.optJSONObject("toolSettings");saved?.keys()?.forEach{key->toolSettings.put(key,saved.get(key))} }
         runCatching{val a=JSONArray(p.getString("keyframes","[]"));for(i in 0 until a.length()){val o=a.getJSONObject(i);frames.add(Frame(o.getLong("timeMs"),o.getInt("scale"),o.getInt("posX"),o.getInt("posY"),o.getInt("rotation"),o.getInt("opacity"),o.optString("easing","Linear")))}}
     }
+    private fun appThemeTextColor(original: Int): Int =
+        if (getSharedPreferences("vcs_settings", MODE_PRIVATE).getString("theme.mode", "Dark") == "Light") {
+            when (original) { Color.WHITE -> Color.BLACK; Color.LTGRAY -> 0xff555555.toInt(); else -> original }
+        } else original
+
+    private fun appThemeDrawable(): android.graphics.drawable.Drawable {
+        val prefs = getSharedPreferences("vcs_settings", MODE_PRIVATE)
+        val slot = prefs.getInt("theme.active_slot", -1)
+        val raw = if (prefs.getString("theme.mode", "Dark") == "Custom" && slot in 0..4) prefs.getString("theme.slot.$slot", null) else null
+        val bitmap = raw?.let { value -> runCatching { contentResolver.openInputStream(Uri.parse(value))?.use { BitmapFactory.decodeStream(it) } }.getOrNull() }
+        return if (bitmap != null) android.graphics.drawable.BitmapDrawable(resources, bitmap).also { it.alpha = 150 } else android.graphics.drawable.ColorDrawable(bg)
+    }
+
     private fun button(text:String,desc:String,click:()->Unit)=Button(this).apply{
-        this.text=text;contentDescription=desc;isAllCaps=false;textSize=11f;minHeight=dp(48);minWidth=dp(48);setTextColor(Color.WHITE);background=shape(tile)
+        this.text=text;contentDescription=desc;isAllCaps=false;textSize=11f;minHeight=dp(48);minWidth=dp(48);setTextColor(appThemeTextColor(Color.WHITE));background=shape(tile)
         setOnClickListener{if(getSharedPreferences("vcs_settings",MODE_PRIVATE).getBoolean("accessibility.haptics",true))performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK);click()}
     }
-    private fun label(text:String,size:Int,color:Int)=TextView(this).apply{this.text=text;textSize=size.toFloat();setTextColor(color);contentDescription=text}
+    private fun label(text:String,size:Int,color:Int)=TextView(this).apply{this.text=text;textSize=size.toFloat();setTextColor(appThemeTextColor(color));contentDescription=text}
     private fun shape(color:Int)=GradientDrawable().apply{setColor(color);cornerRadius=dp(7).toFloat()}
     private fun lp(w:Int,h:Int)=LinearLayout.LayoutParams(w,h)
     private fun dp(v:Int)=(v*resources.displayMetrics.density).toInt()
