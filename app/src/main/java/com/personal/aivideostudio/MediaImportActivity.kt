@@ -226,12 +226,33 @@ class MediaImportActivity : ComponentActivity() {
         val row = scroll.getChildAt(0) as? LinearLayout ?: return
         row.removeAllViews()
         val albums = listOf("All Albums") + allItems.map { it.album }.distinct().sorted()
-        albums.forEach { album ->
-            row.addView(button(album, "Filter album $album") {
-                activeAlbum = album
-                refreshGrid()
-            }, LinearLayout.LayoutParams(-2, dp(42)).apply { rightMargin = dp(6) })
+        row.addView(button("Albums  ▦", "Open album grid") { showAlbumGrid(albums) }, LinearLayout.LayoutParams(-2, dp(42)).apply { rightMargin = dp(6) })
+        row.addView(button(activeAlbum, "Current album filter: $activeAlbum") { showAlbumGrid(albums) }, LinearLayout.LayoutParams(-2, dp(42)))
+    }
+
+    private fun showAlbumGrid(albums: List<String>) {
+        val albumGrid = GridView(this).apply {
+            numColumns = 2
+            horizontalSpacing = dp(8)
+            verticalSpacing = dp(8)
+            setPadding(dp(12), dp(12), dp(12), dp(12))
+            adapter = object : BaseAdapter() {
+                override fun getCount() = albums.size
+                override fun getItem(position: Int) = albums[position]
+                override fun getItemId(position: Int) = position.toLong()
+                override fun getView(position: Int, convertView: View?, parent: ViewGroup): View {
+                    val album = getItem(position)
+                    val count = if (album == "All Albums") allItems.size else allItems.count { it.album == album }
+                    return button("$album  ($count)", "Choose album $album, $count items") {
+                        activeAlbum = album
+                        refreshGrid()
+                        (parent.parent as? android.app.Dialog)?.dismiss()
+                    }.apply { minHeight = dp(68) }
+                }
+            }
         }
+        android.app.AlertDialog.Builder(this).setTitle("Choose Album").setView(albumGrid)
+            .setNegativeButton("Close", null).show()
     }
 
     private fun visibleItems(): List<ImportMediaItem> = allItems.filter { item ->
