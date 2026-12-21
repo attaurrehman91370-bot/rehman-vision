@@ -648,7 +648,7 @@ class EditorActivity : Activity() {
                     } finally { retriever.release() }
                 }
             }.getOrDefault(0L)
-        } ?: 0L
+        }?.takeIf { it > 0L } ?: videoView?.duration?.takeIf { it > 0 }?.toLong() ?: 5000L
         val firstClipStart = if (sourceVideo != null) trimStartMs.coerceAtLeast(0).toLong() else 0L
         val firstClipEnd = if (sourceVideo != null) {
             trimEndMs.takeIf { it > firstClipStart && (firstVideoDuration <= 0 || it <= firstVideoDuration) }?.toLong()
