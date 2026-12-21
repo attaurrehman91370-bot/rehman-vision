@@ -1625,6 +1625,51 @@ class EditorActivity : Activity() {
         }
     }
 
+    private fun showExportLog() {
+        val file = ExportDiagnostics.lastLog(this)
+        val content = runCatching { if (file.exists()) file.readText() else "No export diagnostic log is available." }
+            .getOrElse { "Could not read export log: ${it.message}" }
+        val textView = TextView(this).apply {
+            text = content; textSize = 12f; setTextColor(Color.WHITE); setPadding(dp(12), dp(12), dp(12), dp(12)); textIsSelectable = true
+        }
+        val scroll = ScrollView(this).apply { addView(textView); isFillViewport = true }
+        AlertDialog.Builder(this).setTitle("Export Error Log").setView(scroll)
+            .setPositiveButton("Close", null).show()
+            .window?.setBackgroundDrawable(android.graphics.drawable.ColorDrawable(0xff000000.toInt()))
+    }
+
+    private fun copyExportLog() {
+        val file = ExportDiagnostics.lastLog(this)
+        val content = runCatching { if (file.exists()) file.readText() else "No export diagnostic log is available." }.getOrElse { it.toString() }
+        val clipboard = getSystemService(android.content.ClipboardManager::class.java)
+        clipboard?.setPrimaryClip(android.content.ClipData.newPlainText("Vision Craft Studio export log", content))
+        announce("Export error log copied to clipboard.")
+        Toast.makeText(this, "Export log copied.", Toast.LENGTH_SHORT).show()
+    }
+
+    private fun showExportErrorSheet(title: String, reason: String) {
+        val panel = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(16), dp(12), dp(16), dp(12))
+            setBackgroundColor(Color.BLACK)
+        }
+        panel.addView(TextView(this).apply {
+            text = reason; textSize = 14f; setTextColor(Color.WHITE); contentDescription = reason
+        }, lp(-1, -2))
+        val dialog = AlertDialog.Builder(this).setTitle(title).setView(panel).setNegativeButton("Close", null).create()
+        panel.addView(button("Retry Safe Mode (720p)", "Retry export at 720p, 30 frames per second, standard H.264") {
+            dialog.dismiss()
+            exportResolution = "720p"; exportFrameRate = 30; exportQuality = "Standard"
+            saveDraft(); exportProject()
+        }, lp(-1, dp(52)))
+        panel.addView(button("View Error Log", "View the full export diagnostic log") { showExportLog() }, lp(-1, dp(52)))
+        panel.addView(button("Copy Log to Clipboard", "Copy the full export diagnostic log") { copyExportLog() }, lp(-1, dp(52)))
+        dialog.setOnShowListener { dialog.window?.setBackgroundDrawable(android.graphics.drawable.ColorDrawable(Color.BLACK)) }
+        dialog.show()
+        dialog.window?.setBackgroundDrawable(android.graphics.drawable.ColorDrawable(Color.BLACK))
+        announce(reason)
+    }
+
     private var previewDecodersReleasedForExport = false
 
     private fun releasePreviewDecodersForExport() {
@@ -1675,19 +1720,7 @@ class EditorActivity : Activity() {
             exportPreviewBitmap = null
             runCatching { cleanupIncompleteExports() }
             announce("Export preparation failed. Retry at 720p, 30fps, Standard quality.")
-            AlertDialog.Builder(this)
-                .setTitle("Export could not be prepared")
-                .setMessage(error.message ?: "The device ran out of memory or could not prepare the video.")
-                .setNegativeButton("Close", null)
-                .setNeutralButton("Share log") { _, _ -> shareExportDiagnostic() }
-                .setPositiveButton("Retry 720p") { _, _ ->
-                    exportResolution = "720p"
-                    exportFrameRate = 30
-                    exportQuality = "Standard"
-                    saveDraft()
-                    exportProject()
-                }
-                .show()
+            showExportErrorSheet("Export could not be prepared", error.message ?: "The device ran out of memory or could not prepare the video.")
         }
     }
 
@@ -2263,13 +2296,8 @@ class EditorActivity : Activity() {
                     }
                     return
                 }
-                announce("Video export failed. A lower resolution retry is available.")
-                AlertDialog.Builder(this@EditorActivity).setTitle("Export failed")
-                    .setMessage(exportException.message ?: "The device encoder could not process this export.")
-                    .setNegativeButton("Close", null)
-                    .setNeutralButton("Share log") { _, _ -> shareExportDiagnostic() }
-                    .setPositiveButton("Retry 720p") { _, _ -> exportResolution = "720p"; exportFrameRate = 30; exportQuality = "Standard"; saveDraft(); exportProject() }
-                    .show()
+                val reason = exportException.message ?: "The device encoder could not process this export."
+                showExportErrorSheet("Export failed", reason)
             }
         }
         runCatching {
@@ -2300,11 +2328,7 @@ class EditorActivity : Activity() {
             exportDialog?.dismiss()
             exportDialog = null
             output.delete()
-            AlertDialog.Builder(this).setTitle("Export could not start").setMessage(it.message ?: "The device encoder could not start this export.")
-                .setNegativeButton("Close", null)
-                .setNeutralButton("Share log") { _, _ -> shareExportDiagnostic() }
-                .setPositiveButton("Retry 720p") { _, _ -> exportResolution = "720p"; exportFrameRate = 30; exportQuality = "Standard"; saveDraft(); exportProject() }.show()
-            announce("Export could not start. A 720p fallback retry is available.")
+            showExportErrorSheet("Export could not start", it.message ?: "The device encoder could not start this export.")
         }
     }
 
