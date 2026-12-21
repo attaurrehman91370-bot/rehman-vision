@@ -1898,6 +1898,7 @@ class EditorActivity : Activity() {
             val rawUris = if (previewMediaUris.isNotEmpty()) previewMediaUris.map { it.toString() }
                 else intent.getStringArrayListExtra(EXTRA_MEDIA_URIS).orEmpty()
             exportMetadataPreparing = true
+            exportAudioTrackCache.clear()
             val preparingDialog = ProgressDialog(this).apply {
                 setTitle("Preparing export")
                 setMessage("Checking selected clips and reading media information…")
