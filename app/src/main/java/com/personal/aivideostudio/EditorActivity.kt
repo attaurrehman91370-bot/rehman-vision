@@ -835,7 +835,7 @@ class EditorActivity : Activity() {
             val direction=toolSettings.optString("text.direction","RTL")
             setTextDirection(if(direction=="RTL")View.TEXT_DIRECTION_RTL else View.TEXT_DIRECTION_LTR)
             textAlignment=when(toolSettings.optString("text.alignment","Center")){"Start"->View.TEXT_ALIGNMENT_VIEW_START;"End"->View.TEXT_ALIGNMENT_VIEW_END;else->View.TEXT_ALIGNMENT_CENTER}
-            typeface=if(toolSettings.optString("text.font","Noto Sans")=="Noto Nastaliq Urdu")runCatching{Typeface.createFromAsset(assets,"fonts/NotoNastaliqUrdu-Regular.ttf")}.getOrElse{Typeface.create("NotoNastaliqUrdu",Typeface.NORMAL)} else Typeface.create("sans-serif",Typeface.NORMAL)
+            typeface=if(toolSettings.optString("text.font","Noto Sans")=="Noto Nastaliq Urdu")runCatching{Typeface.createFromAsset(assets,"fonts/NotoNastaliqUrdu-Regular.ttf")}.getOrElse{Typeface.create("NotoNastaliqUrdu",Typeface.NORMAL)} else runCatching{Typeface.createFromAsset(assets,"fonts/NotoSans-Regular.ttf")}.getOrElse{Typeface.create("sans-serif",Typeface.NORMAL)}
             val outline=toolSettings.optInt("text.outline",0);if(outline>0)setShadowLayer(outline.toFloat(),0f,0f,Color.BLACK)
             gravity=Gravity.CENTER;contentDescription="Text overlay: "+textOverlay
             val bgAlpha=toolSettings.optInt("text.background_opacity",0);if(bgAlpha>0){background=GradientDrawable().apply{setColor(Color.argb((bgAlpha*2.55f).toInt(),0,0,0));cornerRadius=dp(toolSettings.optInt("text.corner_radius",0)).toFloat()};setPadding(dp(12),dp(6),dp(12),dp(6))}
