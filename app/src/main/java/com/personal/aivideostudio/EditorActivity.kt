@@ -264,21 +264,29 @@ class EditorActivity : Activity() {
     private fun renderEditor() {
         root.contentDescription = "Vision Craft Studio editor"
         root.gravity = Gravity.TOP
-        root.addView(topBar(), lp(-1, dp(46)))
+        val editorFrame = FrameLayout(this).apply { setBackgroundColor(Color.BLACK) }
+        val base = LinearLayout(this).apply { orientation=LinearLayout.VERTICAL; setBackgroundColor(Color.BLACK) }
+        base.addView(topBar(), lp(-1, dp(46)))
         preview = FrameLayout(this).apply {
             setBackgroundColor(Color.BLACK)
-            contentDescription = "Video preview for "+(intent.getStringExtra(EXTRA_PROJECT_TITLE) ?: "new project")+". Playback and editing preview."
+            contentDescription = "Video preview for " + (intent.getStringExtra(EXTRA_PROJECT_TITLE) ?: "new project") + ". Playback and editing preview."
             canvasContainer = FrameLayout(this@EditorActivity).apply { setBackgroundColor(Color.BLACK) }
-            addView(canvasContainer, FrameLayout.LayoutParams(-1, -1, Gravity.CENTER))
-            if (!attachMediaPreview()) canvasContainer?.addView(label("VIDEO PREVIEW  •  9:16", 13, Color.LTGRAY).apply { gravity=Gravity.CENTER })
+            addView(canvasContainer, FrameLayout.LayoutParams(-1,-1,Gravity.CENTER))
+            if (!attachMediaPreview()) canvasContainer?.addView(label("VIDEO PREVIEW  •  9:16",13,Color.LTGRAY).apply { gravity=Gravity.CENTER })
             addPreviewOverlays()
-            addOnLayoutChangeListener { _, _, _, _, _, _, _, _, _ -> applyAspectRatio() }
+            addOnLayoutChangeListener { _,_,_,_,_,_,_,_,_ -> applyAspectRatio() }
         }
-        root.addView(preview, LinearLayout.LayoutParams(-1, 0, 4f))
-        root.addView(playback(), lp(-1, dp(48)))
-        root.addView(timeline(), LinearLayout.LayoutParams(-1, 0, 3.2f))
-        root.addView(toolbar(), lp(-1, dp(52)))
-        sheet?.let { root.addView(it, LinearLayout.LayoutParams(-1, 0, 3f)) }
+        base.addView(preview, LinearLayout.LayoutParams(-1,0,4f))
+        base.addView(playback(),lp(-1,dp(48)))
+        base.addView(timeline(),LinearLayout.LayoutParams(-1,0,3.2f))
+        base.addView(toolbar(),lp(-1,dp(52)))
+        editorFrame.addView(base,FrameLayout.LayoutParams(-1,-1))
+        sheet?.let { panel ->
+            val overlayParams=FrameLayout.LayoutParams(-1,dp(320),Gravity.BOTTOM)
+            editorFrame.addView(panel,overlayParams)
+            editorFrame.post { if(panel.parent===editorFrame){val h=(editorFrame.height*0.46f).toInt().coerceAtLeast(dp(220));panel.layoutParams=FrameLayout.LayoutParams(-1,h,Gravity.BOTTOM)} }
+        }
+        root.addView(editorFrame,lp(-1,-1))
         applyTransform()
         applyFadeEffect()
     }
@@ -1103,7 +1111,8 @@ class EditorActivity : Activity() {
     }
 
     private fun openSheet() {
-        sheet?.let { root.removeView(it); sheet=null; render(); return }
+        sheetTriggerLabel="Keyframe ◇";activeToolName="Keyframe"
+        sheet?.let { (it.parent as? ViewGroup)?.removeView(it); sheet=null; render(); return }
         val p=LinearLayout(this).apply { orientation=LinearLayout.VERTICAL; setPadding(dp(7),dp(5),dp(7),dp(5)); setBackgroundColor(tile) }
         p.addView(LinearLayout(this).apply {
             gravity=Gravity.CENTER_VERTICAL
