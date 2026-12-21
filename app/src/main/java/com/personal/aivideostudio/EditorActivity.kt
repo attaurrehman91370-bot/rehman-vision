@@ -185,6 +185,7 @@ class EditorActivity : Activity() {
     private var audioVolume = 1f
     private var voiceVolume = 1f
     private var audioMuted = false
+    private var audioNormalizationInProgress = false
     private var aspectRatio = "9:16"
     private var exportResolution = "1080p"
     private var filterPreset = "Original"
@@ -580,6 +581,15 @@ class EditorActivity : Activity() {
                     }
                     saveDraft();openTool("Audio")
                 },lp(-1,dp(42)))
+                panel.addView(button("Normalize Selected Audio", "Analyze and normalize the selected audio track without changing speed or pitch") {
+                    val raw = selectedUri
+                    if (raw.isNullOrBlank()) announce("Choose an audio clip before normalizing.") else normalizeAudioTracks(listOf(raw), "Selected audio")
+                }, lp(-1, dp(46)))
+                panel.addView(button("Normalize All Audio Clips", "Normalize every imported music and voiceover clip independently") {
+                    val all = listOfNotNull(audioUri, voiceUri).distinct()
+                    if (all.isEmpty()) announce("No audio clips are available to normalize.") else normalizeAudioTracks(all, "All audio clips")
+                }, lp(-1, dp(46)))
+                panel.addView(label("Adaptive loudness target: -18 dBFS RMS, peak ceiling: -1 dBFS. Source audio is not re-encoded; speed and pitch remain unchanged.",11,Color.LTGRAY))
                 panel.addView(label("Music and SFX/voiceover are separate timeline tracks. Both are mixed into the exported video.",11,Color.LTGRAY))
             }
             "Text" -> {
@@ -653,6 +663,45 @@ class EditorActivity : Activity() {
             "Flash"->{flashOverlay?.alpha=1f;flashOverlay?.animate()?.alpha(0f)?.setDuration(duration)?.start()}
         }
     }
+    private fun audioNormalizationGain(rawUri: String?): Float {
+        if (rawUri.isNullOrBlank()) return 1f
+        return toolSettings.optDouble("audio.normalizer.gain." + rawUri.hashCode(), 1.0).toFloat().coerceIn(0.25f, 3f)
+    }
+
+    private fun normalizeAudioTracks(rawUris: List<String>, label: String) {
+        if (audioNormalizationInProgress) { announce("Audio normalization is already running."); return }
+        val unique = rawUris.distinct()
+        if (unique.isEmpty()) { announce("No audio clips are available to normalize."); return }
+        audioNormalizationInProgress = true
+        announce("Analyzing audio levels. Keep the editor open.")
+        Thread {
+            val results = mutableListOf<Pair<String, Float>>()
+            var failure: String? = null
+            for (raw in unique) {
+                try {
+                    val analysis = AudioNormalizer.analyze(this, Uri.parse(raw))
+                    results.add(raw to analysis.gain)
+                } catch (error: Exception) {
+                    failure = error.message ?: "Audio analysis failed."
+                    break
+                }
+            }
+            runOnUiThread {
+                audioNormalizationInProgress = false
+                if (failure != null || results.size != unique.size) {
+                    announce("Normalization could not finish: " + (failure ?: "audio analysis failed."))
+                    return@runOnUiThread
+                }
+                saveSnapshot()
+                results.forEach { (raw, gain) -> toolSettings.put("audio.normalizer.gain." + raw.hashCode(), gain.toDouble()) }
+                saveDraft()
+                applyTrackVolumes()
+                announce("$label normalized successfully. Playback speed and pitch were not changed.")
+                if (activeToolName == "Audio") openTool("Audio")
+            }
+        }.apply { name = "VCS-AudioNormalizer"; isDaemon = true }.start()
+    }
+
     private fun applyAudioEnvelope(){
         val duration=previewMediaUris.getOrNull(currentPreviewIndex)?.let{mediaDurationMs(it)}?.toLong()?:0L
         val fadeIn=(toolSettings.optInt("audio.fade_in",0)*1000L).coerceAtLeast(0)
@@ -661,7 +710,7 @@ class EditorActivity : Activity() {
         if(fadeIn>0&&playhead<fadeIn)factor=(playhead.toFloat()/fadeIn).coerceIn(0f,1f)
         if(fadeOut>0&&duration>0&&playhead>duration-fadeOut)factor=minOf(factor,((duration-playhead).toFloat()/fadeOut).coerceIn(0f,1f))
         val duck=toolSettings.optBoolean("audio.auto_ducking",false)&&voiceUri!=null
-        val volume=if(audioMuted)0f else (audioVolume*factor*(if(duck)0.28f else 1f)).coerceIn(0f,1f)
+        val volume=if(audioMuted)0f else (audioVolume*audioNormalizationGain(audioUri)*factor*(if(duck)0.28f else 1f)).coerceIn(0f,1f)
         audioPlayer?.setVolume(volume,volume)
     }
     private fun syncAudioPlayer(player: MediaPlayer?, startOffsetMs: Long, isVoice: Boolean) {
@@ -691,8 +740,8 @@ class EditorActivity : Activity() {
         val captions=toolSettings.optJSONArray("text.captions")
         val duckEnabled=toolSettings.optBoolean("audio.auto_ducking",false)&&voiceUri!=null
         val duck=duckEnabled && if(captions!=null&&captions.length()>0) (0 until captions.length()).any { index -> captions.optJSONObject(index)?.let { playhead>=it.optLong("startMs")&&playhead<=it.optLong("endMs") } == true } else true
-        val music=(if(audioMuted)0f else audioVolume*(if(duck)0.28f else 1f)).coerceIn(0f,2f)
-        val voice=if(audioMuted)0f else voiceVolume.coerceIn(0f,2f)
+        val music=(if(audioMuted)0f else audioVolume*audioNormalizationGain(audioUri)*(if(duck)0.28f else 1f)).coerceIn(0f,2f)
+        val voice=if(audioMuted)0f else (voiceVolume*audioNormalizationGain(voiceUri)).coerceIn(0f,2f)
         audioPlayer?.setVolume(music.coerceIn(0f,1f),music.coerceIn(0f,1f));voicePlayer?.setVolume(voice.coerceIn(0f,1f),voice.coerceIn(0f,1f));videoView?.setOnPreparedListener{it.setVolume(if(audioMuted)0f else 1f,if(audioMuted)0f else 1f)}
         syncAudioPlayer(audioPlayer, audioStartMs, false)
         syncAudioPlayer(voicePlayer, voiceStartMs, true)
@@ -976,7 +1025,8 @@ class EditorActivity : Activity() {
                 isLooping = !isVoice
                 setOnPreparedListener { mp ->
                     val duck=toolSettings.optBoolean("audio.auto_ducking",false)&&voiceUri!=null&&!isVoice
-                    val volume=if(audioMuted)0f else (if(isVoice)voiceVolume else audioVolume*(if(duck)0.28f else 1f)).coerceIn(0f,1f)
+                    val normalizedGain = audioNormalizationGain(uri.toString())
+                    val volume=if(audioMuted)0f else ((if(isVoice)voiceVolume else audioVolume)*normalizedGain*(if(duck)0.28f else 1f)).coerceIn(0f,1f)
                     mp.setVolume(volume,volume)
                     val pitch=toolSettings.optInt("audio.pitch",0);runCatching{mp.playbackParams=PlaybackParams().setPitch(Math.pow(2.0,pitch/12.0).toFloat())}
                     
@@ -1580,7 +1630,8 @@ class EditorActivity : Activity() {
                 )
             }
             val duckMusic=rawUri!=voiceUri&&toolSettings.optBoolean("audio.auto_ducking",false)&&!voiceUri.isNullOrBlank()
-            val gain = if (audioMuted) 0f else if (rawUri == voiceUri) voiceVolume.coerceIn(0f, 2f) else (audioVolume*(if(duckMusic)0.28f else 1f)).coerceIn(0f,2f)
+            val normalizedGain = audioNormalizationGain(rawUri)
+            val gain = if (audioMuted) 0f else if (rawUri == voiceUri) (voiceVolume * normalizedGain).coerceIn(0f, 2f) else (audioVolume * normalizedGain * (if(duckMusic)0.28f else 1f)).coerceIn(0f,2f)
             val processors = mutableListOf<androidx.media3.common.audio.AudioProcessor>()
             val channelProcessor = ChannelMixingAudioProcessor().apply {
                 putChannelMixingMatrix(ChannelMixingMatrix.create(1, 1).scaleBy(gain))
