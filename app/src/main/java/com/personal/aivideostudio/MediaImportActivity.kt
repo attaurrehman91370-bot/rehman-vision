@@ -77,7 +77,7 @@ class MediaImportActivity : ComponentActivity() {
 
     private fun hasMediaPermission(): Boolean = when {
         Build.VERSION.SDK_INT >= 34 -> requestedPermissions().any { ContextCompat.checkSelfPermission(this, it) == PackageManager.PERMISSION_GRANTED }
-        Build.VERSION.SDK_INT >= 33 -> requestedPermissions().all { ContextCompat.checkSelfPermission(this, it) == PackageManager.PERMISSION_GRANTED }
+        Build.VERSION.SDK_INT >= 33 -> requestedPermissions().any { ContextCompat.checkSelfPermission(this, it) == PackageManager.PERMISSION_GRANTED }
         else -> ContextCompat.checkSelfPermission(this, Manifest.permission.READ_EXTERNAL_STORAGE) == PackageManager.PERMISSION_GRANTED
     }
 
@@ -94,7 +94,7 @@ class MediaImportActivity : ComponentActivity() {
         header.addView(title, LinearLayout.LayoutParams(0, dp(52), 1f))
         countLabel = text("0 selected", 13, Color.LTGRAY)
         header.addView(countLabel, LinearLayout.LayoutParams(-2, dp(48)))
-        val selectAll = button("Select All", "Select all visible media") { selectAllVisible() }
+        val selectAll = button("◯", "Select all visible media") { selectAllVisible() }
         header.addView(selectAll, LinearLayout.LayoutParams(-2, dp(48)).apply { leftMargin = dp(6) })
         root.addView(header)
         val filters = LinearLayout(this).apply { gravity = Gravity.CENTER; orientation = LinearLayout.HORIZONTAL }
