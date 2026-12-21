@@ -1402,6 +1402,8 @@ class EditorActivity : Activity() {
             val direction=toolSettings.optString("text.direction","RTL")
             setTextDirection(if(direction=="RTL")View.TEXT_DIRECTION_RTL else View.TEXT_DIRECTION_LTR)
             textAlignment=when(toolSettings.optString("text.alignment","Center")){"Start"->View.TEXT_ALIGNMENT_VIEW_START;"End"->View.TEXT_ALIGNMENT_VIEW_END;else->View.TEXT_ALIGNMENT_CENTER}
+            textDirection=if(toolSettings.optString("text.direction","LTR")=="RTL") View.TEXT_DIRECTION_RTL else View.TEXT_DIRECTION_LTR
+            layoutDirection=if(toolSettings.optString("text.direction","LTR")=="RTL") View.LAYOUT_DIRECTION_RTL else View.LAYOUT_DIRECTION_LTR
             typeface=if(toolSettings.optString("text.font","Noto Sans")=="Noto Nastaliq Urdu")runCatching{Typeface.createFromAsset(assets,"fonts/NotoNastaliqUrdu-Regular.ttf")}.getOrElse{Typeface.create("NotoNastaliqUrdu",Typeface.NORMAL)} else runCatching{Typeface.createFromAsset(assets,"fonts/NotoSans-Regular.ttf")}.getOrElse{Typeface.create("sans-serif",Typeface.NORMAL)}
             val outline=toolSettings.optInt("text.outline",0);if(outline>0)setShadowLayer(outline.toFloat(),0f,0f,Color.BLACK)
             gravity=Gravity.CENTER;contentDescription="Text overlay: "+textOverlay
