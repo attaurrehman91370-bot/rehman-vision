@@ -1922,14 +1922,14 @@ class EditorActivity : Activity() {
     }
     private fun button(text:String,desc:String,click:()->Unit)=Button(this).apply{
         this.text=text;contentDescription=desc;isAllCaps=false;textSize=11f;minHeight=dp(48);minWidth=dp(48);setTextColor(Color.WHITE);background=shape(tile)
-        setOnClickListener{performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK);click()}
+        setOnClickListener{if(getSharedPreferences("vcs_settings",MODE_PRIVATE).getBoolean("accessibility.haptics",true))performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK);click()}
     }
     private fun label(text:String,size:Int,color:Int)=TextView(this).apply{this.text=text;textSize=size.toFloat();setTextColor(color);contentDescription=text}
     private fun shape(color:Int)=GradientDrawable().apply{setColor(color);cornerRadius=dp(7).toFloat()}
     private fun lp(w:Int,h:Int)=LinearLayout.LayoutParams(w,h)
     private fun dp(v:Int)=(v*resources.displayMetrics.density).toInt()
     private fun clock(ms:Long)=String.format("%02d:%02d.%03d",ms/60000,(ms/1000)%60,ms%1000)
-    private fun announce(s:String){root.announceForAccessibility(s)}
+    private fun announce(s:String){if(getSharedPreferences("vcs_settings",MODE_PRIVATE).getBoolean("accessibility.announcements",true))root.announceForAccessibility(s)}
     override fun onPause(){if(isVoiceRecording)stopVoiceRecording(false);previewPlaying=false;playbackHandler.removeCallbacks(playbackTicker);videoView?.pause();audioPlayer?.pause();voicePlayer?.pause();playButton?.text="▶";playButton?.contentDescription="Play preview";saveDraft();super.onPause()}
     override fun onDestroy(){if(isVoiceRecording)stopVoiceRecording(false);shakeAnimator?.cancel();playbackHandler.removeCallbacks(playbackTicker);exportProgressHandler.removeCallbacks(exportProgressTask);activeTransformer?.cancel();videoView?.stopPlayback();videoView=null;audioPlayer?.release();audioPlayer=null;voicePlayer?.release();voicePlayer=null;runCatching{recordingNoiseSuppressor?.release()};recordingNoiseSuppressor=null;runCatching{voiceRecorder?.release()};voiceRecorder=null;speechRecognizer?.destroy();speechRecognizer=null;recordingHandler.removeCallbacksAndMessages(null);super.onDestroy()}
     override fun onBackPressed(){if(sheet!=null)closeSheet()else{saveDraft();super.onBackPressed()}}
