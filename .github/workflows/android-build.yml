@@ -1,4 +1,4 @@
-name: Android Build
+name: Android Build and Release Verification
 
 on:
   push:
@@ -10,9 +10,13 @@ on:
 permissions:
   contents: read
 
+concurrency:
+  group: android-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
 jobs:
   build:
-    name: Compile and test
+    name: Lint, test, debug and shrink-enabled release
     runs-on: ubuntu-latest
     steps:
       - name: Check out source
@@ -24,18 +28,58 @@ jobs:
           distribution: temurin
           java-version: '17'
 
+      - name: Set up Android SDK
+        uses: android-actions/setup-android@v3
+
       - name: Set up Gradle
         uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: '8.9'
 
-      - name: Compile debug APK and run unit tests
-        run: gradle --no-daemon :app:assembleDebug :app:testDebugUnitTest :app:compileDebugAndroidTestKotlin
+      - name: Generate Gradle wrapper for this CI run
+        run: gradle --no-daemon wrapper --gradle-version 8.9
+
+      - name: Run Android lint
+        run: ./gradlew --no-daemon :app:lintDebug :app:lintRelease
+
+      - name: Build debug APK and run unit tests
+        run: ./gradlew --no-daemon :app:assembleDebug :app:testDebugUnitTest :app:compileDebugAndroidTestKotlin
+
+      - name: Prepare optional release keystore
+        if: ${{ secrets.KEYSTORE_BASE64 != '' && secrets.KEYSTORE_PASSWORD != '' && secrets.KEY_ALIAS != '' && secrets.KEY_PASSWORD != '' }}
+        env:
+          KEYSTORE_BASE64: ${{ secrets.KEYSTORE_BASE64 }}
+        run: |
+          echo "$KEYSTORE_BASE64" | base64 --decode > "$RUNNER_TEMP/vcs-release.jks"
+          test -s "$RUNNER_TEMP/vcs-release.jks"
+
+      - name: Assemble signed shrink-enabled release
+        if: ${{ secrets.KEYSTORE_BASE64 != '' && secrets.KEYSTORE_PASSWORD != '' && secrets.KEY_ALIAS != '' && secrets.KEY_PASSWORD != '' }}
+        env:
+          VCS_RELEASE_KEYSTORE_PATH: ${{ runner.temp }}/vcs-release.jks
+          VCS_RELEASE_STORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
+          VCS_RELEASE_KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
+          VCS_RELEASE_KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
+        run: ./gradlew --no-daemon :app:assembleRelease
+
+      - name: Assemble unsigned shrink-enabled release for R8 verification
+        if: ${{ secrets.KEYSTORE_BASE64 == '' || secrets.KEYSTORE_PASSWORD == '' || secrets.KEY_ALIAS == '' || secrets.KEY_PASSWORD == '' }}
+        run: ./gradlew --no-daemon :app:assembleRelease
 
       - name: Upload debug APK
-        if: always()
+        if: success()
         uses: actions/upload-artifact@v4
         with:
           name: vision-craft-studio-debug
           path: app/build/outputs/apk/debug/app-debug.apk
-          if-no-files-found: ignore
+          if-no-files-found: error
+          retention-days: 14
+
+      - name: Upload signed release APK
+        if: ${{ success() && secrets.KEYSTORE_BASE64 != '' && secrets.KEYSTORE_PASSWORD != '' && secrets.KEY_ALIAS != '' && secrets.KEY_PASSWORD != '' }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: vision-craft-studio-release
+          path: app/build/outputs/apk/release/app-release.apk
+          if-no-files-found: error
+          retention-days: 30
