@@ -23,6 +23,16 @@ class ProjectStore(private val file: File) {
         write(list)
     }
 
+    fun touch(id: String): Project? = synchronized(lock) {
+        val list = read()
+        val index = list.indexOfFirst { it.id == id }
+        if (index < 0) return@synchronized null
+        val updated = list[index].copy(editedAt = System.currentTimeMillis())
+        list[index] = updated
+        write(list)
+        updated
+    }
+
     fun rename(id: String, newTitle: String): Project? = synchronized(lock) {
         val list = read()
         val index = list.indexOfFirst { it.id == id }
