@@ -12,6 +12,9 @@ import android.graphics.drawable.RippleDrawable
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
+import android.os.Handler
+import android.os.Looper
+import android.graphics.drawable.BitmapDrawable
 import android.text.InputType
 import android.text.TextUtils
 import android.view.Gravity
@@ -63,6 +66,18 @@ class MainActivity : ComponentActivity() {
     private var openProject: Project? = null
     private var editorReturnProjectId: String? = null
     private val selectedRecentIds = linkedSetOf<String>()
+    private val settingsPrefs by lazy { getSharedPreferences("vcs_settings", MODE_PRIVATE) }
+    private val themeImagePicker = registerForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri ->
+        if (uri != null) {
+            runCatching { contentResolver.takePersistableUriPermission(uri, Intent.FLAG_GRANT_READ_URI_PERMISSION) }
+            val slot = settingsPrefs.getInt("theme.pending_slot", -1)
+            if (slot in 0..4) {
+                settingsPrefs.edit().putString("theme.slot.$slot", uri.toString()).putString("theme.mode", "Custom").putInt("theme.active_slot", slot).remove("theme.pending_slot").apply()
+                render()
+                AccessibilityHelper.announce(root, "Custom theme saved and applied")
+            }
+        }
+    }
 
     private var insetLeft = 0
     private var insetTop = 0
@@ -138,7 +153,38 @@ class MainActivity : ComponentActivity() {
             }
         })
 
-        render()
+        showSplash()
+    }
+
+    private fun showSplash() {
+        content.removeAllViews()
+        val splash = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            gravity = Gravity.CENTER
+            setBackgroundColor(Color.BLACK)
+        }
+        val logo = ImageView(this).apply {
+            setImageResource(R.drawable.ic_projects)
+            setColorFilter(Color.WHITE)
+            scaleType = ImageView.ScaleType.FIT_CENTER
+            contentDescription = "Vision Craft Studio logo"
+            alpha = 0.25f
+            scaleX = 0.25f
+            scaleY = 0.25f
+        }
+        splash.addView(logo, LinearLayout.LayoutParams(dp(112), dp(112)))
+        val name = label("Vision Craft Studio", 22f, Color.WHITE, true).apply {
+            gravity = Gravity.CENTER
+            alpha = 0f
+        }
+        splash.addView(name, LinearLayout.LayoutParams(MATCH, dp(58)))
+        content.addView(splash, FrameLayout.LayoutParams(MATCH, MATCH))
+        logo.animate().alpha(1f).scaleX(1f).scaleY(1f).setDuration(1800).withEndAction {
+            name.animate().alpha(1f).setDuration(200)
+            Handler(Looper.getMainLooper()).postDelayed({
+                if (!isFinishing && !isDestroyed) render()
+            }, 200)
+        }.start()
     }
 
     override fun onResume() {
