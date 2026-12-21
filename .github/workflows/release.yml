@@ -1,18 +1,16 @@
-name: Signed Android Release
+name: Android Test APK
 
 'on':
   push:
     branches:
       - "release/apk-v1.2.182"
-    tags:
-      - "v*"
   workflow_dispatch:
 
 permissions:
-  contents: write
+  contents: read
 
 jobs:
-  signed-release:
+  debug-apk:
     runs-on: ubuntu-latest
     steps:
       - name: Check out source
@@ -37,56 +35,26 @@ jobs:
           yes | "$SDKMANAGER" --licenses
           "$SDKMANAGER" --install "platforms;android-37.0" "build-tools;37.0.0"
 
-      - name: Run unit tests before release
+      - name: Run unit tests
         run: gradle --no-daemon :app:testDebugUnitTest
 
-      - name: Validate release signing secrets
-        env:
-          KEYSTORE_BASE64: ${{ secrets.VCS_RELEASE_KEYSTORE_BASE64 || secrets.ANDROID_KEYSTORE_BASE64 }}
-          STORE_PASSWORD: ${{ secrets.VCS_RELEASE_STORE_PASSWORD || secrets.ANDROID_KEYSTORE_PASSWORD }}
-          KEY_ALIAS: ${{ secrets.VCS_RELEASE_KEY_ALIAS || secrets.ANDROID_KEY_ALIAS }}
-          KEY_PASSWORD: ${{ secrets.VCS_RELEASE_KEY_PASSWORD || secrets.ANDROID_KEY_PASSWORD }}
-        run: |
-          test -n "$KEYSTORE_BASE64"
-          test -n "$STORE_PASSWORD"
-          test -n "$KEY_ALIAS"
-          test -n "$KEY_PASSWORD"
+      - name: Build installable debug APK
+        run: gradle --no-daemon :app:assembleDebug
 
-      - name: Restore release signing key
-        env:
-          KEYSTORE_BASE64: ${{ secrets.VCS_RELEASE_KEYSTORE_BASE64 || secrets.ANDROID_KEYSTORE_BASE64 }}
-          VCS_RELEASE_KEYSTORE_PATH: ${{ runner.temp }}/vcs-release.jks
+      - name: Verify APK and calculate checksum
         run: |
-          echo "$KEYSTORE_BASE64" | base64 --decode > "$VCS_RELEASE_KEYSTORE_PATH"
-          test -s "$VCS_RELEASE_KEYSTORE_PATH"
-
-      - name: Build signed release APK
-        env:
-          VCS_RELEASE_KEYSTORE_PATH: ${{ runner.temp }}/vcs-release.jks
-          VCS_RELEASE_STORE_PASSWORD: ${{ secrets.VCS_RELEASE_STORE_PASSWORD || secrets.ANDROID_KEYSTORE_PASSWORD }}
-          VCS_RELEASE_KEY_ALIAS: ${{ secrets.VCS_RELEASE_KEY_ALIAS || secrets.ANDROID_KEY_ALIAS }}
-          VCS_RELEASE_KEY_PASSWORD: ${{ secrets.VCS_RELEASE_KEY_PASSWORD || secrets.ANDROID_KEY_PASSWORD }}
-        run: gradle --no-daemon :app:assembleRelease
-
-      - name: Verify APK signature, identity, and checksum
-        run: |
-          APK="app/build/outputs/apk/release/app-release.apk"
+          APK="app/build/outputs/apk/debug/app-debug.apk"
           test -s "$APK"
           "$ANDROID_HOME/build-tools/37.0.0/apksigner" verify --verbose --print-certs "$APK"
           sha256sum "$APK" > "$APK.sha256"
           ls -lh "$APK" "$APK.sha256"
 
-      - name: Publish signed update APK
-        uses: softprops/action-gh-release@v2
+      - name: Upload APK artifact
+        uses: actions/upload-artifact@v4
         with:
-          tag_name: v1.2.182
-          target_commitish: release/apk-v1.2.182
-          name: Vision Craft Studio 1.2.182
-          body: |
-            Signed Android update build.
-            Package: com.personal.aivideostudio
-            Version: 1.2.182 (120182)
-          files: |
-            app/build/outputs/apk/release/app-release.apk
-            app/build/outputs/apk/release/app-release.apk.sha256
-          generate_release_notes: false
+          name: vision-craft-studio-debug-apk
+          path: |
+            app/build/outputs/apk/debug/app-debug.apk
+            app/build/outputs/apk/debug/app-debug.apk.sha256
+          if-no-files-found: error
+          retention-days: 14
