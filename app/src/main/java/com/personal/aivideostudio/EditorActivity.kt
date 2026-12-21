@@ -2229,8 +2229,7 @@ class EditorActivity : Activity() {
         lines.add("H.264 encoder: "+if(hasAvc)"Available" else "Not detected")
         lines.add("Project clips: ${previewMediaUris.size}")
         lines.add("Export readiness: "+if(previewMediaUris.isNotEmpty() && missing==0 && freeMb>=256 && hasAvc)"Basic checks passed" else "Review the issues above before export")
-        return lines.joinToString("
-")
+        return lines.joinToString("\n")
     }
 
     private fun state()=State(scale,xPos,yPos,rotation,opacity,playhead,selectedEasing,frames.toList(),trimStartMs,trimEndMs,playbackSpeed,audioVolume,audioMuted,audioUri,overlayUri,textOverlay,textSizeSp,aspectRatio,filterPreset,fxPreset,brightness,contrast,saturation,splitMarkers.toList(),voiceUri,exportResolution,voiceVolume,clipTrims.toMap(),clipSplits.mapValues { it.value.toList() },toolSettings.toString(),audioStartMs,voiceStartMs)
