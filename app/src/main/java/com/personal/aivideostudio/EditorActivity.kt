@@ -226,6 +226,7 @@ class EditorActivity : Activity() {
     }
 
     private fun render() {
+        sheet?.let { (it.parent as? ViewGroup)?.removeView(it) }
         root.removeAllViews()
         when (screen) {
             "home" -> renderHome()
