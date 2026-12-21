@@ -9,6 +9,8 @@ import android.media.MediaRecorder
 import android.media.audiofx.Equalizer
 import android.media.audiofx.BassBoost
 import android.media.audiofx.LoudnessEnhancer
+import android.media.audiofx.PresetReverb
+import android.media.audiofx.Virtualizer
 import android.media.audiofx.AudioEffect
 import android.media.MediaMuxer
 import android.media.MediaCodec
@@ -602,7 +604,11 @@ class EditorActivity : Activity() {
                 panel.addView(numericStepper("Treble","audio.eq_treble",0,-12,12," dB",listOf(1,2,3)))
                 panel.addView(numericStepper("Bass Boost","audio.bass_boost",0,0,100,"%",listOf(1,5,10)))
                 panel.addView(toggleControl("Audio Enhancer","audio.enhancer"),lp(-1,dp(48)))
-                panel.addView(label("Enhancer uses gentle dynamics control and a soft peak stage. EQ and enhancement are applied in preview and export.",11,Color.LTGRAY))
+                panel.addView(label("Enhancer uses gentle dynamics control and a soft peak stage.",11,Color.LTGRAY))
+                panel.addView(toggleControl("Studio Reverb","audio.reverb"),lp(-1,dp(48)))
+                panel.addView(numericStepper("Echo Amount","audio.echo",0,0,100,"%",listOf(1,5,10)))
+                panel.addView(numericStepper("Stereo Width","audio.stereo_width",100,0,200,"%",listOf(5,10,20)))
+                panel.addView(label("Reverb and stereo widening also use supported device effects in preview. Echo, room processing and all spatial settings are rendered into the export.",11,Color.LTGRAY))
                 panel.addView(toggleControl("Noise Suppression for New Voice Recordings","audio.noise_reduction"),lp(-1,dp(48)))
                 panel.addView(label("Uses Android microphone noise suppression when the device supports it.",11,Color.LTGRAY))
                 panel.addView(toggleControl("AI Noise Removal for Imported Audio","audio.noise_removal"),lp(-1,dp(48)))
@@ -655,7 +661,7 @@ class EditorActivity : Activity() {
             "audio.volume" -> { if(audioTargetTrack=="SFX/Voiceover") voiceVolume=(value as? Int ?: 100).coerceIn(0,200)/100f else audioVolume=(value as? Int ?: 100).coerceIn(0,200)/100f;applyTrackVolumes() }
             "audio.mute" -> { audioMuted = value as? Boolean ?: audioMuted;applyTrackVolumes() }
             "audio.auto_ducking" -> applyTrackVolumes()
-            "audio.eq_bass","audio.eq_mid","audio.eq_treble","audio.bass_boost","audio.enhancer","audio.noise_reduction","audio.noise_removal" -> { applyTrackVolumes();audioPlayer?.let{applyRealtimeAudioEffects(it,false)};voicePlayer?.let{applyRealtimeAudioEffects(it,true)} }
+            "audio.eq_bass","audio.eq_mid","audio.eq_treble","audio.bass_boost","audio.enhancer","audio.noise_reduction","audio.noise_removal","audio.reverb","audio.echo","audio.stereo_width" -> { applyTrackVolumes();audioPlayer?.let{applyRealtimeAudioEffects(it,false)};voicePlayer?.let{applyRealtimeAudioEffects(it,true)} }
             "audio.pitch" -> {val factor=Math.pow(2.0,(value as? Int ?: 0)/12.0).toFloat();runCatching{audioPlayer?.playbackParams=PlaybackParams().setPitch(factor)};runCatching{voicePlayer?.playbackParams=PlaybackParams().setPitch(factor)}}
             "adjust.brightness" -> brightness = value as? Int ?: brightness
             "adjust.contrast" -> contrast = value as? Int ?: contrast
@@ -759,6 +765,9 @@ class EditorActivity : Activity() {
         }
         runCatching { val bass=BassBoost(0,session);bass.setStrength((toolSettings.optInt("audio.bass_boost",0)*10).coerceIn(0,1000).toShort());bass.enabled=true;effects.add(bass) }
         if(toolSettings.optBoolean("audio.enhancer",false)) runCatching { val loud=LoudnessEnhancer(session);loud.setTargetGain(180);loud.enabled=true;effects.add(loud) }
+        if(toolSettings.optBoolean("audio.reverb",false)) runCatching { val reverb=PresetReverb(0,session);reverb.preset=PresetReverb.PRESET_LARGEHALL;reverb.enabled=true;effects.add(reverb) }
+        val width=toolSettings.optInt("audio.stereo_width",100)
+        if(width>100) runCatching { val virtualizer=Virtualizer(0,session);virtualizer.setStrength(((width-100)*10).coerceIn(0,1000).toShort());virtualizer.enabled=true;effects.add(virtualizer) }
     }
 
     private fun applyAudioEnvelope(){
@@ -1698,6 +1707,12 @@ class EditorActivity : Activity() {
                 val denoiseResampler = SonicAudioProcessor().apply { setOutputSampleRateHz(48_000) }
                 processors.add(denoiseResampler)
                 processors.add(RnnoiseAudioProcessor())
+            }
+            val echoAmount = toolSettings.optInt("audio.echo",0).coerceIn(0,100)
+            val reverbAmount = if (toolSettings.optBoolean("audio.reverb",false)) 55 else 0
+            val stereoWidth = toolSettings.optInt("audio.stereo_width",100).coerceIn(0,200)
+            if (echoAmount > 0 || reverbAmount > 0 || stereoWidth != 100) {
+                processors.add(AudioSpatialProcessor(echoAmount,reverbAmount,stereoWidth))
             }
             val enhancer = toolSettings.optBoolean("audio.enhancer",false)
             val bassDb = toolSettings.optInt("audio.eq_bass",0).coerceIn(-12,12).toFloat()
