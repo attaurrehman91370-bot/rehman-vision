@@ -244,6 +244,7 @@ class EditorActivity : Activity() {
     }
     private var playButton: Button? = null
     private var timeLabel: TextView? = null
+    private var timelineStatusLabel: TextView? = null
     private val playbackHandler = Handler(Looper.getMainLooper())
     private var previewMediaUris: List<Uri> = emptyList()
     private var savedMediaOrder: List<String> = emptyList()
@@ -285,6 +286,7 @@ class EditorActivity : Activity() {
                 return
             }
             timeLabel?.text = clock(playhead)
+            timelineStatusLabel?.let { status -> status.text = "PLAYHEAD  ${clock(playhead)}"; status.contentDescription = "Timeline playhead at ${clock(playhead)}" }
             applyAudioEnvelope()
             applyTrackVolumes()
             applyInterpolatedTransform()
@@ -442,8 +444,17 @@ class EditorActivity : Activity() {
         addView(label("TIMELINE   −1s   −0.1s   +0.1s   +1s",11,Color.LTGRAY).apply { setPadding(dp(6),dp(5),0,dp(4)) },lp(-1,dp(28)))
         val scroll=HorizontalScrollView(this@EditorActivity).apply { isHorizontalScrollBarEnabled=true }
         val rows=LinearLayout(this@EditorActivity).apply { orientation=LinearLayout.VERTICAL }
-        tracks.forEachIndexed { i, name ->
-            val row=LinearLayout(this@EditorActivity).apply { gravity=Gravity.CENTER_VERTICAL; setPadding(dp(4),dp(2),dp(4),dp(2)); setBackgroundColor(if(i%2==0) tile else bg) }
+        val visibleTrackIndices = buildList {
+            add(0)
+            if (overlayUri != null) add(1)
+            if (voiceUri != null) add(2)
+            if (audioUri != null) add(3)
+            if (sfxUri != null) add(4)
+            if (textOverlay.isNotBlank()) add(5)
+        }
+        visibleTrackIndices.forEachIndexed { visibleIndex, i ->
+            val name = tracks[i]
+            val row=LinearLayout(this@EditorActivity).apply { gravity=Gravity.CENTER_VERTICAL; setPadding(dp(4),dp(2),dp(4),dp(2)); setBackgroundColor(if(visibleIndex%2==0) tile else bg) }
             row.addView(label(name,10,Color.WHITE),lp(dp(112),dp(38)))
             val clipTitle = when (i) {
                 0 -> intent.getStringArrayListExtra(EXTRA_MEDIA_URIS).orEmpty().count { raw -> (contentResolver.getType(Uri.parse(raw)) ?: "").let { it.startsWith("video/") || it.startsWith("image/") } }.let { if (it > 0) "$it source clips ◆" else "Add video" }
@@ -483,12 +494,47 @@ class EditorActivity : Activity() {
                 row.addView(clip,lp(dp(220),dp(34)))
             }
             rows.addView(row,lp(-1,dp(48)))
+            if (i == 0 && frames.isNotEmpty()) rows.addView(keyframeTimelineRow(), lp(-1, dp(42)))
         }
         scroll.addView(rows)
         addView(scroll,LinearLayout.LayoutParams(-1,0,1f))
         val activeSplitCount = previewMediaUris.getOrNull(currentPreviewIndex)?.toString()?.let { clipSplits[it]?.size } ?: splitMarkers.size
-        addView(label("◇  Keyframes: "+frames.size+"     ✂ Splits: "+activeSplitCount+"     Playhead: "+clock(playhead),11,Color.LTGRAY),lp(-1,dp(25)))
+        timelineStatusLabel = label("PLAYHEAD  ${clock(playhead)}   ·   ${frames.size} keyframes   ·   $activeSplitCount splits",10,Color.LTGRAY).apply {
+            contentDescription = "Timeline playhead at ${clock(playhead)}. ${frames.size} keyframes. $activeSplitCount split markers."
+            setPadding(dp(6), dp(2), dp(4), dp(2))
+        }
+        addView(timelineStatusLabel,lp(-1,dp(25)))
     }
+    private fun keyframeTimelineRow() = LinearLayout(this).apply {
+        orientation = LinearLayout.HORIZONTAL
+        gravity = Gravity.CENTER_VERTICAL
+        setPadding(dp(4), dp(2), dp(4), dp(2))
+        setBackgroundColor(0xff111116.toInt())
+        addView(label("KEYFRAMES", 10, Color.LTGRAY), lp(dp(112), dp(34)))
+        val markerStrip = LinearLayout(this@EditorActivity).apply { gravity = Gravity.CENTER_VERTICAL }
+        frames.sortedBy { it.time }.forEachIndexed { index, frame ->
+            val marker = button("◇ " + clock(frame.time), "Keyframe " + (index + 1) + " at " + clock(frame.time) + ". Select to move playhead") {
+                val delta = frame.time - playhead
+                move(delta)
+                scale = frame.zoom; xPos = frame.x; yPos = frame.y
+                rotation = frame.rotation; opacity = frame.opacity
+                applyTransform()
+                announce("Keyframe " + (index + 1) + " at " + clock(frame.time))
+            }.apply {
+                minWidth = dp(72)
+                minHeight = dp(36)
+                contentDescription = "Keyframe " + (index + 1) + ", " + clock(frame.time)
+                isSelected = frame.time == playhead
+            }
+            markerStrip.addView(marker, lp(dp(82), dp(36)))
+        }
+        addView(HorizontalScrollView(this@EditorActivity).apply {
+            isHorizontalScrollBarEnabled = true
+            addView(markerStrip)
+            contentDescription = "Keyframe timeline. " + frames.size + " keyframes. Swipe horizontally to browse."
+        }, LinearLayout.LayoutParams(0, dp(38), 1f))
+    }
+
     private fun toolbar() = HorizontalScrollView(this).apply {
         isHorizontalScrollBarEnabled=false
         addView(LinearLayout(this@EditorActivity).apply {
@@ -858,7 +904,15 @@ class EditorActivity : Activity() {
     }
     private fun choiceControl(title:String,key:String,options:List<String>):View{
         val group=LinearLayout(this).apply{orientation=LinearLayout.VERTICAL};group.addView(label(title,12,Color.WHITE),lp(-1,dp(24)));val row=LinearLayout(this).apply{gravity=Gravity.CENTER_VERTICAL}
-        options.forEach{v->row.addView(button(if(toolSettings.optString(key,options.first())==v)"✓ "+v else v,"Choose "+title+" "+v){putSetting(key,v);if(key=="audio.quick_sfx")generateSfx(v);if(key=="fx.transition")previewTransition(v);announce(title+" "+v+" selected");openTool(activeToolName)},LinearLayout.LayoutParams(0,dp(48),1f))}
+        options.forEach{v->
+            val selected = toolSettings.optString(key,options.first()) == v
+            val optionButton = button(if(selected)"✓ "+v else v,"Choose "+title+" "+v){putSetting(key,v);if(key=="audio.quick_sfx")generateSfx(v);if(key=="fx.transition")previewTransition(v);announce(title+" "+v+" selected");openTool(activeToolName)}.apply {
+                contentDescription = "$title: $v${if(selected) ", selected" else ""}"
+                isSelected = selected
+                importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_YES
+            }
+            row.addView(optionButton, LinearLayout.LayoutParams(0,dp(48),1f))
+        }
         group.addView(HorizontalScrollView(this).apply{isHorizontalScrollBarEnabled=false;addView(row)},lp(-1,dp(52)));return group
     }
     private fun toggleControl(title:String,key:String):View{val on=toolSettings.optBoolean(key,false);return button((if(on)"ON " else "OFF ")+title,"Toggle "+title){putSetting(key,!toolSettings.optBoolean(key,false));openTool(activeToolName);announce(title+" toggled")}.apply{minHeight=dp(48)}}
@@ -2252,7 +2306,9 @@ class EditorActivity : Activity() {
         audioPlayer?.let { runCatching { it.seekTo(playhead.coerceAtLeast(0).toInt()) } }
         voicePlayer?.let { runCatching { it.seekTo((playhead - voiceStartMs).coerceAtLeast(0).toInt()) } }
         sfxPlayer?.let { runCatching { it.seekTo((playhead - sfxStartMs).coerceAtLeast(0).toInt()) } }
-        timeLabel?.text=clock(playhead);applyInterpolatedTransform();applyFadeEffect();saveDraft();announce("Playhead "+clock(playhead))
+        timeLabel?.text=clock(playhead)
+        timelineStatusLabel?.let { status -> status.text = "PLAYHEAD  ${clock(playhead)}"; status.contentDescription = "Timeline playhead at ${clock(playhead)}" }
+        applyInterpolatedTransform();applyFadeEffect();saveDraft();announce("Playhead "+clock(playhead))
     }
     private fun mediaDurationMs(uri: Uri): Long {
         if ((contentResolver.getType(uri) ?: "").startsWith("image/")) return imagePreviewDurationMs
