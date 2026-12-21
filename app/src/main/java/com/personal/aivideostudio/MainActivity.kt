@@ -23,6 +23,7 @@ import org.json.JSONObject
 class MainActivity : Activity() {
     private lateinit var root: LinearLayout
     private lateinit var preview: FrameLayout
+    private var screen = "home"
     private var playhead = 0L
     private var scale = 100
     private var xPos = 0
@@ -66,6 +67,43 @@ class MainActivity : Activity() {
 
     private fun render() {
         root.removeAllViews()
+        when (screen) {
+            "home" -> renderHome()
+            "settings" -> renderSettings()
+            else -> renderEditor()
+        }
+    }
+
+    private fun renderHome() {
+        root.contentDescription = getString(com.personal.aivideostudio.R.string.app_name)
+        root.gravity = Gravity.CENTER
+        root.addView(label(getString(com.personal.aivideostudio.R.string.home_title), 24, Color.WHITE), lp(-1, dp(64)))
+        root.addView(label("Create and edit videos", 14, Color.LTGRAY), lp(-1, dp(44)))
+        root.addView(button("New Project", "Open video editor") {
+            screen = "editor"
+            render()
+        }, lp(-1, dp(52)))
+        root.addView(button("Settings", "Open settings") {
+            screen = "settings"
+            render()
+        }, lp(-1, dp(52)))
+        root.addView(label("Vision Craft Studio", 11, Color.GRAY), lp(-1, dp(40)))
+    }
+
+    private fun renderSettings() {
+        root.contentDescription = "Vision Craft Studio settings"
+        root.gravity = Gravity.TOP
+        root.addView(label("Settings", 22, Color.WHITE), lp(-1, dp(58)))
+        root.addView(label("App settings will be added in the settings stage.", 14, Color.LTGRAY), lp(-1, dp(60)))
+        root.addView(button("Back to Home", "Return to home screen") {
+            screen = "home"
+            render()
+        }, lp(-1, dp(52)))
+    }
+
+    private fun renderEditor() {
+        root.contentDescription = "Vision Craft Studio editor"
+        root.gravity = Gravity.TOP
         root.addView(topBar(), lp(-1, dp(46)))
         preview = FrameLayout(this).apply {
             setBackgroundColor(Color.BLACK)
@@ -84,7 +122,7 @@ class MainActivity : Activity() {
         gravity=Gravity.CENTER_VERTICAL
         addView(button("Export", "Export project") { announce("Export will be connected in the export stage.") }, LinearLayout.LayoutParams(0,dp(44),1f))
         addView(label("1080p · 30fps ▾",13,Color.WHITE).apply { gravity=Gravity.CENTER }, LinearLayout.LayoutParams(0,-1,2f))
-        addView(button("✕","Close editor and save draft") { saveDraft(); announce("Draft saved.") }, LinearLayout.LayoutParams(0,dp(44),1f))
+        addView(button("✕","Save draft and return to home") { saveDraft(); sheet=null; screen="home"; render(); announce("Draft saved.") }, LinearLayout.LayoutParams(0,dp(44),1f))
     }
     private fun playback() = LinearLayout(this).apply {
         gravity=Gravity.CENTER_VERTICAL; setBackgroundColor(bg)
@@ -222,5 +260,5 @@ class MainActivity : Activity() {
     private fun clock(ms:Long)=String.format("%02d:%02d.%03d",ms/60000,(ms/1000)%60,ms%1000)
     private fun announce(s:String){root.announceForAccessibility(s)}
     override fun onPause(){saveDraft();super.onPause()}
-    override fun onBackPressed(){if(sheet!=null)closeSheet()else{saveDraft();super.onBackPressed()}}
+    override fun onBackPressed(){if(sheet!=null)closeSheet()else if(screen!="home"){saveDraft();screen="home";render()}else super.onBackPressed()}
 }
