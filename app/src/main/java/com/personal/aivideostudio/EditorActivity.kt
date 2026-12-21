@@ -49,6 +49,7 @@ import androidx.media3.common.audio.SonicAudioProcessor
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.effect.BitmapOverlay
 import androidx.media3.effect.Contrast
+import androidx.media3.effect.GaussianBlur
 import androidx.media3.effect.HslAdjustment
 import androidx.media3.effect.OverlayEffect
 import androidx.media3.effect.OverlaySettings
@@ -957,8 +958,11 @@ class EditorActivity : Activity() {
         if (ratio <= 1f) { outputWidth = baseSize; outputHeight = (baseSize / ratio).toInt() }
         else { outputHeight = baseSize; outputWidth = (baseSize * ratio).toInt() }
         videoEffects.add(Presentation.createForWidthAndHeight(outputWidth, outputHeight, Presentation.LAYOUT_SCALE_TO_FIT))
-        if (filterPreset == "Mono") videoEffects.add(RgbFilter.createGrayscaleFilter())
-        if (filterPreset == "Vivid") videoEffects.add(HslAdjustment.Builder().adjustSaturation(35f).build())
+        val filterName = toolSettings.optString("filter.filter", filterPreset)
+        val filterStrength = toolSettings.optInt("filter.intensity", 100).coerceIn(0, 100) / 100f
+        if (filterName == "B&W" && filterStrength > 0f) videoEffects.add(HslAdjustment.Builder().adjustSaturation(-100f * filterStrength).build())
+        if (filterName == "Vivid" && filterStrength > 0f) videoEffects.add(HslAdjustment.Builder().adjustSaturation(35f * filterStrength).build())
+        if (fxPreset == "Blur") videoEffects.add(GaussianBlur(12f))
         if (contrast != 100 || saturation != 100 || brightness != 0) {
             videoEffects.add(HslAdjustment.Builder()
                 .adjustSaturation((saturation - 100).coerceIn(-100, 100).toFloat())
@@ -989,11 +993,12 @@ class EditorActivity : Activity() {
             }
             overlays.add(BitmapOverlay.createStaticBitmapOverlay(textBitmap))
         }
-        val tintIntensity=toolSettings.optInt("filter.intensity",100).coerceIn(0,100)
-        val tintColor = when (filterPreset) {
-            "Warm" -> Color.argb(51*tintIntensity/100,255,136,0)
-            "Cool" -> Color.argb(51*tintIntensity/100,0,102,255)
-            "Sepia" -> Color.argb(51*tintIntensity/100,165,106,50)
+        val tintIntensity=filterStrength
+        val tintColor = when (filterName) {
+            "Warm", "Cinematic" -> Color.argb((51*tintIntensity).toInt(),255,136,0)
+            "Cool" -> Color.argb((51*tintIntensity).toInt(),0,102,255)
+            "Vintage" -> Color.argb((51*tintIntensity).toInt(),165,106,50)
+            "Teal & Orange" -> Color.argb((38*tintIntensity).toInt(),0,126,128)
             else -> 0
         }
         if (tintColor != 0 || fxPreset == "Warm Glow") {
@@ -1110,6 +1115,7 @@ class EditorActivity : Activity() {
                         val zoomFactor=when{zoomIn&&localMs<clipAnimationDuration->0.55f+0.45f*inProgress;zoomOut&&localMs>clipDurationMs-clipAnimationDuration->0.55f+0.45f*outProgress;else->1f}
                         var slideOffset=when{slideIn&&localMs<clipAnimationDuration->(1f-inProgress)*0.35f;slideOut&&localMs>clipDurationMs-clipAnimationDuration->-(1f-outProgress)*0.35f;else->0f}
                         var transitionScale=1f
+                        val shakeOffset = if (fxPreset == "Shake") kotlin.math.sin(localMs / 38f) * 0.025f else 0f
                         if(transitionName=="Slide"&&transitionIn&&localMs<transitionDuration)slideOffset+=(1f-localMs.toFloat()/transitionDuration).coerceIn(0f,1f)*0.45f
                         if(transitionName=="Slide"&&transitionOut&&localMs>clipDurationMs-transitionDuration)slideOffset-=(1f-(clipDurationMs-localMs).toFloat()/transitionDuration).coerceIn(0f,1f)*0.45f
                         if(transitionName=="Zoom"&&transitionIn&&localMs<transitionDuration)transitionScale=0.65f+0.35f*(localMs.toFloat()/transitionDuration).coerceIn(0f,1f)
@@ -1118,7 +1124,7 @@ class EditorActivity : Activity() {
                         return Matrix().apply {
                             setScale(values.zoom.coerceIn(10,500)/100f*zoomFactor*transitionScale*(if(transform=="Flip H"||transform=="Mirror")-1f else 1f),values.zoom.coerceIn(10,500)/100f*zoomFactor*transitionScale*(if(transform=="Flip V")-1f else 1f))
                             postRotate(values.rotation.toFloat())
-                            postTranslate(values.x/100f+slideOffset,-values.y/100f)
+                            postTranslate(values.x/100f+slideOffset+shakeOffset,-values.y/100f)
                         }
                     }
                 })
