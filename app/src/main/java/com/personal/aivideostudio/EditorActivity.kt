@@ -516,8 +516,8 @@ class EditorActivity : Activity() {
         when(key){
             "ratio.aspect_ratio" -> aspectRatio = value as? String ?: aspectRatio
             "ratio.canvas_background" -> applyCanvasBackground()
-            "speed.speed" -> { playbackSpeed = ((value as? Int ?: 100) / 100f).coerceIn(0.2f,8f); runCatching { videoPlayer?.playbackParams = PlaybackParams().setSpeed(playbackSpeed.coerceIn(0.25f,4f)) } }
-            "speed.speed_preset" -> { playbackSpeed = (value as? String)?.removeSuffix("x")?.toFloatOrNull() ?: playbackSpeed;runCatching{videoPlayer?.playbackParams=PlaybackParams().setSpeed(playbackSpeed.coerceIn(0.25f,4f))} }
+            "speed.speed" -> { playbackSpeed = ((value as? Int ?: 100) / 100f).coerceIn(0.2f,8f); runCatching { videoPlayer?.playbackParams = PlaybackParams().setSpeed(playbackSpeed.coerceIn(0.2f,8f)) } }
+            "speed.speed_preset" -> { playbackSpeed = (value as? String)?.removeSuffix("x")?.toFloatOrNull() ?: playbackSpeed;runCatching{videoPlayer?.playbackParams=PlaybackParams().setSpeed(playbackSpeed.coerceIn(0.2f,8f))} }
             "filter.filter" -> filterPreset = when(value as? String){ "None" -> "Original"; "B&W" -> "Mono"; "Vintage" -> "Sepia"; "Cinematic" -> "Warm"; "Teal & Orange" -> "Cool"; "Vivid" -> "Warm"; else -> value as? String ?: filterPreset }
             "fx.video_fx" -> fxPreset = value as? String ?: fxPreset
             "overlay.opacity" -> opacity = (value as? Int ?: opacity).coerceIn(0,100)
@@ -565,9 +565,9 @@ class EditorActivity : Activity() {
     }
     private fun applyTrackVolumes(){
         val duck=toolSettings.optBoolean("audio.auto_ducking",false)&&voiceUri!=null
-        val music=(if(audioMuted)0f else audioVolume*(if(duck)0.28f else 1f)).coerceIn(0f,1f)
-        val voice=if(audioMuted)0f else voiceVolume.coerceIn(0f,1f)
-        audioPlayer?.setVolume(music,music);voicePlayer?.setVolume(voice,voice);videoView?.setOnPreparedListener{it.setVolume(if(audioMuted)0f else 1f,if(audioMuted)0f else 1f)}
+        val music=(if(audioMuted)0f else audioVolume*(if(duck)0.28f else 1f)).coerceIn(0f,2f)
+        val voice=if(audioMuted)0f else voiceVolume.coerceIn(0f,2f)
+        audioPlayer?.setVolume(music.coerceIn(0f,1f),music.coerceIn(0f,1f));voicePlayer?.setVolume(voice.coerceIn(0f,1f),voice.coerceIn(0f,1f));videoView?.setOnPreparedListener{it.setVolume(if(audioMuted)0f else 1f,if(audioMuted)0f else 1f)}
     }
     private fun applyClipTransform(value:String){
         when(value){"Rotate 90°"->rotation=(rotation+90)%360;"Rotate 180°"->rotation=(rotation+180)%360;"None"->rotation=0}
@@ -811,7 +811,7 @@ class EditorActivity : Activity() {
         overlayUri?.let { raw ->
             val overlayType=contentResolver.getType(Uri.parse(raw))?: ""
             if(overlayType.startsWith("video/")){
-                val pip=VideoView(this).apply{setVideoURI(Uri.parse(raw));setOnPreparedListener{it.isLooping=true;it.setVolume(0f,0f);start()};contentDescription="Picture in picture video overlay"}
+                val pip=VideoView(this).apply{setVideoURI(Uri.parse(raw));alpha=toolSettings.optInt("overlay.opacity",100).coerceIn(0,100)/100f;setOnPreparedListener{it.isLooping=true;it.setVolume(0f,0f);start()};contentDescription="Picture in picture video overlay"}
                 overlayVideoView=pip;(canvasContainer?:preview).addView(pip,FrameLayout.LayoutParams(dp(140),dp(140),Gravity.TOP or Gravity.END))
             }else{
             val bitmap=runCatching { contentResolver.openInputStream(Uri.parse(raw))?.use { android.graphics.BitmapFactory.decodeStream(it,null,android.graphics.BitmapFactory.Options().apply{inSampleSize=4}) } }.getOrNull()
@@ -1065,9 +1065,9 @@ class EditorActivity : Activity() {
                             .build()
                     )
                 } else {
-                    mediaBuilder.setImageDurationMs(((segmentEnd - segmentStart) / playbackSpeed.coerceIn(0.25f, 4f)).toLong().coerceAtLeast(500L))
+                    mediaBuilder.setImageDurationMs(((segmentEnd - segmentStart) / playbackSpeed.coerceIn(0.2f, 8f)).toLong().coerceAtLeast(500L))
                 }
-                videoTotalDurationMs += if (isVideo) ((segmentEnd - segmentStart) / playbackSpeed.coerceIn(0.25f, 4f)).toLong() else ((segmentEnd - segmentStart) / playbackSpeed.coerceIn(0.25f, 4f)).toLong()
+                videoTotalDurationMs += if (isVideo) ((segmentEnd - segmentStart) / playbackSpeed.coerceIn(0.2f, 8f)).toLong() else ((segmentEnd - segmentStart) / playbackSpeed.coerceIn(0.2f, 8f)).toLong()
                 val segmentEffects = videoEffects.toMutableList()
                 val clipAnimationDuration=toolSettings.optInt("edit.animation_duration",500).toLong().coerceAtLeast(100L)
                 val clipDurationMs=(segmentEnd-segmentStart).coerceAtLeast(1L)
@@ -1129,11 +1129,11 @@ class EditorActivity : Activity() {
                 val speedPair = if (isVideo && playbackSpeed != 1f && !audioMuted && hasSourceAudio) {
                     Effects.createExperimentalSpeedChangingEffect(object : SpeedProvider {
                         override fun getSpeed(timeUs: Long):Float {
-                            val base=playbackSpeed.coerceIn(0.25f,4f)
+                            val base=playbackSpeed.coerceIn(0.2f,8f)
                             val curve=toolSettings.optString("speed.speed_curve","None")
                             val phase=((timeUs/1_000_000L)%4L).toInt()
                             val factor=when(curve){"Montage"->if(phase%2==0)1.8f else 0.65f;"Hero"->when(phase){0->0.45f;1,2->1f;else->0.55f};"Jump Cut"->if(phase%2==0)2.2f else 0.8f;else->1f}
-                            return (base*factor).coerceIn(0.25f,4f)
+                            return (base*factor).coerceIn(0.2f,8f)
                         }
                         override fun getNextSpeedChangeTimeUs(timeUs: Long):Long {
                             return if(toolSettings.optString("speed.speed_curve","None")=="None")C.TIME_UNSET else ((timeUs/1_000_000L)+1L)*1_000_000L
@@ -1141,7 +1141,7 @@ class EditorActivity : Activity() {
                     })
                 } else null
                 if (speedPair != null) segmentEffects.add(speedPair.second)
-                if (isVideo && playbackSpeed != 1f && (audioMuted || !hasSourceAudio)) segmentEffects.add(SpeedChangeEffect(playbackSpeed.coerceIn(0.25f, 4f)))
+                if (isVideo && playbackSpeed != 1f && (audioMuted || !hasSourceAudio)) segmentEffects.add(SpeedChangeEffect(playbackSpeed.coerceIn(0.2f, 8f)))
                 val item = EditedMediaItem.Builder(mediaBuilder.build())
                     .setFrameRate(30)
                     .setRemoveAudio(isVideo && audioMuted)
@@ -1149,7 +1149,7 @@ class EditorActivity : Activity() {
                     .build()
                 videoItems.add(item)
             }
-            sequenceOffsetMs += ((clipEnd - clipStart) / playbackSpeed.coerceIn(0.25f, 4f)).toLong()
+            sequenceOffsetMs += ((clipEnd - clipStart) / playbackSpeed.coerceIn(0.2f, 8f)).toLong()
         }
         if (videoItems.isEmpty()) {
             Toast.makeText(this, "No valid clips are available for export.", Toast.LENGTH_LONG).show()
@@ -1168,7 +1168,7 @@ class EditorActivity : Activity() {
                 )
             }
             val duckMusic=rawUri!=voiceUri&&toolSettings.optBoolean("audio.auto_ducking",false)&&!voiceUri.isNullOrBlank()
-            val gain = if (audioMuted) 0f else if (rawUri == voiceUri) voiceVolume.coerceIn(0f, 1f) else (audioVolume*(if(duckMusic)0.28f else 1f)).coerceIn(0f,1f)
+            val gain = if (audioMuted) 0f else if (rawUri == voiceUri) voiceVolume.coerceIn(0f, 2f) else (audioVolume*(if(duckMusic)0.28f else 1f)).coerceIn(0f,2f)
             val processor = ChannelMixingAudioProcessor().apply {
                 putChannelMixingMatrix(ChannelMixingMatrix.create(1, 1).scaleBy(gain))
                 putChannelMixingMatrix(ChannelMixingMatrix.create(2, 2).scaleBy(gain))
@@ -1370,7 +1370,7 @@ class EditorActivity : Activity() {
         val upper = lower + clipDurationMs(currentPreviewIndex).coerceAtLeast(1L)
         playhead = (playhead + delta).coerceIn(lower, upper)
         if (videoView != null && imagePreviewView == null) {
-            val sourceOffset = ((playhead - lower) * playbackSpeed.coerceIn(0.25f, 4f)).toLong()
+            val sourceOffset = ((playhead - lower) * playbackSpeed.coerceIn(0.2f, 8f)).toLong()
             videoView?.seekTo((currentPreviewSourceStartMs + sourceOffset).toInt())
         } else if (imagePreviewView != null) {
             imagePreviewBaseTime = playhead
@@ -1413,7 +1413,7 @@ class EditorActivity : Activity() {
         if (index !in previewMediaUris.indices) return 0L
         val duration = mediaDurationMs(previewMediaUris[index])
         val trim = clipTrimFor(index, duration)
-        return ((trim.endMs - trim.startMs).coerceAtLeast(1) / playbackSpeed.coerceIn(0.25f, 4f)).toLong().coerceAtLeast(1L)
+        return ((trim.endMs - trim.startMs).coerceAtLeast(1) / playbackSpeed.coerceIn(0.2f, 8f)).toLong().coerceAtLeast(1L)
     }
 
     private fun movePreviewClip(index: Int, direction: Int) {
