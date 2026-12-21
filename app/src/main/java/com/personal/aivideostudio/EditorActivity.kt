@@ -4,6 +4,7 @@ import android.app.Activity
 import android.app.ProgressDialog
 import android.content.Intent
 import android.media.MediaPlayer
+import android.media.MediaMetadataRetriever
 import android.media.PlaybackParams
 import android.graphics.Bitmap
 import android.graphics.Canvas
@@ -447,19 +448,18 @@ class EditorActivity : Activity() {
     private fun exportProject() {
         if (activeTransformer != null) { announce("An export is already running."); return }
         val uris = intent.getStringArrayListExtra(EXTRA_MEDIA_URIS).orEmpty()
-        val sourceVideo = uris.firstOrNull { contentResolver.getType(Uri.parse(it))?.startsWith("video/") == true }
-        val sourceImage = uris.firstOrNull { contentResolver.getType(Uri.parse(it))?.startsWith("image/") == true }
-        val source = sourceVideo ?: sourceImage
-        if (source == null) {
-            Toast.makeText(this, "Select a video or image before exporting.", Toast.LENGTH_LONG).show()
+        val mediaSources = uris.filter { raw ->
+            val type = contentResolver.getType(Uri.parse(raw)) ?: ""
+            type.startsWith("video/") || type.startsWith("image/")
+        }
+        val sourceVideo = mediaSources.firstOrNull { contentResolver.getType(Uri.parse(it))?.startsWith("video/") == true }
+        if (mediaSources.isEmpty()) {
+            Toast.makeText(this, "Select at least one video or image before exporting.", Toast.LENGTH_LONG).show()
             announce("No exportable media selected.")
             return
         }
         val outputDirectory = File(cacheDir, "vcs-export").apply { mkdirs() }
         val output = File(outputDirectory, "VisionCraft-${System.currentTimeMillis()}.mp4")
-        val startMs = trimStartMs.coerceAtLeast(0).toLong()
-        val durationMs = (videoView?.duration ?: 5000).coerceAtLeast(1)
-        val endMs = if (sourceVideo != null) trimEndMs.takeIf { it > startMs && it <= durationMs }?.toLong() ?: durationMs.toLong() else 5000L
         val videoEffects = mutableListOf<Effect>()
         if (scale != 100 || rotation != 0) {
             videoEffects.add(ScaleAndRotateTransformation.Builder()
@@ -517,79 +517,107 @@ class EditorActivity : Activity() {
             Canvas(tintBitmap).drawColor(if (tintColor != 0) tintColor else 0x22ffbb55)
             overlays.add(BitmapOverlay.createStaticBitmapOverlay(tintBitmap))
         }
-        if (fxPreset == "Fade" || fxPreset == "Flash") {
-            val fxBitmap = Bitmap.createBitmap(1080, 1920, Bitmap.Config.ARGB_8888)
-            Canvas(fxBitmap).drawColor(if (fxPreset == "Fade") Color.BLACK else Color.WHITE)
-            val clipDurationUs = ((endMs - startMs).coerceAtLeast(1L)) * 1000L
-            val currentFx = fxPreset
-            overlays.add(object : BitmapOverlay() {
-                override fun getBitmap(presentationTimeUs: Long) = fxBitmap
-                override fun getOverlaySettings(presentationTimeUs: Long): OverlaySettings {
-                    val alpha = if (currentFx == "Fade") {
-                        val edge = 500_000L
-                        val progress = minOf(presentationTimeUs.toFloat() / edge, (clipDurationUs - presentationTimeUs).toFloat() / edge).coerceIn(0f, 1f)
-                        1f - progress
-                    } else if ((presentationTimeUs / 250_000L) % 8L == 0L) 0.38f else 0f
-                    return OverlaySettings.Builder().setAlphaScale(alpha).build()
+        val firstVideoDuration = sourceVideo?.let { raw ->
+            runCatching {
+                MediaMetadataRetriever().let { retriever ->
+                    try {
+                        retriever.setDataSource(this, Uri.parse(raw))
+                        retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_DURATION)?.toLongOrNull() ?: 0L
+                    } finally { retriever.release() }
                 }
-            })
+            }.getOrDefault(0L)
+        } ?: 0L
+        val firstClipStart = if (sourceVideo != null) trimStartMs.coerceAtLeast(0).toLong() else 0L
+        val firstClipEnd = if (sourceVideo != null) {
+            trimEndMs.takeIf { it > firstClipStart && (firstVideoDuration <= 0 || it <= firstVideoDuration) }?.toLong()
+                ?: firstVideoDuration.takeIf { it > firstClipStart } ?: 0L
+        } else 5000L
+        if (sourceVideo != null && firstClipEnd <= firstClipStart) {
+            Toast.makeText(this, "Trim range is invalid. Check Edit settings.", Toast.LENGTH_LONG).show()
+            return
         }
-        if (overlays.isNotEmpty()) videoEffects.add(OverlayEffect(overlays))
-
         val videoItems = mutableListOf<EditedMediaItem>()
-        val boundaries = if (sourceVideo != null) {
-            (listOf(startMs) + splitMarkers.filter { it > startMs && it < endMs }.distinct().sorted() + listOf(endMs))
-                .distinct().sorted()
-        } else listOf(0L, 5000L)
-        for (index in 0 until boundaries.size - 1) {
-            val segmentStart = boundaries[index]
-            val segmentEnd = boundaries[index + 1]
-            if (segmentEnd <= segmentStart) continue
-            val itemBuilder = MediaItem.Builder().setUri(Uri.parse(source))
-            if (sourceVideo != null) {
-                itemBuilder.setClippingConfiguration(
-                    MediaItem.ClippingConfiguration.Builder()
-                        .setStartPositionMs(segmentStart)
-                        .setEndPositionMs(segmentEnd)
-                        .build()
-                )
-            } else itemBuilder.setImageDurationMs(5000L)
-            val segmentEffects = videoEffects.toMutableList()
-            val speedPair = if (playbackSpeed != 1f && sourceVideo != null) {
-                Effects.createExperimentalSpeedChangingEffect(object : SpeedProvider {
-                    override fun getSpeed(timeUs: Long) = playbackSpeed.coerceIn(0.25f, 4f)
-                    override fun getNextSpeedChangeTimeUs(timeUs: Long) = C.TIME_UNSET
-                })
-            } else null
-            val processors = speedPair?.let { listOf(it.first) }.orEmpty()
-            if (speedPair != null) segmentEffects.add(speedPair.second)
-            videoItems.add(
-                EditedMediaItem.Builder(itemBuilder.build())
-                    .setRemoveAudio(audioMuted)
-                    .setEffects(Effects(processors, segmentEffects))
+        mediaSources.forEachIndexed { mediaIndex, raw ->
+            val uri = Uri.parse(raw)
+            val isVideo = contentResolver.getType(uri)?.startsWith("video/") == true
+            val duration = if (isVideo) {
+                if (raw == sourceVideo) firstVideoDuration else runCatching {
+                    MediaMetadataRetriever().let { retriever ->
+                        try {
+                            retriever.setDataSource(this, uri)
+                            retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_DURATION)?.toLongOrNull() ?: 5000L
+                        } finally { retriever.release() }
+                    }
+                }.getOrDefault(5000L)
+            } else 5000L
+            val clipStart = if (mediaIndex == mediaSources.indexOf(sourceVideo)) firstClipStart else 0L
+            val clipEnd = if (mediaIndex == mediaSources.indexOf(sourceVideo)) firstClipEnd else duration.coerceAtLeast(1L)
+            val splitPoints = if (mediaIndex == mediaSources.indexOf(sourceVideo) && isVideo) {
+                splitMarkers.filter { it > clipStart && it < clipEnd }.distinct().sorted()
+            } else emptyList()
+            val boundaries = (listOf(clipStart) + splitPoints + listOf(clipEnd)).distinct().sorted()
+            for (segmentIndex in 0 until boundaries.size - 1) {
+                val segmentStart = boundaries[segmentIndex]
+                val segmentEnd = boundaries[segmentIndex + 1]
+                if (segmentEnd <= segmentStart) continue
+                val mediaBuilder = MediaItem.Builder().setUri(uri)
+                if (isVideo) {
+                    mediaBuilder.setClippingConfiguration(
+                        MediaItem.ClippingConfiguration.Builder()
+                            .setStartPositionMs(segmentStart)
+                            .setEndPositionMs(segmentEnd)
+                            .build()
+                    )
+                } else {
+                    mediaBuilder.setImageDurationMs(((segmentEnd - segmentStart) / playbackSpeed.coerceIn(0.25f, 4f)).toLong().coerceAtLeast(500L))
+                }
+                val segmentEffects = videoEffects.toMutableList()
+                if (overlays.isNotEmpty()) segmentEffects.add(OverlayEffect(overlays))
+                if (fxPreset == "Fade" || fxPreset == "Flash") {
+                    val fxBitmap = Bitmap.createBitmap(1080, 1920, Bitmap.Config.ARGB_8888)
+                    Canvas(fxBitmap).drawColor(if (fxPreset == "Fade") Color.BLACK else Color.WHITE)
+                    val segmentDurationUs = (segmentEnd - segmentStart).coerceAtLeast(1L) * 1000L
+                    val selectedFx = fxPreset
+                    segmentEffects.add(OverlayEffect(listOf(object : BitmapOverlay() {
+                        override fun getBitmap(presentationTimeUs: Long) = fxBitmap
+                        override fun getOverlaySettings(presentationTimeUs: Long): OverlaySettings {
+                            val alpha = if (selectedFx == "Fade") {
+                                val edge = 500_000L
+                                val progress = minOf(presentationTimeUs.toFloat() / edge, (segmentDurationUs - presentationTimeUs).toFloat() / edge).coerceIn(0f, 1f)
+                                1f - progress
+                            } else if ((presentationTimeUs / 250_000L) % 8L == 0L) 0.38f else 0f
+                            return OverlaySettings.Builder().setAlphaScale(alpha).build()
+                        }
+                    })))
+                }
+                val speedPair = if (isVideo && playbackSpeed != 1f && !audioMuted) {
+                    Effects.createExperimentalSpeedChangingEffect(object : SpeedProvider {
+                        override fun getSpeed(timeUs: Long) = playbackSpeed.coerceIn(0.25f, 4f)
+                        override fun getNextSpeedChangeTimeUs(timeUs: Long) = C.TIME_UNSET
+                    })
+                } else null
+                if (speedPair != null) segmentEffects.add(speedPair.second)
+                if (isVideo && playbackSpeed != 1f && audioMuted) segmentEffects.add(SpeedChangeEffect(playbackSpeed.coerceIn(0.25f, 4f)))
+                val item = EditedMediaItem.Builder(mediaBuilder.build())
+                    .setRemoveAudio(isVideo && audioMuted)
+                    .setEffects(Effects(speedPair?.let { listOf(it.first) }.orEmpty(), segmentEffects))
                     .build()
-            )
+                videoItems.add(item)
+            }
         }
-        if (videoItems.isEmpty()) throw IllegalStateException("The selected trim range contains no video frames.")
+        if (videoItems.isEmpty()) {
+            Toast.makeText(this, "No valid clips are available for export.", Toast.LENGTH_LONG).show()
+            return
+        }
         val videoSequence = EditedMediaItemSequence.Builder(videoItems).build()
         val composition = if (!audioUri.isNullOrBlank()) {
-            val musicBuilder = MediaItem.Builder().setUri(Uri.parse(audioUri!!))
-            if (sourceVideo != null) {
-                musicBuilder.setClippingConfiguration(
-                    MediaItem.ClippingConfiguration.Builder()
-                        .setStartPositionMs(0)
-                        .setEndPositionMs((endMs - startMs).coerceAtLeast(1L))
-                        .build()
-                )
-            }
-            val musicGain = if (audioMuted) 0f else audioVolume.coerceIn(0f, 1f)
-            val mixer = ChannelMixingAudioProcessor().apply {
-                putChannelMixingMatrix(ChannelMixingMatrix.create(1, 1).scaleBy(musicGain))
-                putChannelMixingMatrix(ChannelMixingMatrix.create(2, 2).scaleBy(musicGain))
-            }
-            val musicItem = EditedMediaItem.Builder(musicBuilder.build())
+            val musicItem = EditedMediaItem.Builder(MediaItem.fromUri(Uri.parse(audioUri!!)))
                 .setRemoveVideo(true)
-                .setEffects(Effects(listOf(mixer), emptyList()))
+                .setEffects(Effects(listOf(ChannelMixingAudioProcessor().apply {
+                    val gain = if (audioMuted) 0f else audioVolume.coerceIn(0f, 1f)
+                    putChannelMixingMatrix(ChannelMixingMatrix.create(1, 1).scaleBy(gain))
+                    putChannelMixingMatrix(ChannelMixingMatrix.create(2, 2).scaleBy(gain))
+                }), emptyList()))
                 .build()
             val musicSequence = EditedMediaItemSequence.Builder(musicItem).setIsLooping(true).build()
             Composition.Builder(videoSequence, musicSequence).build()
