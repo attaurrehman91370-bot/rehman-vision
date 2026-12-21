@@ -267,6 +267,7 @@ class EditorActivity : Activity() {
     private var speechRecognizer: SpeechRecognizer? = null
     private val recordingHandler = Handler(Looper.getMainLooper())
     private var recordingMeterTask: Runnable? = null
+    private var voiceCountdownTask: Runnable? = null
     private val toolSettings = JSONObject()
     private var selectedEasing = "Linear"
     private val frames = mutableListOf<Frame>()
@@ -870,13 +871,74 @@ class EditorActivity : Activity() {
             for(i in 0 until count){val t=i.toDouble()/rate;val p=t/seconds;val envelope=when(name){"Click"->if(p<0.12)exp(-p*45)else 0.0;"Pop"->exp(-p*13);"Boom"->exp(-p*4);"Whoosh"->sin(PI*p).coerceAtLeast(0.0)*0.8;else->0.18+0.08*sin(2*PI*0.7*t)};val freq:Double=when(name){"Boom"->65.0+30.0*exp(-p*4);"Whoosh"->350.0+1500.0*p;"Ambient"->180.0;"Click"->1800.0;"Pop"->700.0+400.0*exp(-p*8);else->500.0};val sample=(sin(2.0*PI*freq*t)*envelope*22000.0).toInt().coerceIn(-32768,32767);le16(sample and 65535)}
         };saveSnapshot();audioTargetTrack="SFX/Voiceover";voiceStartMs=playhead;voiceUri=FileProvider.getUriForFile(this,"${packageName}.fileprovider",file).toString();prepareAudioTrack(Uri.parse(voiceUri),true);saveDraft();announce(name+" sound effect added to SFX and Voiceover track.")}.onFailure{announce("Could not generate sound effect: "+(it.message?:"unknown error"))}
     }
-    private fun requestVoiceRecording(){if(checkSelfPermission(Manifest.permission.RECORD_AUDIO)!=PackageManager.PERMISSION_GRANTED){requestPermissions(arrayOf(Manifest.permission.RECORD_AUDIO),8104);return};startVoiceCountdown()}
-    private fun startVoiceCountdown(){var count=3;val task=object:Runnable{override fun run(){if(count>0){announce(count.toString());count--;recordingHandler.postDelayed(this,1000)}else startVoiceRecorder()}};task.run()}
+    private fun requestVoiceRecording(){
+        if (isVoiceRecording || voiceCountdownTask != null) return
+        if (checkSelfPermission(Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) {
+            requestPermissions(arrayOf(Manifest.permission.RECORD_AUDIO), 8104)
+            return
+        }
+        startVoiceCountdown()
+    }
+    private fun cancelVoiceCountdown(){
+        voiceCountdownTask?.let { recordingHandler.removeCallbacks(it) }
+        voiceCountdownTask = null
+    }
+    private fun startVoiceCountdown(){
+        if (isFinishing || isDestroyed || isVoiceRecording || voiceCountdownTask != null) return
+        var count = 3
+        lateinit var task: Runnable
+        task = object : Runnable {
+            override fun run(){
+                if (isFinishing || isDestroyed) { voiceCountdownTask = null; return }
+                if (count > 0) {
+                    announce(count.toString())
+                    count--
+                    recordingHandler.postDelayed(this, 1000L)
+                } else {
+                    voiceCountdownTask = null
+                    startVoiceRecorder()
+                }
+            }
+        }
+        voiceCountdownTask = task
+        task.run()
+    }
     private fun startVoiceRecorder(){
+        if (isFinishing || isDestroyed || isVoiceRecording) return
         saveSnapshot()
         voiceRecordingStartMs = playhead
-        val file=projectMediaFile("voiceover","m4a")
-        runCatching{val r=MediaRecorder();r.setAudioSource(if(toolSettings.optBoolean("audio.noise_reduction",false))MediaRecorder.AudioSource.VOICE_RECOGNITION else MediaRecorder.AudioSource.MIC);r.setOutputFormat(MediaRecorder.OutputFormat.MPEG_4);r.setAudioEncoder(MediaRecorder.AudioEncoder.AAC);r.setAudioEncodingBitRate(128000);r.setAudioSamplingRate(44100);r.setOutputFile(file.absolutePath);r.prepare();r.start();voiceRecorder=r;voiceRecordingFile=file;isVoiceRecording=true;announce("Recording started");recordingMeterTask=object:Runnable{override fun run(){recordingMeter?.progress=runCatching{voiceRecorder?.maxAmplitude?:0}.getOrDefault(0).coerceIn(0,32767);if(isVoiceRecording)recordingHandler.postDelayed(this,120)}};recordingMeterTask?.run();openTool("Audio")}.onFailure{announce("Could not start voice recording: "+(it.message?:"unknown error"))}
+        val file = projectMediaFile("voiceover", "m4a")
+        var recorder: MediaRecorder? = null
+        try {
+            recorder = MediaRecorder()
+            recorder.setAudioSource(if (toolSettings.optBoolean("audio.noise_reduction", false)) MediaRecorder.AudioSource.VOICE_RECOGNITION else MediaRecorder.AudioSource.MIC)
+            recorder.setOutputFormat(MediaRecorder.OutputFormat.MPEG_4)
+            recorder.setAudioEncoder(MediaRecorder.AudioEncoder.AAC)
+            recorder.setAudioEncodingBitRate(128000)
+            recorder.setAudioSamplingRate(44100)
+            recorder.setOutputFile(file.absolutePath)
+            recorder.prepare()
+            recorder.start()
+            voiceRecorder = recorder
+            voiceRecordingFile = file
+            isVoiceRecording = true
+            announce("Recording started")
+            recordingMeterTask = object : Runnable {
+                override fun run(){
+                    recordingMeter?.progress = runCatching { voiceRecorder?.maxAmplitude ?: 0 }.getOrDefault(0).coerceIn(0, 32767)
+                    if (isVoiceRecording) recordingHandler.postDelayed(this, 120L)
+                }
+            }
+            recordingMeterTask?.run()
+            openTool("Audio")
+        } catch (error: Exception) {
+            runCatching { recorder?.reset() }
+            runCatching { recorder?.release() }
+            if (voiceRecorder === recorder) voiceRecorder = null
+            voiceRecordingFile = null
+            isVoiceRecording = false
+            announce("Could not start voice recording: " + (error.message ?: "unknown error"))
+        }
     }
     private fun stopVoiceRecording(refreshSheet:Boolean=true){
         val file=voiceRecordingFile;runCatching{voiceRecorder?.stop()}.onFailure{announce("Recording was too short or could not be saved.")};runCatching{recordingNoiseSuppressor?.release()};recordingNoiseSuppressor=null;runCatching{voiceRecorder?.release()};voiceRecorder=null;isVoiceRecording=false;recordingMeterTask?.let{recordingHandler.removeCallbacks(it)}
@@ -2241,7 +2303,7 @@ class EditorActivity : Activity() {
     private fun dp(v:Int)=(v*resources.displayMetrics.density).toInt()
     private fun clock(ms:Long)=String.format("%02d:%02d.%03d",ms/60000,(ms/1000)%60,ms%1000)
     private fun announce(s:String){if(getSharedPreferences("vcs_settings",MODE_PRIVATE).getBoolean("accessibility.announcements",true))root.announceForAccessibility(s)}
-    override fun onPause(){if(isVoiceRecording)stopVoiceRecording(false);previewPlaying=false;playbackHandler.removeCallbacks(playbackTicker);videoView?.pause();audioPlayer?.pause();voicePlayer?.pause();playButton?.text="▶";playButton?.contentDescription="Play preview";saveDraft();super.onPause()}
-    override fun onDestroy(){if(isVoiceRecording)stopVoiceRecording(false);shakeAnimator?.cancel();playbackHandler.removeCallbacks(playbackTicker);exportProgressHandler.removeCallbacks(exportProgressTask);videoView?.stopPlayback();videoView=null;audioPlayer?.release();audioPlayer=null;voicePlayer?.release();voicePlayer=null;runCatching{recordingNoiseSuppressor?.release()};recordingNoiseSuppressor=null;runCatching{voiceRecorder?.release()};voiceRecorder=null;speechRecognizer?.destroy();speechRecognizer=null;recordingHandler.removeCallbacksAndMessages(null);if(selfieSegmenterLazy.isInitialized())runCatching{selfieSegmenter.close()};backgroundRemovedBitmap?.recycle();super.onDestroy()}
+    override fun onPause(){cancelVoiceCountdown();if(isVoiceRecording)stopVoiceRecording(false);previewPlaying=false;playbackHandler.removeCallbacks(playbackTicker);videoView?.pause();audioPlayer?.pause();voicePlayer?.pause();playButton?.text="▶";playButton?.contentDescription="Play preview";saveDraft();super.onPause()}
+    override fun onDestroy(){cancelVoiceCountdown();if(isVoiceRecording)stopVoiceRecording(false);shakeAnimator?.cancel();playbackHandler.removeCallbacks(playbackTicker);exportProgressHandler.removeCallbacks(exportProgressTask);videoView?.stopPlayback();videoView=null;audioPlayer?.release();audioPlayer=null;voicePlayer?.release();voicePlayer=null;runCatching{recordingNoiseSuppressor?.release()};recordingNoiseSuppressor=null;runCatching{voiceRecorder?.release()};voiceRecorder=null;speechRecognizer?.destroy();speechRecognizer=null;recordingHandler.removeCallbacksAndMessages(null);if(selfieSegmenterLazy.isInitialized())runCatching{selfieSegmenter.close()};backgroundRemovedBitmap?.recycle();super.onDestroy()}
     override fun onBackPressed(){if(sheet!=null)closeSheet()else{saveDraft();super.onBackPressed()}}
 }
