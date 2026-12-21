@@ -973,9 +973,9 @@ class MainActivity : ComponentActivity() {
         page.addView(settingsSection("Privacy & Permissions"))
         val mediaPermissionSummary = if (Build.VERSION.SDK_INT >= 34) {
             when {
-                checkSelfPermission(android.Manifest.permission.READ_MEDIA_VISUAL_USER_SELECTED) == PackageManager.PERMISSION_GRANTED -> "Selected photos and videos access is enabled"
                 checkSelfPermission(android.Manifest.permission.READ_MEDIA_IMAGES) == PackageManager.PERMISSION_GRANTED &&
                     checkSelfPermission(android.Manifest.permission.READ_MEDIA_VIDEO) == PackageManager.PERMISSION_GRANTED -> "Full photo and video access is enabled"
+                checkSelfPermission(android.Manifest.permission.READ_MEDIA_VISUAL_USER_SELECTED) == PackageManager.PERMISSION_GRANTED -> "Selected photos and videos access is enabled"
                 else -> "Photo and video access is limited or not granted"
             }
         } else {
