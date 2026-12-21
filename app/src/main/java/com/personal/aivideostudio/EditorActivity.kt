@@ -1977,10 +1977,10 @@ class EditorActivity : Activity() {
             setCancelable(true)
             setButton(android.content.DialogInterface.BUTTON_NEGATIVE, "Cancel") { _, _ -> cancel() }
             setOnCancelListener {
-                isExporting = false; this@EditorActivity.window?.clearFlags(android.view.WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+                ExportCoordinator.requestCancel()
                 activeTransformer?.cancel()
-                activeTransformer = null; isExporting = false; this@EditorActivity.window?.clearFlags(android.view.WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
-                ExportCoordinator.finish()
+                isExporting = false
+                this@EditorActivity.window?.clearFlags(android.view.WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
                 ExportService.finish(applicationContext)
                 exportProgressHandler.removeCallbacks(exportProgressTask)
                 output.delete(); processedFramesDirectory.deleteRecursively()
@@ -2008,6 +2008,7 @@ class EditorActivity : Activity() {
                 publishExport(output)
             }
             override fun onError(composition: androidx.media3.transformer.Composition, exportResult: ExportResult, exportException: ExportException) {
+                val wasCancelled = ExportCoordinator.cancellationRequested
                 activeTransformer = null; isExporting = false; this@EditorActivity.window?.clearFlags(android.view.WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
                 ExportCoordinator.finish()
                 ExportService.finish(applicationContext)
@@ -2019,6 +2020,11 @@ class EditorActivity : Activity() {
                 output.delete()
                 processedFramesDirectory.deleteRecursively()
                 overlayBlendBitmap?.takeIf { !it.isRecycled }?.recycle()
+                if (wasCancelled) {
+                    announce("Export cancelled")
+                    root.performHapticFeedback(HapticFeedbackConstants.CONFIRM)
+                    return
+                }
                 announce("Video export failed. A lower resolution retry is available.")
                 AlertDialog.Builder(this@EditorActivity).setTitle("Export failed")
                     .setMessage(exportException.message ?: "The device encoder could not process this export.")
