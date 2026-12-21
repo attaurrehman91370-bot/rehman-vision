@@ -427,21 +427,9 @@ class EditorActivity : Activity() {
                     trimEndMs = duration
                 }
                 panel.addView(label("Editing clip ${currentPreviewIndex + 1} of ${previewMediaUris.size}",12,Color.LTGRAY))
-                panel.addView(toolSlider("Trim start", 0, duration, trimStartMs.coerceIn(0,duration), { clock(it.toLong()) }) {
-                    trimStartMs = it.coerceAtMost((trimEndMs - 100).coerceAtLeast(0))
-                    selectedUri?.let { key -> clipTrims[key] = ClipTrim(trimStartMs, trimEndMs) }
-                    currentPreviewSourceStartMs = trimStartMs.toLong()
-                    if (playhead < currentClipTimelineStartMs) { playhead = currentClipTimelineStartMs }
-                    videoView?.seekTo(trimStartMs)
-                    saveDraft()
-                })
-                panel.addView(toolSlider("Trim end", 1, duration, trimEndMs.coerceIn(1,duration), { clock(it.toLong()) }) {
-                    trimEndMs = it.coerceAtLeast(trimStartMs + 100).coerceAtMost(duration)
-                    selectedUri?.let { key -> clipTrims[key] = ClipTrim(trimStartMs, trimEndMs) }
-                    currentPreviewSourceEndMs = trimEndMs.toLong()
-                    if ((videoView?.currentPosition ?: 0) >= trimEndMs) videoView?.seekTo((trimEndMs - 1).coerceAtLeast(trimStartMs))
-                    saveDraft()
-                })
+                toolSettings.put("edit.trim_start",trimStartMs);toolSettings.put("edit.trim_end",trimEndMs)
+                panel.addView(numericStepper("Trim Start","edit.trim_start",trimStartMs,0,(duration-100).coerceAtLeast(0)," ms",listOf(100,500,1000)))
+                panel.addView(numericStepper("Trim End","edit.trim_end",trimEndMs,(trimStartMs+100).coerceAtMost(duration),duration," ms",listOf(100,500,1000)))
                 panel.addView(button("Reset Trim", "Reset selected clip trim points") {
                     saveSnapshot()
                     trimStartMs = 0
@@ -546,6 +534,8 @@ class EditorActivity : Activity() {
             "adjust.vignette" -> if((value as? Int ?: 0)>0)fxPreset="Vignette"
             "adjust.fade" -> if((value as? Int ?: 0)>0)fxPreset="Fade"
             "edit.transform" -> applyClipTransform(value as? String ?: "None")
+            "edit.trim_start" -> {trimStartMs=(value as? Int ?: trimStartMs).coerceIn(0,(trimEndMs-100).coerceAtLeast(0));previewMediaUris.getOrNull(currentPreviewIndex)?.toString()?.let{clipTrims[it]=ClipTrim(trimStartMs,trimEndMs)};currentPreviewSourceStartMs=trimStartMs.toLong();videoView?.seekTo(trimStartMs)}
+            "edit.trim_end" -> {trimEndMs=(value as? Int ?: trimEndMs).coerceAtLeast(trimStartMs+100);previewMediaUris.getOrNull(currentPreviewIndex)?.toString()?.let{clipTrims[it]=ClipTrim(trimStartMs,trimEndMs)};currentPreviewSourceEndMs=trimEndMs.toLong();if((videoView?.currentPosition?:0)>=trimEndMs)videoView?.seekTo((trimEndMs-1).coerceAtLeast(trimStartMs))}
             "edit.crop" -> { imagePreviewView?.scaleType=when(value as? String){"Fill"->ImageView.ScaleType.CENTER_CROP;"Center"->ImageView.ScaleType.CENTER;else->ImageView.ScaleType.FIT_CENTER} }
         }
         saveDraft()
