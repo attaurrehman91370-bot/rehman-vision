@@ -1263,9 +1263,9 @@ class EditorActivity : Activity() {
                 prepareAudioTrack(uri, true)
                 saveDraft();audioTargetTrack="SFX/Voiceover";openTool("Audio")
             }
-            REQUEST_OVERLAY -> { overlayUri=uri.toString();saveDraft();updatePreviewOverlays();openTool("Overlay") }
-            REQUEST_REPLACE -> { if(previewMediaUris.isNotEmpty()){saveSnapshot();val items=previewMediaUris.toMutableList();items[currentPreviewIndex]=uri;previewMediaUris=items;savedMediaOrder=items.map{it.toString()};saveDraft();render();announce("Selected clip replaced.")} }
-            REQUEST_CANVAS -> { saveSnapshot();toolSettings.put("ratio.custom_background",uri.toString());saveDraft();updatePreviewOverlays();openTool("Ratio") }
+            REQUEST_OVERLAY -> { val type=contentResolver.getType(uri)?: "";if(type.startsWith("image/")||type.startsWith("video/")){saveSnapshot();overlayUri=uri.toString();saveDraft();updatePreviewOverlays();openTool("Overlay")}else announce("Choose an image or video for the overlay.") }
+            REQUEST_REPLACE -> { val type=contentResolver.getType(uri)?: "";if((type.startsWith("image/")||type.startsWith("video/"))&&previewMediaUris.isNotEmpty()){saveSnapshot();val items=previewMediaUris.toMutableList();items[currentPreviewIndex]=uri;previewMediaUris=items;savedMediaOrder=items.map{it.toString()};saveDraft();render();announce("Selected clip replaced.")}else announce("Choose a video or image to replace this clip.") }
+            REQUEST_CANVAS -> { if((contentResolver.getType(uri)?: "").startsWith("image/")){saveSnapshot();toolSettings.put("ratio.custom_background",uri.toString());saveDraft();updatePreviewOverlays();openTool("Ratio")}else announce("Choose an image for the canvas background.") }
         }
     }
 
