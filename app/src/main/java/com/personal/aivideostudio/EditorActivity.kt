@@ -631,6 +631,29 @@ class EditorActivity : Activity() {
         val volume=if(audioMuted)0f else (audioVolume*factor*(if(duck)0.28f else 1f)).coerceIn(0f,1f)
         audioPlayer?.setVolume(volume,volume)
     }
+    private fun syncAudioPlayer(player: MediaPlayer?, startOffsetMs: Long, isVoice: Boolean) {
+        if (player == null) return
+        runCatching {
+            val localPosition = playhead - startOffsetMs
+            if (!previewPlaying || localPosition < 0L) {
+                if (player.isPlaying) player.pause()
+                return
+            }
+            val duration = player.duration.coerceAtLeast(0)
+            val targetPosition = if (player.isLooping && duration > 0) (localPosition % duration).toInt() else localPosition.coerceAtMost(Int.MAX_VALUE.toLong()).toInt()
+            if (!player.isLooping && duration > 0 && targetPosition >= duration) {
+                if (player.isPlaying) player.pause()
+                return
+            }
+            if (!player.isPlaying) {
+                player.seekTo(targetPosition)
+                player.start()
+            } else if (kotlin.math.abs(player.currentPosition - targetPosition) > 600) {
+                player.seekTo(targetPosition)
+            }
+        }
+    }
+
     private fun applyTrackVolumes(){
         val captions=toolSettings.optJSONArray("text.captions")
         val duckEnabled=toolSettings.optBoolean("audio.auto_ducking",false)&&voiceUri!=null
@@ -638,6 +661,8 @@ class EditorActivity : Activity() {
         val music=(if(audioMuted)0f else audioVolume*(if(duck)0.28f else 1f)).coerceIn(0f,2f)
         val voice=if(audioMuted)0f else voiceVolume.coerceIn(0f,2f)
         audioPlayer?.setVolume(music.coerceIn(0f,1f),music.coerceIn(0f,1f));voicePlayer?.setVolume(voice.coerceIn(0f,1f),voice.coerceIn(0f,1f));videoView?.setOnPreparedListener{it.setVolume(if(audioMuted)0f else 1f,if(audioMuted)0f else 1f)}
+        syncAudioPlayer(audioPlayer, audioStartMs, false)
+        syncAudioPlayer(voicePlayer, voiceStartMs, true)
     }
     private fun applyClipTransform(value:String){
         when(value){"Rotate 90°"->rotation=(rotation+90)%360;"Rotate 180°"->rotation=(rotation+180)%360;"None"->rotation=0}
@@ -922,11 +947,8 @@ class EditorActivity : Activity() {
                     mp.setVolume(volume,volume)
                     val pitch=toolSettings.optInt("audio.pitch",0);runCatching{mp.playbackParams=PlaybackParams().setPitch(Math.pow(2.0,pitch/12.0).toFloat())}
                     
-                    val videoPosition = (videoView?.currentPosition ?: trimStartMs) - trimStartMs
-                    if (videoView?.isPlaying == true) {
-                        mp.seekTo(videoPosition.coerceAtLeast(0))
-                        mp.start()
-                    }
+                    val startOffset = if (isVoice) voiceStartMs else audioStartMs
+                    syncAudioPlayer(mp, startOffset, isVoice)
                 }
                 setOnErrorListener { _, _, _ ->
                     announce(if (isVoice) "Voiceover audio could not be played." else "Music audio could not be played.")
