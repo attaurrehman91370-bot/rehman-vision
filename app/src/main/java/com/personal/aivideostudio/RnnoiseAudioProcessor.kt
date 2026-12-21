@@ -37,7 +37,7 @@ class RnnoiseAudioProcessor : BaseAudioProcessor() {
 
     override fun queueInput(inputBuffer: ByteBuffer) {
         if (!inputBuffer.hasRemaining() || channels == 0) return
-        val output = replaceOutputBuffer(inputBuffer.remaining())
+        val output = replaceOutputBuffer(inputBuffer.remaining() + pendingSamples * 2)
         while (inputBuffer.remaining() >= 2) {
             val channel = pendingSamples % channels
             inputFrames[channel][pendingSamples / channels] =
