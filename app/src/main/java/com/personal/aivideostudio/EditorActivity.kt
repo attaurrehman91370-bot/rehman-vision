@@ -1209,20 +1209,6 @@ class EditorActivity : Activity() {
         }.getOrDefault(5000)
     }
 
-    private fun toolSlider(title:String,min:Int,max:Int,current:Int,displayValue:(Int)->String = { it.toString() },change:(Int)->Unit):View {
-        val box=LinearLayout(this).apply { orientation=LinearLayout.VERTICAL }
-        val readout=label(title+": "+displayValue(current),11,Color.WHITE)
-        box.addView(readout,lp(-1,dp(22)))
-        box.addView(SeekBar(this).apply {
-            this.max=(max-min).coerceAtLeast(1);progress=(current-min).coerceIn(0,this.max);contentDescription=title+" slider"
-            setOnSeekBarChangeListener(object:SeekBar.OnSeekBarChangeListener{
-                override fun onProgressChanged(seek:SeekBar?,value:Int,fromUser:Boolean){if(fromUser){val v=min+value;readout.text=title+": "+displayValue(v);change(v)}}
-                override fun onStartTrackingTouch(seek:SeekBar?){saveSnapshot()}
-                override fun onStopTrackingTouch(seek:SeekBar?){saveDraft()}
-            })
-        },lp(-1,dp(48)))
-        return box
-    }
 
     private fun prepareAudioTrack(uri: Uri, isVoice: Boolean) = prepareAudioTrack(uri, if (isVoice) "Voiceover" else "Music")
 
