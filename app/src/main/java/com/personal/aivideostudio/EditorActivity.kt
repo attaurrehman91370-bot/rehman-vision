@@ -234,7 +234,7 @@ class EditorActivity : Activity() {
     private fun topBar() = LinearLayout(this).apply {
         gravity=Gravity.CENTER_VERTICAL
         addView(button("Export", "Export project") { exportProject() }, LinearLayout.LayoutParams(0,dp(44),1f))
-        addView(button("$exportResolution · 30fps ▾","Change export resolution") {
+        addView(button("$exportResolution · Auto FPS ▾","Change export resolution") {
             exportResolution = when (exportResolution) { "480p" -> "720p"; "720p" -> "1080p"; else -> "480p" }
             saveDraft()
             render()
