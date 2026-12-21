@@ -1,31 +1,76 @@
 package com.personal.aivideostudio
 
-import android.app.Activity
+import android.app.AlertDialog
+import android.content.res.ColorStateList
+import android.graphics.BitmapFactory
 import android.graphics.Color
+import android.graphics.Outline
+import android.graphics.Typeface
 import android.graphics.drawable.GradientDrawable
+import android.graphics.drawable.RippleDrawable
+import android.net.Uri
 import android.os.Build
 import android.os.Bundle
+import android.text.InputType
+import android.text.TextUtils
+import android.view.Gravity
 import android.view.View
 import android.view.ViewGroup
+import android.view.ViewOutlineProvider
 import android.view.WindowManager
 import android.widget.Button
+import android.widget.EditText
+import android.widget.FrameLayout
+import android.widget.ImageView
 import android.widget.LinearLayout
+import android.widget.PopupMenu
+import android.widget.ScrollView
 import android.widget.TextView
+import android.widget.Toast
+import androidx.activity.ComponentActivity
+import androidx.activity.OnBackPressedCallback
+import androidx.activity.result.PickVisualMediaRequest
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.core.view.ViewCompat
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
+import com.personal.aivideostudio.data.MediaImporter
+import com.personal.aivideostudio.data.Project
+import com.personal.aivideostudio.data.ProjectStore
 import com.personal.aivideostudio.ui.AccessibilityHelper
+import java.io.File
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
+import java.util.concurrent.Executors
 
-class MainActivity : Activity() {
+class MainActivity : ComponentActivity() {
 
-    private enum class Screen {
-        HOME,
-        EDITOR,
-        SETTINGS
+    private enum class Screen { HOME, EDITOR, SETTINGS }
+    private enum class Tab { PROJECTS, RECENT }
+
+    private lateinit var root: LinearLayout
+    private lateinit var content: FrameLayout
+    private lateinit var bottomNav: LinearLayout
+    private lateinit var store: ProjectStore
+    private lateinit var importer: MediaImporter
+
+    private val ioExecutor = Executors.newSingleThreadExecutor()
+
+    private var screen = Screen.HOME
+    private var tab = Tab.PROJECTS
+    private var openProject: Project? = null
+
+    private var insetLeft = 0
+    private var insetTop = 0
+    private var insetRight = 0
+    private var insetBottom = 0
+
+    private val pickMedia = registerForActivityResult(
+        ActivityResultContracts.PickMultipleVisualMedia()
+    ) { uris: List<Uri> ->
+        if (uris.isNotEmpty()) createProject(uris)
     }
-
-    private lateinit var screenContainer: LinearLayout
-    private var currentScreen = Screen.HOME
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -42,149 +87,559 @@ class MainActivity : Activity() {
                 WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES
             window.attributes = attributes
         }
-
         WindowCompat.setDecorFitsSystemWindows(window, false)
         WindowCompat.getInsetsController(window, window.decorView).apply {
             isAppearanceLightStatusBars = false
             isAppearanceLightNavigationBars = false
         }
 
-        screenContainer = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-            setBackgroundColor(Color.BLACK)
-            setPadding(dp(24), dp(24), dp(24), dp(24))
-            contentDescription = getString(R.string.app_name)
+        store = ProjectStore(File(filesDir, "projects.json"))
+        importer = MediaImporter(this, File(filesDir, "thumbs")) { stamp ->
+            getString(R.string.default_project_title, stamp)
         }
 
-        setContentView(screenContainer)
+        content = FrameLayout(this)
+        bottomNav = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            setBackgroundColor(color(R.color.nav_bar))
+        }
+        root = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setBackgroundColor(Color.BLACK)
+            contentDescription = getString(R.string.app_name)
+        }
+        root.addView(content, LinearLayout.LayoutParams(MATCH, 0, 1f))
+        root.addView(bottomNav, LinearLayout.LayoutParams(MATCH, WRAP))
+        setContentView(root)
 
-        ViewCompat.setOnApplyWindowInsetsListener(screenContainer) { view, insets ->
-            val safeInsets = insets.getInsets(
-                WindowInsetsCompat.Type.systemBars() or
-                    WindowInsetsCompat.Type.displayCutout()
+        ViewCompat.setOnApplyWindowInsetsListener(root) { _, insets ->
+            val safe = insets.getInsets(
+                WindowInsetsCompat.Type.systemBars() or WindowInsetsCompat.Type.displayCutout()
             )
-            view.setPadding(
-                dp(24) + safeInsets.left,
-                dp(24) + safeInsets.top,
-                dp(24) + safeInsets.right,
-                dp(24) + safeInsets.bottom
-            )
+            insetLeft = safe.left
+            insetTop = safe.top
+            insetRight = safe.right
+            insetBottom = safe.bottom
+            applyInsets()
             insets
         }
 
-        renderScreen()
+        onBackPressedDispatcher.addCallback(this, object : OnBackPressedCallback(true) {
+            override fun handleOnBackPressed() {
+                if (screen != Screen.HOME) {
+                    navigateTo(Screen.HOME)
+                } else {
+                    isEnabled = false
+                    onBackPressedDispatcher.onBackPressed()
+                }
+            }
+        })
+
+        render()
     }
 
-    private fun renderScreen() {
-        screenContainer.removeAllViews()
+    override fun onDestroy() {
+        super.onDestroy()
+        ioExecutor.shutdown()
+    }
 
-        val titleText = when (currentScreen) {
-            Screen.HOME -> getString(R.string.home_title)
-            Screen.EDITOR -> getString(R.string.editor_title)
-            Screen.SETTINGS -> getString(R.string.settings_title)
-        }
+    // ---------------------------------------------------------------- navigation
 
-        val placeholderText = when (currentScreen) {
-            Screen.HOME -> getString(R.string.home_placeholder)
-            Screen.EDITOR -> getString(R.string.editor_placeholder)
-            Screen.SETTINGS -> getString(R.string.settings_placeholder)
-        }
-
-        val title = TextView(this).apply {
-            text = titleText
-            textSize = 24f
-            setTextColor(Color.WHITE)
-            contentDescription = titleText
-            importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_YES
-        }
-
-        val placeholder = TextView(this).apply {
-            text = placeholderText
-            textSize = 16f
-            setTextColor(Color.LTGRAY)
-            contentDescription = placeholderText
-            setPadding(0, dp(20), 0, dp(20))
-        }
-
-        screenContainer.addView(
-            title,
-            LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT,
-                ViewGroup.LayoutParams.WRAP_CONTENT
+    private fun navigateTo(target: Screen) {
+        screen = target
+        render()
+        when (target) {
+            Screen.EDITOR -> AccessibilityHelper.announce(
+                root, openProject?.title ?: getString(R.string.editor_title)
             )
-        )
-        screenContainer.addView(
-            placeholder,
-            LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT,
-                ViewGroup.LayoutParams.WRAP_CONTENT
-            )
-        )
+            Screen.SETTINGS -> AccessibilityHelper.announce(root, getString(R.string.settings_title))
+            Screen.HOME -> Unit
+        }
+    }
 
-        when (currentScreen) {
-            Screen.HOME -> {
-                addActionButton(R.string.open_editor, "Open Editor") {
+    private fun render() {
+        content.removeAllViews()
+        when (screen) {
+            Screen.HOME -> content.addView(buildHome(), FrameLayout.LayoutParams(MATCH, MATCH))
+            Screen.EDITOR -> {
+                val project = openProject
+                content.addView(
+                    buildPlaceholder(
+                        project?.title ?: getString(R.string.editor_title),
+                        getString(R.string.editor_placeholder, project?.mediaUris?.size ?: 0)
+                    ),
+                    FrameLayout.LayoutParams(MATCH, MATCH)
+                )
+            }
+            Screen.SETTINGS -> content.addView(
+                buildPlaceholder(
+                    getString(R.string.settings_title),
+                    getString(R.string.settings_placeholder)
+                ),
+                FrameLayout.LayoutParams(MATCH, MATCH)
+            )
+        }
+        bottomNav.visibility = if (screen == Screen.HOME) View.VISIBLE else View.GONE
+        if (screen == Screen.HOME) updateNav()
+        applyInsets()
+    }
+
+    private fun applyInsets() {
+        val navShown = bottomNav.visibility == View.VISIBLE
+        content.setPadding(insetLeft, insetTop, insetRight, if (navShown) 0 else insetBottom)
+        bottomNav.setPadding(insetLeft, 0, insetRight, insetBottom)
+    }
+
+    // ---------------------------------------------------------------- home screen
+
+    private fun buildHome(): View {
+        val projects = store.all()
+        val shown = if (tab == Tab.RECENT) projects.take(RECENT_LIMIT) else projects
+
+        val page = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setBackgroundColor(Color.BLACK)
+        }
+
+        // Clean breathing room below the camera cutout (no title, no search icon).
+        page.addView(View(this), LinearLayout.LayoutParams(MATCH, dp(16)))
+
+        page.addView(buildHeroButton(), LinearLayout.LayoutParams(MATCH, WRAP).apply {
+            setMargins(dp(20), 0, dp(20), 0)
+        })
+
+        // Section header
+        val header = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(dp(20), dp(24), dp(20), dp(8))
+        }
+        val headerTitle = label(getString(R.string.recent_projects), 18f, Color.WHITE, true)
+        ViewCompat.setAccessibilityHeading(headerTitle, true)
+        header.addView(headerTitle, LinearLayout.LayoutParams(0, WRAP, 1f))
+        if (projects.isNotEmpty()) {
+            val seeAll = label(getString(R.string.see_all), 14f, color(R.color.secondary_text), false).apply {
+                gravity = Gravity.CENTER_VERTICAL or Gravity.END
+                minHeight = dp(AccessibilityHelper.MIN_TOUCH_TARGET_DP)
+                minWidth = dp(AccessibilityHelper.MIN_TOUCH_TARGET_DP)
+                contentDescription = getString(R.string.see_all_desc)
+                isClickable = true
+                isFocusable = true
+                setOnClickListener {
+                    AccessibilityHelper.tick(this)
+                    tab = Tab.PROJECTS
+                    render()
+                }
+            }
+            header.addView(seeAll, LinearLayout.LayoutParams(WRAP, WRAP))
+        }
+        page.addView(header, LinearLayout.LayoutParams(MATCH, WRAP))
+
+        if (shown.isEmpty()) {
+            page.addView(buildEmptyState(), LinearLayout.LayoutParams(MATCH, 0, 1f))
+        } else {
+            val scroll = ScrollView(this).apply {
+                isVerticalScrollBarEnabled = false
+                overScrollMode = View.OVER_SCROLL_NEVER
+                setBackgroundColor(Color.BLACK)
+            }
+            val body = LinearLayout(this).apply {
+                orientation = LinearLayout.VERTICAL
+                setPadding(dp(20), dp(8), dp(20), dp(24))
+            }
+            val gap = dp(16)
+            val itemWidth = (resources.displayMetrics.widthPixels - dp(40) - gap) / 2
+            shown.chunked(2).forEach { pair ->
+                val row = LinearLayout(this).apply {
+                    orientation = LinearLayout.HORIZONTAL
+                }
+                row.addView(projectItem(pair[0], itemWidth), LinearLayout.LayoutParams(itemWidth, WRAP))
+                if (pair.size > 1) {
+                    row.addView(
+                        projectItem(pair[1], itemWidth),
+                        LinearLayout.LayoutParams(itemWidth, WRAP).apply { leftMargin = gap }
+                    )
+                }
+                body.addView(row, LinearLayout.LayoutParams(MATCH, WRAP).apply { bottomMargin = dp(16) })
+            }
+            scroll.addView(body, FrameLayout.LayoutParams(MATCH, WRAP))
+            page.addView(scroll, LinearLayout.LayoutParams(MATCH, 0, 1f))
+        }
+        return page
+    }
+
+    private fun buildHeroButton(): View {
+        val hero = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            gravity = Gravity.CENTER
+            minimumHeight = dp(112)
+            setPadding(dp(16), dp(20), dp(16), dp(20))
+            val fill = rounded(color(R.color.button_matte), 20)
+            background = RippleDrawable(ColorStateList.valueOf(0x22FFFFFF), fill, null)
+            isClickable = true
+            isFocusable = true
+            contentDescription = getString(R.string.new_project_desc)
+            setOnClickListener {
+                AccessibilityHelper.tick(this)
+                pickMedia.launch(
+                    PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageAndVideo)
+                )
+            }
+        }
+        val row = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS
+        }
+        row.addView(icon(R.drawable.ic_add, Color.WHITE), LinearLayout.LayoutParams(dp(24), dp(24)))
+        val title = label(getString(R.string.new_project), 18f, Color.WHITE, true)
+        title.setPadding(dp(8), 0, 0, 0)
+        row.addView(title, LinearLayout.LayoutParams(WRAP, WRAP))
+        hero.addView(row, LinearLayout.LayoutParams(WRAP, WRAP))
+
+        val subtitle = label(getString(R.string.new_project_subtitle), 14f, color(R.color.secondary_text), false)
+        subtitle.setPadding(0, dp(6), 0, 0)
+        subtitle.importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS
+        hero.addView(subtitle, LinearLayout.LayoutParams(WRAP, WRAP))
+        return hero
+    }
+
+    private fun buildEmptyState(): View {
+        val box = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            gravity = Gravity.CENTER
+            setPadding(dp(40), 0, dp(40), dp(48))
+        }
+        box.addView(icon(R.drawable.ic_projects, color(R.color.thumb_placeholder_icon)), LinearLayout.LayoutParams(dp(48), dp(48)))
+        val title = label(getString(R.string.empty_title), 18f, Color.WHITE, true)
+        title.gravity = Gravity.CENTER
+        title.setPadding(0, dp(16), 0, dp(8))
+        box.addView(title, LinearLayout.LayoutParams(MATCH, WRAP))
+        val body = label(getString(R.string.empty_body), 14f, color(R.color.secondary_text), false)
+        body.gravity = Gravity.CENTER
+        box.addView(body, LinearLayout.LayoutParams(MATCH, WRAP))
+        return box
+    }
+
+    private fun projectItem(project: Project, itemWidth: Int): View {
+        val thumbHeight = itemWidth * 10 / 16
+        val date = formatDate(project.editedAt)
+        val duration = formatDuration(project.durationMs)
+
+        val column = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+
+        val thumb = FrameLayout(this).apply {
+            background = rounded(color(R.color.button_matte), 12)
+            clipToOutline = true
+            outlineProvider = object : ViewOutlineProvider() {
+                override fun getOutline(view: View, outline: Outline) {
+                    outline.setRoundRect(0, 0, view.width, view.height, dp(12).toFloat())
+                }
+            }
+            isClickable = true
+            isFocusable = true
+            contentDescription = getString(R.string.project_desc, project.title, duration, date)
+            setOnClickListener {
+                AccessibilityHelper.tick(this)
+                openInEditor(project)
+            }
+        }
+        val bitmap = project.thumbnailPath?.let { BitmapFactory.decodeFile(it) }
+        if (bitmap != null) {
+            val image = ImageView(this).apply {
+                setImageBitmap(bitmap)
+                scaleType = ImageView.ScaleType.CENTER_CROP
+                importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
+            }
+            thumb.addView(image, FrameLayout.LayoutParams(MATCH, MATCH))
+        } else {
+            thumb.addView(
+                icon(R.drawable.ic_projects, color(R.color.thumb_placeholder_icon)),
+                FrameLayout.LayoutParams(dp(32), dp(32), Gravity.CENTER)
+            )
+        }
+        val pill = label(duration, 12f, Color.WHITE, false).apply {
+            background = rounded(color(R.color.duration_pill), 10)
+            setPadding(dp(8), dp(3), dp(8), dp(3))
+            importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
+        }
+        thumb.addView(
+            pill,
+            FrameLayout.LayoutParams(WRAP, WRAP, Gravity.BOTTOM or Gravity.END).apply {
+                setMargins(0, 0, dp(8), dp(8))
+            }
+        )
+        column.addView(thumb, LinearLayout.LayoutParams(itemWidth, thumbHeight))
+
+        val infoRow = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(0, dp(6), 0, 0)
+        }
+        val info = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            // The thumbnail already carries the full spoken label, so TalkBack skips this block.
+            importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS
+            setOnClickListener { openInEditor(project) }
+        }
+        val titleView = label(project.title, 15f, Color.WHITE, true).apply {
+            maxLines = 1
+            ellipsize = TextUtils.TruncateAt.END
+        }
+        info.addView(titleView, LinearLayout.LayoutParams(MATCH, WRAP))
+        info.addView(label(date, 12f, color(R.color.secondary_text), false), LinearLayout.LayoutParams(MATCH, WRAP))
+        infoRow.addView(info, LinearLayout.LayoutParams(0, WRAP, 1f))
+
+        val menuButton = ImageView(this).apply {
+            setImageResource(R.drawable.ic_more_vert)
+            setColorFilter(color(R.color.secondary_text))
+            scaleType = ImageView.ScaleType.CENTER
+            isClickable = true
+            isFocusable = true
+            contentDescription = getString(R.string.more_options_desc, project.title)
+            setOnClickListener {
+                AccessibilityHelper.tick(this)
+                showProjectMenu(this, project)
+            }
+        }
+        val menuSize = dp(AccessibilityHelper.MIN_TOUCH_TARGET_DP)
+        infoRow.addView(menuButton, LinearLayout.LayoutParams(menuSize, menuSize))
+        column.addView(infoRow, LinearLayout.LayoutParams(MATCH, WRAP))
+        return column
+    }
+
+    private fun openInEditor(project: Project) {
+        openProject = project
+        navigateTo(Screen.EDITOR)
+    }
+
+    // ---------------------------------------------------------------- project actions
+
+    private fun showProjectMenu(anchor: View, project: Project) {
+        val menu = PopupMenu(this, anchor)
+        menu.menu.add(0, MENU_RENAME, 0, R.string.menu_rename)
+        menu.menu.add(0, MENU_DUPLICATE, 1, R.string.menu_duplicate)
+        menu.menu.add(0, MENU_DELETE, 2, R.string.menu_delete)
+        menu.setOnMenuItemClickListener { item ->
+            when (item.itemId) {
+                MENU_RENAME -> showRenameDialog(project)
+                MENU_DUPLICATE -> duplicateProject(project)
+                MENU_DELETE -> showDeleteDialog(project)
+            }
+            true
+        }
+        menu.show()
+    }
+
+    private fun showRenameDialog(project: Project) {
+        val input = EditText(this).apply {
+            setText(project.title)
+            setSelection(project.title.length)
+            setSingleLine(true)
+            inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_CAP_SENTENCES
+            contentDescription = getString(R.string.project_name_desc)
+            minHeight = dp(AccessibilityHelper.MIN_TOUCH_TARGET_DP)
+        }
+        val holder = FrameLayout(this).apply { setPadding(dp(24), dp(8), dp(24), 0) }
+        holder.addView(input, FrameLayout.LayoutParams(MATCH, WRAP))
+        AlertDialog.Builder(this, android.R.style.Theme_Material_Dialog_Alert)
+            .setTitle(R.string.rename_title)
+            .setView(holder)
+            .setPositiveButton(R.string.save) { _, _ ->
+                val newTitle = input.text.toString().trim()
+                if (newTitle.isNotEmpty()) {
+                    store.rename(project.id, newTitle)
+                    render()
+                    AccessibilityHelper.announce(root, getString(R.string.announce_renamed, newTitle))
+                }
+            }
+            .setNegativeButton(R.string.cancel, null)
+            .show()
+    }
+
+    private fun duplicateProject(project: Project) {
+        val copy = store.duplicate(project.id, getString(R.string.copy_suffix))
+        if (copy != null) {
+            render()
+            AccessibilityHelper.announce(root, getString(R.string.announce_duplicated, copy.title))
+        }
+    }
+
+    private fun showDeleteDialog(project: Project) {
+        AlertDialog.Builder(this, android.R.style.Theme_Material_Dialog_Alert)
+            .setTitle(R.string.delete_title)
+            .setMessage(getString(R.string.delete_message, project.title))
+            .setPositiveButton(R.string.menu_delete) { _, _ ->
+                store.delete(project.id)
+                render()
+                AccessibilityHelper.announce(root, getString(R.string.announce_deleted, project.title))
+            }
+            .setNegativeButton(R.string.cancel, null)
+            .show()
+    }
+
+    private fun createProject(uris: List<Uri>) {
+        AccessibilityHelper.announce(root, getString(R.string.announce_creating))
+        ioExecutor.execute {
+            val project: Project? = try {
+                val created = importer.import(uris)
+                store.add(created)
+                created
+            } catch (e: Exception) {
+                null
+            }
+            runOnUiThread {
+                if (isFinishing || isDestroyed) return@runOnUiThread
+                if (project == null) {
+                    Toast.makeText(this, R.string.import_failed, Toast.LENGTH_LONG).show()
+                    AccessibilityHelper.announce(root, getString(R.string.import_failed))
+                } else {
+                    openProject = project
+                    tab = Tab.PROJECTS
+                    AccessibilityHelper.announce(
+                        root, getString(R.string.announce_created, project.title)
+                    )
                     navigateTo(Screen.EDITOR)
                 }
-                addActionButton(R.string.open_settings, "Open Settings") {
-                    navigateTo(Screen.SETTINGS)
-                }
-            }
-            Screen.EDITOR, Screen.SETTINGS -> {
-                addActionButton(R.string.back_to_home, "Back to Home") {
-                    navigateTo(Screen.HOME)
-                }
             }
         }
-
-        AccessibilityHelper.announce(screenContainer, titleText)
     }
 
-    private fun addActionButton(
-        labelResource: Int,
-        accessibilityLabel: String,
-        action: () -> Unit
-    ) {
-        val button = Button(this).apply {
-            text = getString(labelResource)
-            contentDescription = accessibilityLabel
+    // ---------------------------------------------------------------- bottom nav
+
+    private fun updateNav() {
+        bottomNav.removeAllViews()
+        val tabHeight = dp(64)
+        bottomNav.addView(
+            navTab(R.drawable.ic_projects, R.string.tab_projects, R.string.tab_projects_desc, tab == Tab.PROJECTS) {
+                tab = Tab.PROJECTS
+                render()
+            },
+            LinearLayout.LayoutParams(0, tabHeight, 1f)
+        )
+        bottomNav.addView(
+            navTab(R.drawable.ic_recent, R.string.tab_recent, R.string.tab_recent_desc, tab == Tab.RECENT) {
+                tab = Tab.RECENT
+                render()
+            },
+            LinearLayout.LayoutParams(0, tabHeight, 1f)
+        )
+        bottomNav.addView(
+            navTab(R.drawable.ic_settings, R.string.tab_settings, R.string.tab_settings_desc, false) {
+                navigateTo(Screen.SETTINGS)
+            },
+            LinearLayout.LayoutParams(0, tabHeight, 1f)
+        )
+    }
+
+    private fun navTab(
+        iconRes: Int,
+        labelRes: Int,
+        descRes: Int,
+        selected: Boolean,
+        onClick: () -> Unit
+    ): View {
+        val tint = if (selected) Color.WHITE else color(R.color.secondary_text)
+        val baseDesc = getString(descRes)
+        val desc = if (selected) getString(R.string.selected_fmt, baseDesc) else baseDesc
+        val tabView = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            gravity = Gravity.CENTER
+            minimumHeight = dp(AccessibilityHelper.MIN_TOUCH_TARGET_DP)
+            isClickable = true
+            isFocusable = true
+            contentDescription = desc
+        }
+        tabView.addView(icon(iconRes, tint), LinearLayout.LayoutParams(dp(24), dp(24)))
+        val text = label(getString(labelRes), 12f, tint, false)
+        text.setPadding(0, dp(2), 0, 0)
+        tabView.addView(text, LinearLayout.LayoutParams(WRAP, WRAP))
+        val dot = View(this).apply {
+            background = GradientDrawable().apply {
+                shape = GradientDrawable.OVAL
+                setColor(Color.WHITE)
+            }
+            visibility = if (selected) View.VISIBLE else View.INVISIBLE
+        }
+        tabView.addView(dot, LinearLayout.LayoutParams(dp(4), dp(4)).apply { topMargin = dp(3) })
+        tabView.setOnClickListener {
+            AccessibilityHelper.tick(tabView)
+            onClick()
+        }
+        return tabView
+    }
+
+    // ---------------------------------------------------------------- placeholders
+
+    private fun buildPlaceholder(title: String, body: String): View {
+        val page = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setBackgroundColor(Color.BLACK)
+            setPadding(dp(24), dp(24), dp(24), dp(24))
+        }
+        val titleView = label(title, 24f, Color.WHITE, true)
+        ViewCompat.setAccessibilityHeading(titleView, true)
+        page.addView(titleView, LinearLayout.LayoutParams(MATCH, WRAP))
+        val bodyView = label(body, 16f, color(R.color.secondary_text), false)
+        bodyView.setPadding(0, dp(16), 0, dp(16))
+        page.addView(bodyView, LinearLayout.LayoutParams(MATCH, WRAP))
+
+        val back = Button(this).apply {
+            text = getString(R.string.back_to_home)
+            contentDescription = getString(R.string.back_to_home)
             isAllCaps = false
             minHeight = dp(AccessibilityHelper.MIN_TOUCH_TARGET_DP)
             minWidth = dp(AccessibilityHelper.MIN_TOUCH_TARGET_DP)
             setTextColor(Color.WHITE)
-            background = GradientDrawable().apply {
-                setColor(Color.BLACK)
-                setStroke(dp(1), Color.DKGRAY)
-                cornerRadius = dp(8).toFloat()
-            }
+            background = rounded(color(R.color.button_matte), 12)
             setOnClickListener {
                 AccessibilityHelper.tick(this)
-                action()
+                navigateTo(Screen.HOME)
             }
         }
-
-        val params = LinearLayout.LayoutParams(
-            ViewGroup.LayoutParams.MATCH_PARENT,
-            dp(AccessibilityHelper.MIN_TOUCH_TARGET_DP)
-        )
-        params.topMargin = dp(12)
-        screenContainer.addView(button, params)
+        page.addView(back, LinearLayout.LayoutParams(MATCH, dp(AccessibilityHelper.MIN_TOUCH_TARGET_DP)))
+        return page
     }
 
-    private fun navigateTo(screen: Screen) {
-        currentScreen = screen
-        renderScreen()
-    }
+    // ---------------------------------------------------------------- helpers
 
-    @Deprecated("Deprecated in Android API 33; retained for broad platform compatibility.")
-    override fun onBackPressed() {
-        if (currentScreen != Screen.HOME) {
-            navigateTo(Screen.HOME)
-        } else {
-            super.onBackPressed()
+    private fun label(value: CharSequence, sizeSp: Float, textColor: Int, bold: Boolean): TextView =
+        TextView(this).apply {
+            text = value
+            textSize = sizeSp
+            setTextColor(textColor)
+            if (bold) setTypeface(typeface, Typeface.BOLD)
         }
+
+    private fun icon(resId: Int, tint: Int): ImageView = ImageView(this).apply {
+        setImageResource(resId)
+        setColorFilter(tint)
+        importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
     }
 
-    private fun dp(value: Int): Int =
-        (value * resources.displayMetrics.density).toInt()
+    private fun rounded(fill: Int, radiusDp: Int): GradientDrawable = GradientDrawable().apply {
+        setColor(fill)
+        cornerRadius = dp(radiusDp).toFloat()
+    }
+
+    private fun color(resId: Int): Int = getColor(resId)
+
+    private fun dp(value: Int): Int = (value * resources.displayMetrics.density + 0.5f).toInt()
+
+    private fun formatDuration(ms: Long): String {
+        val totalSeconds = ms / 1000
+        return String.format(Locale.US, "%02d:%02d", totalSeconds / 60, totalSeconds % 60)
+    }
+
+    private fun formatDate(millis: Long): String =
+        SimpleDateFormat("d MMM yyyy", Locale.getDefault()).format(Date(millis))
+
+    companion object {
+        private const val MATCH = ViewGroup.LayoutParams.MATCH_PARENT
+        private const val WRAP = ViewGroup.LayoutParams.WRAP_CONTENT
+        private const val RECENT_LIMIT = 4
+        private const val MENU_RENAME = 1
+        private const val MENU_DUPLICATE = 2
+        private const val MENU_DELETE = 3
+    }
 }

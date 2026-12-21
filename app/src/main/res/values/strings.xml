@@ -1,12 +1,52 @@
 <resources>
     <string name="app_name">Vision Craft Studio</string>
-    <string name="home_title">Vision Craft Studio</string>
-    <string name="home_placeholder">Home screen placeholder</string>
+
+    <!-- Home -->
+    <string name="new_project">New Project</string>
+    <string name="new_project_subtitle">Import video or photos</string>
+    <string name="new_project_desc">New project. Create a video or photo project.</string>
+    <string name="recent_projects">Recent Projects</string>
+    <string name="see_all">See All</string>
+    <string name="see_all_desc">See all projects</string>
+    <string name="project_desc">%1$s, duration %2$s, last edited %3$s. Double tap to open in editor.</string>
+    <string name="more_options_desc">More options for %1$s. Rename, duplicate, or delete.</string>
+    <string name="empty_title">No projects yet</string>
+    <string name="empty_body">Tap + New Project to import videos or photos and start your first project.</string>
+    <string name="default_project_title">Project %1$s</string>
+
+    <!-- Bottom tabs -->
+    <string name="tab_projects">Projects</string>
+    <string name="tab_recent">Recent</string>
+    <string name="tab_settings">Settings</string>
+    <string name="tab_projects_desc">Projects tab</string>
+    <string name="tab_recent_desc">Recent projects tab</string>
+    <string name="tab_settings_desc">Settings tab</string>
+    <string name="selected_fmt">%1$s, selected</string>
+
+    <!-- Project menu and dialogs -->
+    <string name="menu_rename">Rename</string>
+    <string name="menu_duplicate">Duplicate</string>
+    <string name="menu_delete">Delete</string>
+    <string name="copy_suffix">copy</string>
+    <string name="rename_title">Rename project</string>
+    <string name="project_name_desc">Project name</string>
+    <string name="save">Save</string>
+    <string name="cancel">Cancel</string>
+    <string name="delete_title">Delete project?</string>
+    <string name="delete_message">%1$s will be permanently deleted.</string>
+
+    <!-- TalkBack announcements -->
+    <string name="announce_creating">Creating project</string>
+    <string name="announce_created">Project created: %1$s</string>
+    <string name="announce_renamed">Renamed to %1$s</string>
+    <string name="announce_duplicated">Duplicated. New project: %1$s</string>
+    <string name="announce_deleted">%1$s deleted</string>
+    <string name="import_failed">Could not import the selected media.</string>
+
+    <!-- Placeholder screens -->
     <string name="editor_title">Editor</string>
-    <string name="editor_placeholder">Editor screen placeholder</string>
+    <string name="editor_placeholder">Editor placeholder. %1$d media items imported.</string>
     <string name="settings_title">Settings</string>
-    <string name="settings_placeholder">Settings screen placeholder</string>
-    <string name="open_editor">Open Editor</string>
-    <string name="open_settings">Settings</string>
+    <string name="settings_placeholder">Settings placeholder</string>
     <string name="back_to_home">Back to Home</string>
 </resources>
