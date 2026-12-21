@@ -120,11 +120,24 @@ class ExportService : Service() {
         }
 
         fun finish(context: Context) {
-            context.startService(Intent(context, ExportService::class.java).setAction(ACTION_FINISH))
+            context.stopService(Intent(context, ExportService::class.java))
         }
 
         fun complete(context: Context) {
-            context.startService(Intent(context, ExportService::class.java).setAction(ACTION_FINISH).putExtra(EXTRA_COMPLETED, true))
+            runCatching {
+                val manager = context.getSystemService(NotificationManager::class.java)
+                if (Build.VERSION.SDK_INT >= 26) manager.createNotificationChannel(NotificationChannel(CHANNEL_ID, "Video export", NotificationManager.IMPORTANCE_LOW))
+                val open = PendingIntent.getActivity(context, 8108, Intent(context, MainActivity::class.java), PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
+                val done = NotificationCompat.Builder(context, CHANNEL_ID)
+                    .setSmallIcon(R.drawable.ic_projects)
+                    .setContentTitle("Export complete")
+                    .setContentText("Your video is saved in Movies/VisionCraftStudio.")
+                    .setContentIntent(open)
+                    .setAutoCancel(true)
+                    .build()
+                manager.notify(NOTIFICATION_ID + 1, done)
+            }
+            context.stopService(Intent(context, ExportService::class.java))
         }
 
         private const val EXTRA_COMPLETED = "export_completed"
