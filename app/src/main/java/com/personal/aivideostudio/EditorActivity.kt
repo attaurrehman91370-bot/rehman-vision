@@ -455,7 +455,7 @@ class EditorActivity : Activity() {
         isHorizontalScrollBarEnabled=false
         addView(LinearLayout(this@EditorActivity).apply {
             gravity=Gravity.CENTER_VERTICAL
-            listOf("Edit","Split","Keyframe ◇","Audio","Text","Overlay","FX","Filter","Adjust","Ratio","Speed").forEach { name ->
+            listOf("Edit","Split","Keyframe ◇","Audio","Text","Overlay","FX","Filter","Adjust","Ratio","Speed","Pro").forEach { name ->
                 addView(button(name,"$name tool") {
                     when(name) { "Split" -> openTool("Split"); "Keyframe ◇" -> openSheet(); "Audio" -> { audioTargetTrack = "Music"; openTool("Audio") }; else -> openTool(name) }
                 },lp(dp(if(name=="Keyframe ◇") 100 else 72),dp(44)))
@@ -532,6 +532,36 @@ class EditorActivity : Activity() {
                 },lp(-1,dp(44)))
                 panel.addView(label("Split markers: " + selectedSplits.joinToString { clock(it) },11,Color.LTGRAY))
                 panel.addView(label("Split markers are stored per clip and applied during export.",11,Color.LTGRAY))
+            }
+            "Pro" -> {
+                panel.addView(label("PROJECT WORKFLOW UTILITIES",11,Color.LTGRAY),lp(-1,dp(28)))
+                panel.addView(button("Save Named Snapshot","Create a named project restore point") {
+                    val field=EditText(this).apply { hint="Snapshot name";setTextColor(Color.WHITE);setHintTextColor(Color.GRAY) }
+                    AlertDialog.Builder(this).setTitle("Save Project Snapshot").setView(field)
+                        .setNegativeButton("Cancel",null).setPositiveButton("Save") { _,_ ->
+                            val name=field.text.toString().trim()
+                            if(name.isNotBlank()) { createHistorySnapshot(name);openTool("Pro") }
+                            else announce("Enter a snapshot name.")
+                        }.show()
+                },lp(-1,dp(48)))
+                panel.addView(toggleControl("Magnetic Snap","pro.magnetic_snap"),lp(-1,dp(48)))
+                panel.addView(button("Run Project Health Check","Check media access, free storage and video encoder readiness") {
+                    val report=runProjectHealthCheck()
+                    AlertDialog.Builder(this).setTitle("Project Health Check").setMessage(report)
+                        .setPositiveButton("OK",null).show()
+                },lp(-1,dp(48)))
+                val history=toolSettings.optJSONArray("pro.history") ?: JSONArray()
+                panel.addView(label("Saved restore points: ${history.length()}",12,Color.WHITE),lp(-1,dp(28)))
+                for(i in history.length()-1 downTo 0) {
+                    val item=history.optJSONObject(i) ?: continue
+                    val row=LinearLayout(this).apply { gravity=Gravity.CENTER_VERTICAL }
+                    row.addView(label(item.optString("name","Snapshot"),11,Color.WHITE),LinearLayout.LayoutParams(0,dp(48),1f))
+                    val index=i
+                    row.addView(button("Restore","Restore snapshot ${item.optString("name","")}") {
+                        restoreHistorySnapshot(index)
+                    },lp(dp(96),dp(48)))
+                    panel.addView(row,lp(-1,dp(50)))
+                }
             }
             "Audio" -> {
                 val isVoice = audioTargetTrack == "SFX/Voiceover"
@@ -826,6 +856,7 @@ class EditorActivity : Activity() {
             "Adjust"->{listOf("Brightness","Contrast","Saturation","Exposure","Temperature","Tint","Highlights","Shadows","Sharpen","Vignette","Fade").forEach{num(it,if(it=="Contrast"||it=="Saturation")100 else 0,-100,200,"",listOf(1,5,10))}}
             "Ratio"->{pick("Aspect Ratio","9:16","16:9","1:1","4:5","4:3","21:9");pick("Canvas Background","Blur Low","Blur Medium","Blur High","Black","White","Navy","Purple","Gray","Green","Gradient 1","Gradient 2","Custom Image");panel.addView(button("Choose Background Image","Choose canvas image"){chooseFile("image/*",REQUEST_CANVAS)},lp(-1,dp(48)))}
             "Speed"->{pick("Speed Preset","0.25x","0.5x","1x","1.5x","2x","4x");num("Speed",100,20,800,"",listOf(10,50,100));pick("Speed Curve","None","Montage","Hero","Jump Cut")}
+            "Pro"->{ }
         }
     }
 
@@ -1813,6 +1844,12 @@ class EditorActivity : Activity() {
         val lower = currentClipTimelineStartMs
         val upper = lower + clipDurationMs(currentPreviewIndex).coerceAtLeast(1L)
         playhead = (playhead + delta).coerceIn(lower, upper)
+        if (toolSettings.optBoolean("pro.magnetic_snap", false)) {
+            val snapPoints = (frames.map { it.time } + splitMarkers +
+                (previewMediaUris.getOrNull(currentPreviewIndex)?.toString()?.let { clipSplits[it].orEmpty() } ?: emptyList()))
+            val nearest = snapPoints.minByOrNull { kotlin.math.abs(it - playhead) }
+            if (nearest != null && kotlin.math.abs(nearest - playhead) <= 120L) playhead = nearest.coerceIn(lower, upper)
+        }
         if (videoView != null && imagePreviewView == null) {
             val sourceOffset = ((playhead - lower) * playbackSpeed.coerceIn(0.2f, 8f)).toLong()
             videoView?.seekTo((currentPreviewSourceStartMs + sourceOffset).toInt())
@@ -2143,6 +2180,53 @@ class EditorActivity : Activity() {
     }
 
     private fun applyTransform(){ val target=canvasContainer; if(target!=null){val transform=toolSettings.optString("edit.transform","None");target.scaleX=scale/100f*(if(transform=="Flip H"||transform=="Mirror")-1f else 1f);target.scaleY=scale/100f*(if(transform=="Flip V")-1f else 1f);target.rotation=rotation.toFloat();target.alpha=opacity/100f;target.translationX=dp(xPos).toFloat();target.translationY=dp(yPos).toFloat();imagePreviewView?.scaleType=when(toolSettings.optString("edit.crop","Fit")){"Fill"->ImageView.ScaleType.CENTER_CROP;"Center"->ImageView.ScaleType.CENTER;else->ImageView.ScaleType.FIT_CENTER}} }
+    private fun createHistorySnapshot(name:String) {
+        val history=toolSettings.optJSONArray("pro.history") ?: JSONArray()
+        val snapshot=projectJson()
+        snapshot.optJSONObject("toolSettings")?.remove("pro.history")
+        history.put(JSONObject().put("name",name.take(64)).put("createdAt",System.currentTimeMillis()).put("project",snapshot))
+        while(history.length()>12) history.remove(0)
+        saveSnapshot()
+        toolSettings.put("pro.history",history)
+        saveDraft()
+        announce("Project snapshot saved: "+name)
+    }
+    private fun restoreHistorySnapshot(index:Int) {
+        val history=toolSettings.optJSONArray("pro.history") ?: return
+        val item=history.optJSONObject(index) ?: return
+        val snapshot=item.optJSONObject("project") ?: return
+        val retainedHistory=JSONArray(history.toString())
+        saveSnapshot()
+        restoreProjectJson(JSONObject(snapshot.toString()))
+        toolSettings.put("pro.history",retainedHistory)
+        saveDraft()
+        render()
+        announce("Restored project snapshot: "+item.optString("name","Snapshot"))
+    }
+    private fun runProjectHealthCheck():String {
+        val lines=mutableListOf<String>()
+        var readable=0
+        var missing=0
+        previewMediaUris.forEachIndexed { index, uri ->
+            val ok=runCatching { contentResolver.openFileDescriptor(uri,"r")?.use { true } ?: false }.getOrDefault(false)
+            if(ok) readable++ else missing++
+            lines.add("Media ${index+1}: "+if(ok)"Accessible" else "Missing or permission denied")
+        }
+        val freeBytes=filesDir.usableSpace
+        val freeMb=freeBytes/(1024L*1024L)
+        val hasAvc=runCatching {
+            android.media.MediaCodecList(android.media.MediaCodecList.ALL_CODECS).codecInfos.any { info ->
+                info.isEncoder && info.supportedTypes.any { it.equals("video/avc",true) }
+            }
+        }.getOrDefault(false)
+        lines.add(0,"Media files: $readable accessible, $missing unavailable")
+        lines.add("App storage free: $freeMb MB")
+        lines.add("H.264 encoder: "+if(hasAvc)"Available" else "Not detected")
+        lines.add("Project clips: ${previewMediaUris.size}")
+        lines.add("Export readiness: "+if(previewMediaUris.isNotEmpty() && missing==0 && freeMb>=256 && hasAvc)"Basic checks passed" else "Review the issues above before export")
+        return lines.joinToString("\n")
+    }
+
     private fun state()=State(scale,xPos,yPos,rotation,opacity,playhead,selectedEasing,frames.toList(),trimStartMs,trimEndMs,playbackSpeed,audioVolume,audioMuted,audioUri,overlayUri,textOverlay,textSizeSp,aspectRatio,filterPreset,fxPreset,brightness,contrast,saturation,splitMarkers.toList(),voiceUri,exportResolution,voiceVolume,clipTrims.toMap(),clipSplits.mapValues { it.value.toList() },toolSettings.toString(),audioStartMs,voiceStartMs)
     private fun saveSnapshot(){undo.addLast(state());if(undo.size>40)undo.removeFirst();redo.clear()}
     private fun restore(s:State){scale=s.zoom;xPos=s.x;yPos=s.y;rotation=s.rotation;opacity=s.opacity;playhead=s.time;selectedEasing=s.easing;frames.clear();frames.addAll(s.frames);trimStartMs=s.trimStart;trimEndMs=s.trimEnd;playbackSpeed=s.speed;audioVolume=s.volume;audioMuted=s.muted;audioUri=s.audio;voiceUri=s.voice;audioStartMs=s.audioStartMs;voiceStartMs=s.voiceStartMs;exportResolution=s.resolution;voiceVolume=s.voiceVol;audioUri?.let { prepareAudioTrack(Uri.parse(it), false) } ?: run { audioPlayer?.release();audioPlayer=null };voiceUri?.let { prepareAudioTrack(Uri.parse(it), true) } ?: run { voicePlayer?.release();voicePlayer=null };overlayUri=s.overlay;textOverlay=s.text;textSizeSp=s.textSize;aspectRatio=s.ratio;filterPreset=s.filter;fxPreset=s.fx;brightness=s.brightness;contrast=s.contrast;saturation=s.saturation;splitMarkers.clear();splitMarkers.addAll(s.splits);clipTrims.clear();clipTrims.putAll(s.clipTrims);clipSplits.clear();s.clipSplits.forEach { (key, value) -> clipSplits[key] = value.toMutableList() };toolSettings.keys().asSequence().toList().forEach { toolSettings.remove(it) };runCatching { val restored=JSONObject(s.settingsJson);restored.keys().forEach { key -> toolSettings.put(key,restored.get(key)) } };saveDraft();render()}
