@@ -581,7 +581,7 @@ class EditorActivity : Activity() {
         val v=toolSettings.optString("ratio.canvas_background","Black")
         val target=canvasContainer?:return
         when(v){
-            "White"->target.backgroundColor=Color.WHITE
+            "White"->target.setBackgroundColor(Color.WHITE)
             "Gradient 1"->target.background=GradientDrawable(GradientDrawable.Orientation.TL_BR,intArrayOf(0xff172554.toInt(),0xff0f766e.toInt()))
             "Gradient 2"->target.background=GradientDrawable(GradientDrawable.Orientation.TL_BR,intArrayOf(0xff3b0764.toInt(),0xffbe185d.toInt()))
             "Navy"->target.setBackgroundColor(0xff0b1b35.toInt())
@@ -1606,7 +1606,7 @@ class EditorActivity : Activity() {
         applyTransform()
     }
 
-    private fun applyTransform(){ val target=canvasContainer; if(target!=null){target.scaleX=scale/100f;target.scaleY=scale/100f;target.rotation=rotation.toFloat();target.alpha=opacity/100f;target.translationX=dp(xPos).toFloat();target.translationY=dp(yPos).toFloat()} }
+    private fun applyTransform(){ val target=canvasContainer; if(target!=null){val transform=toolSettings.optString("edit.transform","None");target.scaleX=scale/100f*(if(transform=="Flip H"||transform=="Mirror")-1f else 1f);target.scaleY=scale/100f*(if(transform=="Flip V")-1f else 1f);target.rotation=rotation.toFloat();target.alpha=opacity/100f;target.translationX=dp(xPos).toFloat();target.translationY=dp(yPos).toFloat()} }
     private fun state()=State(scale,xPos,yPos,rotation,opacity,playhead,selectedEasing,frames.toList(),trimStartMs,trimEndMs,playbackSpeed,audioVolume,audioMuted,audioUri,overlayUri,textOverlay,textSizeSp,aspectRatio,filterPreset,fxPreset,brightness,contrast,saturation,splitMarkers.toList(),voiceUri,exportResolution,voiceVolume,clipTrims.toMap(),clipSplits.mapValues { it.value.toList() },toolSettings.toString())
     private fun saveSnapshot(){undo.addLast(state());if(undo.size>40)undo.removeFirst();redo.clear()}
     private fun restore(s:State){scale=s.zoom;xPos=s.x;yPos=s.y;rotation=s.rotation;opacity=s.opacity;playhead=s.time;selectedEasing=s.easing;frames.clear();frames.addAll(s.frames);trimStartMs=s.trimStart;trimEndMs=s.trimEnd;playbackSpeed=s.speed;audioVolume=s.volume;audioMuted=s.muted;audioUri=s.audio;voiceUri=s.voice;exportResolution=s.resolution;voiceVolume=s.voiceVol;audioUri?.let { prepareAudioTrack(Uri.parse(it), false) } ?: run { audioPlayer?.release();audioPlayer=null };voiceUri?.let { prepareAudioTrack(Uri.parse(it), true) } ?: run { voicePlayer?.release();voicePlayer=null };overlayUri=s.overlay;textOverlay=s.text;textSizeSp=s.textSize;aspectRatio=s.ratio;filterPreset=s.filter;fxPreset=s.fx;brightness=s.brightness;contrast=s.contrast;saturation=s.saturation;splitMarkers.clear();splitMarkers.addAll(s.splits);clipTrims.clear();clipTrims.putAll(s.clipTrims);clipSplits.clear();s.clipSplits.forEach { (key, value) -> clipSplits[key] = value.toMutableList() };toolSettings.keys().asSequence().toList().forEach { toolSettings.remove(it) };runCatching { val restored=JSONObject(s.settingsJson);restored.keys().forEach { key -> toolSettings.put(key,restored.get(key)) } };saveDraft();render()}
