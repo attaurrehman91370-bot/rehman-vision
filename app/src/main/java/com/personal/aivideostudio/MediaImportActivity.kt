@@ -24,6 +24,7 @@ import android.widget.Button
 import android.widget.EditText
 import android.widget.FrameLayout
 import android.widget.GridView
+import android.widget.ProgressBar
 import android.widget.HorizontalScrollView
 import android.widget.ImageView
 import android.widget.LinearLayout
@@ -31,6 +32,7 @@ import android.widget.TextView
 import androidx.activity.ComponentActivity
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.core.content.ContextCompat
+import com.personal.aivideostudio.ui.AccessibilityHelper
 import java.util.Locale
 
 private data class ImportMediaItem(
@@ -52,6 +54,8 @@ class MediaImportActivity : ComponentActivity() {
     private lateinit var countLabel: TextView
     private lateinit var grid: GridView
     private lateinit var importButton: Button
+    private lateinit var selectAllButton: Button
+    private lateinit var loadingBar: ProgressBar
     private lateinit var adapter: MediaAdapter
     private val permissionLauncher = registerForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) {
         if (hasMediaPermission()) loadMedia() else showPermissionMessage()
@@ -94,8 +98,8 @@ class MediaImportActivity : ComponentActivity() {
         header.addView(title, LinearLayout.LayoutParams(0, dp(52), 1f))
         countLabel = text("0 selected", 13, Color.LTGRAY)
         header.addView(countLabel, LinearLayout.LayoutParams(-2, dp(48)))
-        val selectAll = button("◯", "Select all visible media") { selectAllVisible() }
-        header.addView(selectAll, LinearLayout.LayoutParams(-2, dp(48)).apply { leftMargin = dp(6) })
+        selectAllButton = button("◯", "Select all visible media") { selectAllVisible() }
+        header.addView(selectAllButton, LinearLayout.LayoutParams(-2, dp(48)).apply { leftMargin = dp(6) })
         root.addView(header)
         val filters = LinearLayout(this).apply { gravity = Gravity.CENTER; orientation = LinearLayout.HORIZONTAL }
         listOf("All", "Videos", "Images").forEach { filter ->
@@ -126,6 +130,12 @@ class MediaImportActivity : ComponentActivity() {
             })
         }
         root.addView(search, LinearLayout.LayoutParams(-1, dp(48)).apply { topMargin = dp(6); bottomMargin = dp(6) })
+        loadingBar = ProgressBar(this, null, android.R.attr.progressBarStyleHorizontal).apply {
+            isIndeterminate = true
+            visibility = View.GONE
+            contentDescription = "Loading media library"
+        }
+        root.addView(loadingBar, LinearLayout.LayoutParams(-1, dp(3)))
         grid = GridView(this).apply {
             numColumns = 3
             horizontalSpacing = dp(6)
@@ -150,41 +160,58 @@ class MediaImportActivity : ComponentActivity() {
     }
 
     private fun loadMedia() {
-        allItems.clear()
-        val collection = MediaStore.Files.getContentUri("external")
-        val projection = arrayOf(
-            MediaStore.MediaColumns._ID,
-            MediaStore.MediaColumns.DISPLAY_NAME,
-            MediaStore.MediaColumns.DATE_ADDED,
-            MediaStore.MediaColumns.MIME_TYPE,
-            MediaStore.MediaColumns.BUCKET_DISPLAY_NAME,
-            MediaStore.Video.VideoColumns.DURATION,
-            MediaStore.Files.FileColumns.MEDIA_TYPE
-        )
-        val selection = "${MediaStore.Files.FileColumns.MEDIA_TYPE}=? OR ${MediaStore.Files.FileColumns.MEDIA_TYPE}=?"
-        val args = arrayOf(
-            MediaStore.Files.FileColumns.MEDIA_TYPE_IMAGE.toString(),
-            MediaStore.Files.FileColumns.MEDIA_TYPE_VIDEO.toString()
-        )
-        contentResolver.query(collection, projection, selection, args, "${MediaStore.MediaColumns.DATE_ADDED} DESC")?.use { cursor ->
-            val idCol = cursor.getColumnIndexOrThrow(MediaStore.MediaColumns._ID)
-            val nameCol = cursor.getColumnIndexOrThrow(MediaStore.MediaColumns.DISPLAY_NAME)
-            val dateCol = cursor.getColumnIndexOrThrow(MediaStore.MediaColumns.DATE_ADDED)
-            val mimeCol = cursor.getColumnIndexOrThrow(MediaStore.MediaColumns.MIME_TYPE)
-            val albumCol = cursor.getColumnIndexOrThrow(MediaStore.MediaColumns.BUCKET_DISPLAY_NAME)
-            val durationCol = cursor.getColumnIndex(MediaStore.Video.VideoColumns.DURATION)
-            val typeCol = cursor.getColumnIndexOrThrow(MediaStore.Files.FileColumns.MEDIA_TYPE)
-            while (cursor.moveToNext()) {
-                val isVideo = cursor.getInt(typeCol) == MediaStore.Files.FileColumns.MEDIA_TYPE_VIDEO
-                val id = cursor.getLong(idCol)
-                val uri = ContentUris.withAppendedId(collection, id)
-                allItems.add(ImportMediaItem(uri, cursor.getString(nameCol) ?: "Media", isVideo,
-                    if (isVideo && durationCol >= 0) cursor.getLong(durationCol) else 0L,
-                    cursor.getLong(dateCol), cursor.getString(albumCol) ?: "Unknown album"))
+        loadingBar.visibility = View.VISIBLE
+        Thread {
+            val loaded = mutableListOf<ImportMediaItem>()
+            var failure: String? = null
+            try {
+                val collection = MediaStore.Files.getContentUri("external")
+                val projection = arrayOf(
+                    MediaStore.MediaColumns._ID,
+                    MediaStore.MediaColumns.DISPLAY_NAME,
+                    MediaStore.MediaColumns.DATE_ADDED,
+                    MediaStore.MediaColumns.MIME_TYPE,
+                    MediaStore.MediaColumns.BUCKET_DISPLAY_NAME,
+                    MediaStore.Video.VideoColumns.DURATION,
+                    MediaStore.Files.FileColumns.MEDIA_TYPE
+                )
+                val selection = "${MediaStore.Files.FileColumns.MEDIA_TYPE}=? OR ${MediaStore.Files.FileColumns.MEDIA_TYPE}=?"
+                val args = arrayOf(
+                    MediaStore.Files.FileColumns.MEDIA_TYPE_IMAGE.toString(),
+                    MediaStore.Files.FileColumns.MEDIA_TYPE_VIDEO.toString()
+                )
+                contentResolver.query(collection, projection, selection, args, "${MediaStore.MediaColumns.DATE_ADDED} DESC")?.use { cursor ->
+                    val idCol = cursor.getColumnIndexOrThrow(MediaStore.MediaColumns._ID)
+                    val nameCol = cursor.getColumnIndexOrThrow(MediaStore.MediaColumns.DISPLAY_NAME)
+                    val dateCol = cursor.getColumnIndexOrThrow(MediaStore.MediaColumns.DATE_ADDED)
+                    val albumCol = cursor.getColumnIndexOrThrow(MediaStore.MediaColumns.BUCKET_DISPLAY_NAME)
+                    val durationCol = cursor.getColumnIndex(MediaStore.Video.VideoColumns.DURATION)
+                    val typeCol = cursor.getColumnIndexOrThrow(MediaStore.Files.FileColumns.MEDIA_TYPE)
+                    while (cursor.moveToNext()) {
+                        val isVideo = cursor.getInt(typeCol) == MediaStore.Files.FileColumns.MEDIA_TYPE_VIDEO
+                        val id = cursor.getLong(idCol)
+                        val uri = ContentUris.withAppendedId(collection, id)
+                        loaded.add(ImportMediaItem(uri, cursor.getString(nameCol) ?: "Media", isVideo,
+                            if (isVideo && durationCol >= 0) cursor.getLong(durationCol) else 0L,
+                            cursor.getLong(dateCol), cursor.getString(albumCol) ?: "Unknown album"))
+                    }
+                }
+            } catch (error: Exception) {
+                failure = error.message ?: "Could not read media library."
             }
-        }
-        rebuildAlbums()
-        refreshGrid()
+            runOnUiThread {
+                if (isFinishing || isDestroyed) return@runOnUiThread
+                loadingBar.visibility = View.GONE
+                if (failure != null) {
+                    android.app.AlertDialog.Builder(this).setTitle("Media loading failed").setMessage(failure).setPositiveButton("Retry") { _, _ -> loadMedia() }.setNegativeButton("Cancel", null).show()
+                } else {
+                    allItems.clear()
+                    allItems.addAll(loaded)
+                    rebuildAlbums()
+                    refreshGrid()
+                }
+            }
+        }.start()
     }
 
     private fun rebuildAlbums() {
@@ -212,6 +239,10 @@ class MediaImportActivity : ComponentActivity() {
         if (!::adapter.isInitialized) return
         adapter.notifyDataSetChanged()
         countLabel.text = selected.size.toString() + " selected"
+        val visible = visibleItems()
+        val visibleSelected = visible.count { selected.containsKey(it.uri.toString()) }
+        selectAllButton.text = when { visible.isEmpty() || visibleSelected == 0 -> "◯"; visibleSelected == visible.size -> "✓"; else -> "◐" }
+        selectAllButton.contentDescription = if (visibleSelected == visible.size && visible.isNotEmpty()) "Clear visible media selection" else "Select all visible media"
         importButton.text = "Import " + selected.size
         importButton.visibility = if (selected.isEmpty()) View.GONE else View.VISIBLE
     }
@@ -219,11 +250,14 @@ class MediaImportActivity : ComponentActivity() {
     private fun toggle(item: ImportMediaItem) {
         val key = item.uri.toString()
         if (selected.containsKey(key)) selected.remove(key) else selected[key] = item
+        AccessibilityHelper.tick(root)
         refreshGrid()
+        countLabel.announceForAccessibility(selected.size.toString() + " selected")
     }
 
     private fun selectAllVisible() {
         val visible = visibleItems().asReversed()
+        AccessibilityHelper.tick(root)
         val allSelected = visible.isNotEmpty() && visible.all { selected.containsKey(it.uri.toString()) }
         selected.clear()
         if (!allSelected) visible.forEach { selected[it.uri.toString()] = it }
@@ -305,7 +339,7 @@ class MediaImportActivity : ComponentActivity() {
         minHeight = dp(48)
         setTextColor(Color.WHITE)
         setBackgroundColor(0xff202027.toInt())
-        setOnClickListener { action() }
+        setOnClickListener { AccessibilityHelper.tick(this); action() }
     }
     private fun dp(value: Int) = (value * resources.displayMetrics.density + 0.5f).toInt()
 
