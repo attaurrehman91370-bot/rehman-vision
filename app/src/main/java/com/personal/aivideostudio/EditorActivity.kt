@@ -628,16 +628,20 @@ class EditorActivity : Activity() {
         }
     }
     private fun applyAudioEnvelope(){
-        val duration=previewMediaUris.getOrNull(currentPreviewIndex)?.let{mediaDurationMs(it)}?.toLong()?:0L
-        val fadeIn=(toolSettings.optInt("audio.fade_in",0)*1000L).coerceAtLeast(0)
-        val fadeOut=(toolSettings.optInt("audio.fade_out",0)*1000L).coerceAtLeast(0)
-        var factor=1f
-        if(fadeIn>0&&playhead<fadeIn)factor=(playhead.toFloat()/fadeIn).coerceIn(0f,1f)
-        if(fadeOut>0&&duration>0&&playhead>duration-fadeOut)factor=minOf(factor,((duration-playhead).toFloat()/fadeOut).coerceIn(0f,1f))
-        val voiceActive = !voiceUri.isNullOrBlank() && playhead >= voiceStartMs && (voiceDurationMs <= 0L || playhead < voiceStartMs + voiceDurationMs)
-        val duck = toolSettings.optBoolean("audio.auto_ducking",false) && voiceActive
-        val volume=if(audioMuted)0f else (audioVolume*factor*(if(duck)0.28f else 1f)).coerceIn(0f,1f)
-        audioPlayer?.setVolume(volume,volume)
+        val duration = currentPreviewSourceEndMs.coerceAtLeast(0L)
+        val localTime = (playhead - audioStartMs).coerceAtLeast(0L)
+        val fadeIn = (toolSettings.optInt("audio.fade_in", 0) * 1000L).coerceAtLeast(0L)
+        val fadeOut = (toolSettings.optInt("audio.fade_out", 0) * 1000L).coerceAtLeast(0L)
+        var factor = 1f
+        if (fadeIn > 0L && localTime < fadeIn) factor = (localTime.toFloat() / fadeIn).coerceIn(0f, 1f)
+        if (fadeOut > 0L && duration > 0L && localTime > duration - fadeOut) {
+            factor = minOf(factor, ((duration - localTime).toFloat() / fadeOut).coerceIn(0f, 1f))
+        }
+        val voiceActive = !voiceUri.isNullOrBlank() && playhead >= voiceStartMs &&
+            (voiceDurationMs <= 0L || playhead < voiceStartMs + voiceDurationMs)
+        val duck = toolSettings.optBoolean("audio.auto_ducking", false) && voiceActive
+        val volume = if (audioMuted) 0f else (audioVolume * factor * (if (duck) 0.28f else 1f)).coerceIn(0f, 1f)
+        audioPlayer?.setVolume(volume, volume)
     }
     private fun syncAudioPlayer(player: MediaPlayer?, startOffsetMs: Long, isVoice: Boolean) {
         if (player == null) return
