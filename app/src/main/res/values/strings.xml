@@ -1,0 +1,12 @@
+<resources>
+    <string name="app_name">Vision Craft Studio</string>
+    <string name="home_title">Vision Craft Studio</string>
+    <string name="home_placeholder">Home screen placeholder</string>
+    <string name="editor_title">Editor</string>
+    <string name="editor_placeholder">Editor screen placeholder</string>
+    <string name="settings_title">Settings</string>
+    <string name="settings_placeholder">Settings screen placeholder</string>
+    <string name="open_editor">Open Editor</string>
+    <string name="open_settings">Settings</string>
+    <string name="back_to_home">Back to Home</string>
+</resources>
