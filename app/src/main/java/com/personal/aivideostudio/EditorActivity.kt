@@ -235,6 +235,7 @@ class EditorActivity : Activity() {
         gravity=Gravity.CENTER_VERTICAL
         addView(button("Export", "Export project") { exportProject() }, LinearLayout.LayoutParams(0,dp(44),1f))
         addView(button("$exportResolution · Auto FPS ▾","Change export resolution") {
+            saveSnapshot()
             exportResolution = when (exportResolution) { "480p" -> "720p"; "720p" -> "1080p"; else -> "480p" }
             saveDraft()
             render()
@@ -354,6 +355,7 @@ class EditorActivity : Activity() {
                     saveDraft()
                 })
                 panel.addView(button(if(audioMuted)"Unmute All Audio" else "Mute All Audio","Toggle all audio tracks") {
+                    saveSnapshot()
                     audioMuted=!audioMuted
                     audioPlayer?.setVolume(if(audioMuted)0f else audioVolume,if(audioMuted)0f else audioVolume)
                     voicePlayer?.setVolume(if(audioMuted)0f else voiceVolume,if(audioMuted)0f else voiceVolume)
