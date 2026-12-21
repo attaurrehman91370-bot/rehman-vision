@@ -1599,6 +1599,35 @@ class EditorActivity : Activity() {
         }
     }
 
+    private var previewDecodersReleasedForExport = false
+
+    private fun releasePreviewDecodersForExport() {
+        previewPlaying = false
+        playbackHandler.removeCallbacks(playbackTicker)
+        videoView?.let { runCatching { it.pause(); it.stopPlayback() } }
+        videoView = null
+        videoPlayer = null
+        overlayVideoView?.let { runCatching { it.pause(); it.stopPlayback() } }
+        overlayVideoView = null
+        audioPlayer?.let { runCatching { it.stop(); it.release() } }
+        audioPlayer = null
+        voicePlayer?.let { runCatching { it.stop(); it.release() } }
+        voicePlayer = null
+        sfxPlayer?.let { runCatching { it.stop(); it.release() } }
+        sfxPlayer = null
+        previewDecodersReleasedForExport = true
+    }
+
+    private fun restorePreviewDecodersAfterExport() {
+        if (!previewDecodersReleasedForExport) return
+        previewDecodersReleasedForExport = false
+        if (isFinishing || isDestroyed || previewMediaUris.isEmpty()) return
+        runCatching { displayPreviewMedia(currentPreviewIndex.coerceIn(0, previewMediaUris.lastIndex), false) }
+        audioUri?.let { runCatching { prepareAudioTrack(Uri.parse(it), "Music") } }
+        voiceUri?.let { runCatching { prepareAudioTrack(Uri.parse(it), "Voiceover") } }
+        sfxUri?.let { runCatching { prepareAudioTrack(Uri.parse(it), "SFX") } }
+    }
+
     private fun exportProject() {
         try {
             exportProjectInternal()
@@ -1608,6 +1637,7 @@ class EditorActivity : Activity() {
             runCatching { activeTransformer?.cancel() }
             activeTransformer = null
             ExportCoordinator.finish()
+            restorePreviewDecodersAfterExport()
             window.clearFlags(android.view.WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
             ExportService.finish(applicationContext)
             exportProgressHandler.removeCallbacks(exportProgressTask)
@@ -1676,6 +1706,9 @@ class EditorActivity : Activity() {
             return
         }
         if (!ExportCoordinator.tryBegin()) { announce("An export is already running."); return }
+        ExportDiagnostics.setExportContext(
+            "Export settings: resolution=$exportResolution, fps=$exportFrameRate, quality=$exportQuality, codec=H.264, bitrate=${exportBitrate()}, clips=${mediaSources.size}, estimatedDurationMs=$estimatedDurationMs, estimatedOutputBytes=$estimatedBytes"
+        )
         storageWarningConfirmed = false; isExporting = true; exportStartedAtMs = System.currentTimeMillis(); lastAnnouncedExportMilestone = 0
         window.addFlags(android.view.WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
         val outputDirectory = File(filesDir, "exports").apply { mkdirs() }
@@ -2121,6 +2154,7 @@ class EditorActivity : Activity() {
             override fun onCompleted(composition: androidx.media3.transformer.Composition, exportResult: ExportResult) {
                 activeTransformer = null; isExporting = false; this@EditorActivity.window?.clearFlags(android.view.WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
                 ExportCoordinator.finish()
+                restorePreviewDecodersAfterExport()
                 exportProgressHandler.removeCallbacks(exportProgressTask)
                 exportDialog?.dismiss()
                 exportDialog = null
@@ -2137,6 +2171,7 @@ class EditorActivity : Activity() {
                 activeTransformer = null; isExporting = false; this@EditorActivity.window?.clearFlags(android.view.WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
                 ExportCoordinator.finish()
                 ExportService.finish(applicationContext)
+                restorePreviewDecodersAfterExport()
                 exportProgressHandler.removeCallbacks(exportProgressTask)
                 exportDialog?.dismiss()
                 exportDialog = null
@@ -2160,6 +2195,8 @@ class EditorActivity : Activity() {
             }
         }
         runCatching {
+            check(Looper.myLooper() == Looper.getMainLooper()) { "Media3 Transformer must be created and started on the main looper." }
+            releasePreviewDecodersForExport()
             val targetBitrate = exportBitrate()
             val encoderFactory = DefaultEncoderFactory.Builder(this)
                 .setRequestedVideoEncoderSettings(VideoEncoderSettings.Builder().setBitrate(targetBitrate).build())
@@ -2180,6 +2217,7 @@ class EditorActivity : Activity() {
             activeTransformer = null; isExporting = false; this@EditorActivity.window?.clearFlags(android.view.WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
             ExportCoordinator.finish()
             ExportService.finish(applicationContext)
+            restorePreviewDecodersAfterExport()
             exportProgressHandler.removeCallbacks(exportProgressTask)
             exportDialog?.dismiss()
             exportDialog = null
