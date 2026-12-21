@@ -541,9 +541,9 @@ class EditorActivity : Activity() {
                 panel.addView(button("Remove This Audio Track","Remove selected music or voiceover track") {
                     saveSnapshot()
                     if (isVoice) {
-                        voiceUri=null;voicePlayer?.release();voicePlayer=null
+                        voiceUri=null;voiceStartMs=0L;voicePlayer?.release();voicePlayer=null
                     } else {
-                        audioUri=null;audioPlayer?.release();audioPlayer=null
+                        audioUri=null;audioStartMs=0L;audioPlayer?.release();audioPlayer=null
                     }
                     saveDraft();openTool("Audio")
                 },lp(-1,dp(42)))
@@ -831,7 +831,7 @@ class EditorActivity : Activity() {
             val track=muxer!!.addTrack(ex.getTrackFormat(index));muxer!!.start()
             val buffer=ByteBuffer.allocate(1024*1024);val info=MediaCodec.BufferInfo()
             while(true){buffer.clear();val size=ex.readSampleData(buffer,0);if(size<0)break;info.offset=0;info.size=size;info.presentationTimeUs=ex.sampleTime;info.flags=ex.sampleFlags;muxer!!.writeSampleData(track,buffer,info);ex.advance()}
-            muxer!!.stop();saveSnapshot();audioTargetTrack="SFX/Voiceover";voiceUri=FileProvider.getUriForFile(this,"${packageName}.fileprovider",file).toString();prepareAudioTrack(Uri.parse(voiceUri),true);saveDraft();announce("Audio extracted to SFX and Voiceover track.")
+            muxer!!.stop();saveSnapshot();audioTargetTrack="SFX/Voiceover";voiceStartMs=playhead;voiceUri=FileProvider.getUriForFile(this,"${packageName}.fileprovider",file).toString();prepareAudioTrack(Uri.parse(voiceUri),true);saveDraft();announce("Audio extracted to SFX and Voiceover track.")
         }.onFailure{announce("Audio extraction failed: "+(it.message?:"unknown error"))}
         runCatching{muxer?.release()};runCatching{extractor?.release()}
     }
@@ -843,18 +843,19 @@ class EditorActivity : Activity() {
             fun le32(v:Int){le16(v and 65535);le16(v ushr 16)}
             out.write("RIFF".toByteArray());le32(36+count*2);out.write("WAVEfmt ".toByteArray());le32(16);le16(1);le16(1);le32(rate);le32(rate*2);le16(2);le16(16);out.write("data".toByteArray());le32(count*2)
             for(i in 0 until count){val t=i.toDouble()/rate;val p=t/seconds;val envelope=when(name){"Click"->if(p<0.12)exp(-p*45)else 0.0;"Pop"->exp(-p*13);"Boom"->exp(-p*4);"Whoosh"->sin(PI*p).coerceAtLeast(0.0)*0.8;else->0.18+0.08*sin(2*PI*0.7*t)};val freq:Double=when(name){"Boom"->65.0+30.0*exp(-p*4);"Whoosh"->350.0+1500.0*p;"Ambient"->180.0;"Click"->1800.0;"Pop"->700.0+400.0*exp(-p*8);else->500.0};val sample=(sin(2.0*PI*freq*t)*envelope*22000.0).toInt().coerceIn(-32768,32767);le16(sample and 65535)}
-        };saveSnapshot();audioTargetTrack="SFX/Voiceover";voiceUri=FileProvider.getUriForFile(this,"${packageName}.fileprovider",file).toString();prepareAudioTrack(Uri.parse(voiceUri),true);saveDraft();announce(name+" sound effect added to SFX and Voiceover track.")}.onFailure{announce("Could not generate sound effect: "+(it.message?:"unknown error"))}
+        };saveSnapshot();audioTargetTrack="SFX/Voiceover";voiceStartMs=playhead;voiceUri=FileProvider.getUriForFile(this,"${packageName}.fileprovider",file).toString();prepareAudioTrack(Uri.parse(voiceUri),true);saveDraft();announce(name+" sound effect added to SFX and Voiceover track.")}.onFailure{announce("Could not generate sound effect: "+(it.message?:"unknown error"))}
     }
     private fun requestVoiceRecording(){if(checkSelfPermission(Manifest.permission.RECORD_AUDIO)!=PackageManager.PERMISSION_GRANTED){requestPermissions(arrayOf(Manifest.permission.RECORD_AUDIO),8104);return};startVoiceCountdown()}
     private fun startVoiceCountdown(){var count=3;val task=object:Runnable{override fun run(){if(count>0){announce(count.toString());count--;recordingHandler.postDelayed(this,1000)}else startVoiceRecorder()}};task.run()}
     private fun startVoiceRecorder(){
         saveSnapshot()
+        voiceRecordingStartMs = playhead
         val file=projectMediaFile("voiceover","m4a")
         runCatching{val r=MediaRecorder();r.setAudioSource(if(toolSettings.optBoolean("audio.noise_reduction",false))MediaRecorder.AudioSource.VOICE_RECOGNITION else MediaRecorder.AudioSource.MIC);r.setOutputFormat(MediaRecorder.OutputFormat.MPEG_4);r.setAudioEncoder(MediaRecorder.AudioEncoder.AAC);r.setAudioEncodingBitRate(128000);r.setAudioSamplingRate(44100);r.setOutputFile(file.absolutePath);r.prepare();r.start();voiceRecorder=r;voiceRecordingFile=file;isVoiceRecording=true;announce("Recording started");recordingMeterTask=object:Runnable{override fun run(){recordingMeter?.progress=runCatching{voiceRecorder?.maxAmplitude?:0}.getOrDefault(0).coerceIn(0,32767);if(isVoiceRecording)recordingHandler.postDelayed(this,120)}};recordingMeterTask?.run();openTool("Audio")}.onFailure{announce("Could not start voice recording: "+(it.message?:"unknown error"))}
     }
     private fun stopVoiceRecording(refreshSheet:Boolean=true){
         val file=voiceRecordingFile;runCatching{voiceRecorder?.stop()}.onFailure{announce("Recording was too short or could not be saved.")};runCatching{recordingNoiseSuppressor?.release()};recordingNoiseSuppressor=null;runCatching{voiceRecorder?.release()};voiceRecorder=null;isVoiceRecording=false;recordingMeterTask?.let{recordingHandler.removeCallbacks(it)}
-        if(file!=null&&file.exists()&&file.length()>1024)runCatching{voiceUri=FileProvider.getUriForFile(this,"${packageName}.fileprovider",file).toString();prepareAudioTrack(Uri.parse(voiceUri),true);saveDraft();announce("Voiceover saved to SFX and Voiceover track.")}.onFailure{announce("Voiceover could not be added to timeline.")}else announce("No usable recording was created.")
+        if(file!=null&&file.exists()&&file.length()>1024)runCatching{voiceStartMs=voiceRecordingStartMs;voiceUri=FileProvider.getUriForFile(this,"${packageName}.fileprovider",file).toString();prepareAudioTrack(Uri.parse(voiceUri),true);saveDraft();announce("Voiceover saved to SFX and Voiceover track.")}.onFailure{announce("Voiceover could not be added to timeline.")}else announce("No usable recording was created.")
         if(refreshSheet)openTool("Audio")
     }
     private fun startAutoCaptions(){
@@ -1643,11 +1644,13 @@ class EditorActivity : Activity() {
         runCatching { contentResolver.takePersistableUriPermission(uri,Intent.FLAG_GRANT_READ_URI_PERMISSION) }
         when(requestCode){
             REQUEST_AUDIO -> {
+                audioStartMs=0L
                 audioUri=uri.toString()
                 prepareAudioTrack(uri, false)
                 saveDraft();audioTargetTrack="Music";openTool("Audio")
             }
             REQUEST_VOICE -> {
+                voiceStartMs=playhead
                 voiceUri=uri.toString()
                 prepareAudioTrack(uri, true)
                 saveDraft();audioTargetTrack="SFX/Voiceover";openTool("Audio")
