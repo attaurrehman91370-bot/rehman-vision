@@ -404,22 +404,24 @@ class MainActivity : ComponentActivity() {
 
     private fun buildHome(): View {
         val projects = store.all()
-        // Recent: last edited first. Projects: newest created first. Both list every project.
-        val shown = if (tab == Tab.RECENT) projects else projects.sortedByDescending { it.createdAt }
+        // Project tab is a clean new-project entry point. Existing files live only in Recents.
+        val shown = if (tab == Tab.RECENT) projects.sortedByDescending { it.editedAt } else emptyList()
 
         val page = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             background = themeBackgroundDrawable()
         }
 
-        // Clean breathing room below the camera cutout (no title, no search icon).
-        page.addView(View(this), LinearLayout.LayoutParams(MATCH, dp(16)))
+        // Keep the Projects tab focused on one prominent New Project action.
+        page.addView(View(this), LinearLayout.LayoutParams(MATCH, if (tab == Tab.PROJECTS) dp(52) else dp(16)))
 
-        page.addView(buildHeroButton(), LinearLayout.LayoutParams(MATCH, WRAP).apply {
-            setMargins(dp(20), 0, dp(20), 0)
-        })
+        if (tab == Tab.PROJECTS) {
+            page.addView(buildHeroButton(), LinearLayout.LayoutParams(MATCH, WRAP).apply {
+                setMargins(dp(20), 0, dp(20), 0)
+            })
+        }
 
-        // Section header
+        // Recent section header
         val header = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
@@ -427,7 +429,9 @@ class MainActivity : ComponentActivity() {
         }
         val headerTitle = label(getString(R.string.recent_projects), 18f, Color.WHITE, true)
         ViewCompat.setAccessibilityHeading(headerTitle, true)
-        header.addView(headerTitle, LinearLayout.LayoutParams(0, WRAP, 1f))
+        if (tab == Tab.RECENT) {
+            header.addView(headerTitle, LinearLayout.LayoutParams(0, WRAP, 1f))
+        }
         if (tab == Tab.RECENT && projects.isNotEmpty()) {
             val selectAll = label("Select All", 14f, color(R.color.secondary_text), false).apply {
                 gravity = Gravity.CENTER
@@ -446,27 +450,13 @@ class MainActivity : ComponentActivity() {
             }
             header.addView(selectAll, LinearLayout.LayoutParams(WRAP, WRAP))
         }
-        if (projects.isNotEmpty() && tab == Tab.PROJECTS) {
-            val seeAll = label(getString(R.string.see_all), 14f, color(R.color.secondary_text), false).apply {
-                gravity = Gravity.CENTER_VERTICAL or Gravity.END
-                minHeight = dp(AccessibilityHelper.MIN_TOUCH_TARGET_DP)
-                minWidth = dp(AccessibilityHelper.MIN_TOUCH_TARGET_DP)
-                contentDescription = getString(R.string.see_all_desc)
-                isClickable = true
-                isFocusable = true
-                setOnClickListener {
-                    AccessibilityHelper.tick(this)
-                    tab = Tab.PROJECTS
-                    render()
-                }
-            }
-            header.addView(seeAll, LinearLayout.LayoutParams(WRAP, WRAP))
+        if (tab == Tab.RECENT) {
+            page.addView(header, LinearLayout.LayoutParams(MATCH, WRAP))
         }
-        page.addView(header, LinearLayout.LayoutParams(MATCH, WRAP))
 
-        if (shown.isEmpty()) {
+        if (tab == Tab.RECENT && shown.isEmpty()) {
             page.addView(buildEmptyState(), LinearLayout.LayoutParams(MATCH, 0, 1f))
-        } else {
+        } else if (tab == Tab.RECENT) {
             val scroll = ScrollView(this).apply {
                 isVerticalScrollBarEnabled = false
                 overScrollMode = View.OVER_SCROLL_NEVER
@@ -532,8 +522,8 @@ class MainActivity : ComponentActivity() {
         val hero = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             gravity = Gravity.CENTER
-            minimumHeight = dp(112)
-            setPadding(dp(16), dp(20), dp(16), dp(20))
+            minimumHeight = dp(168)
+            setPadding(dp(20), dp(28), dp(20), dp(28))
             val fill = rounded(color(R.color.button_matte), 20)
             background = RippleDrawable(ColorStateList.valueOf(0x22FFFFFF), fill, null)
             isClickable = true
@@ -549,8 +539,8 @@ class MainActivity : ComponentActivity() {
             gravity = Gravity.CENTER_VERTICAL
             importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS
         }
-        row.addView(icon(R.drawable.ic_add, Color.WHITE), LinearLayout.LayoutParams(dp(24), dp(24)))
-        val title = label(getString(R.string.new_project), 18f, Color.WHITE, true)
+        row.addView(icon(R.drawable.ic_add, Color.WHITE), LinearLayout.LayoutParams(dp(48), dp(48)))
+        val title = label(getString(R.string.new_project), 21f, Color.WHITE, true)
         title.setPadding(dp(8), 0, 0, 0)
         row.addView(title, LinearLayout.LayoutParams(WRAP, WRAP))
         hero.addView(row, LinearLayout.LayoutParams(WRAP, WRAP))
