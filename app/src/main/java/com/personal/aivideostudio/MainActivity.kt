@@ -125,6 +125,7 @@ class MainActivity : ComponentActivity() {
         AccessibilityHelper.announce(root, if (granted) "Update notifications enabled" else "Notification permission not granted")
     }
     private var notificationsToggleButton: Button? = null
+    private var mediaPermissionStatusRow: View? = null
     private var microphonePermissionStatusRow: View? = null
     private var microphonePermissionButton: Button? = null
     private val microphonePermissionLauncher = registerForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
@@ -275,7 +276,31 @@ class MainActivity : ComponentActivity() {
                 editorReturnProjectId = null
                 render()
             }
+            if (screen == Screen.SETTINGS) refreshPermissionStatusRows()
         }
+    }
+
+    private fun currentMediaPermissionSummary(): String = if (Build.VERSION.SDK_INT >= 34) {
+        when {
+            checkSelfPermission(android.Manifest.permission.READ_MEDIA_IMAGES) == PackageManager.PERMISSION_GRANTED &&
+                checkSelfPermission(android.Manifest.permission.READ_MEDIA_VIDEO) == PackageManager.PERMISSION_GRANTED -> "Full photo and video access is enabled"
+            checkSelfPermission(android.Manifest.permission.READ_MEDIA_VISUAL_USER_SELECTED) == PackageManager.PERMISSION_GRANTED -> "Selected photos and videos access is enabled"
+            else -> "Photo and video access is limited or not granted"
+        }
+    } else if (Build.VERSION.SDK_INT >= 33) {
+        if (checkSelfPermission(android.Manifest.permission.READ_MEDIA_IMAGES) == PackageManager.PERMISSION_GRANTED &&
+            checkSelfPermission(android.Manifest.permission.READ_MEDIA_VIDEO) == PackageManager.PERMISSION_GRANTED) {
+            "Full photo and video access is enabled"
+        } else "Photo and video access is limited or not granted"
+    } else {
+        if (checkSelfPermission(android.Manifest.permission.READ_EXTERNAL_STORAGE) == PackageManager.PERMISSION_GRANTED) "Media access is granted" else "Media access is limited or not granted"
+    }
+
+    private fun refreshPermissionStatusRows() {
+        mediaPermissionStatusRow?.let { updateSettingsInfoRow(it, currentMediaPermissionSummary()) }
+        val micGranted = checkSelfPermission(android.Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED
+        microphonePermissionStatusRow?.let { updateSettingsInfoRow(it, if (micGranted) "Granted" else "Not granted") }
+        microphonePermissionButton?.visibility = if (micGranted) View.GONE else View.VISIBLE
     }
 
     override fun onDestroy() {
@@ -1032,22 +1057,8 @@ class MainActivity : ComponentActivity() {
         }, LinearLayout.LayoutParams(MATCH, dp(52)).apply { topMargin = dp(6) })
 
         page.addView(settingsSection("Privacy & Permissions"))
-        val mediaPermissionSummary = if (Build.VERSION.SDK_INT >= 34) {
-            when {
-                checkSelfPermission(android.Manifest.permission.READ_MEDIA_IMAGES) == PackageManager.PERMISSION_GRANTED &&
-                    checkSelfPermission(android.Manifest.permission.READ_MEDIA_VIDEO) == PackageManager.PERMISSION_GRANTED -> "Full photo and video access is enabled"
-                checkSelfPermission(android.Manifest.permission.READ_MEDIA_VISUAL_USER_SELECTED) == PackageManager.PERMISSION_GRANTED -> "Selected photos and videos access is enabled"
-                else -> "Photo and video access is limited or not granted"
-            }
-        } else if (Build.VERSION.SDK_INT >= 33) {
-            if (checkSelfPermission(android.Manifest.permission.READ_MEDIA_IMAGES) == PackageManager.PERMISSION_GRANTED &&
-                checkSelfPermission(android.Manifest.permission.READ_MEDIA_VIDEO) == PackageManager.PERMISSION_GRANTED) {
-                "Full photo and video access is enabled"
-            } else "Photo and video access is limited or not granted"
-        } else {
-            if (checkSelfPermission(android.Manifest.permission.READ_EXTERNAL_STORAGE) == PackageManager.PERMISSION_GRANTED) "Media access is granted" else "Media access is limited or not granted"
-        }
-        page.addView(settingsInfoRow("Selected media access", mediaPermissionSummary))
+        mediaPermissionStatusRow = settingsInfoRow("Selected media access", currentMediaPermissionSummary())
+        page.addView(mediaPermissionStatusRow)
         page.addView(settingsButton("Manage Selected Media", "Open Android settings to manage full or partial photo and video access") {
             runCatching {
                 startActivity(Intent(android.provider.Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:$packageName")))
