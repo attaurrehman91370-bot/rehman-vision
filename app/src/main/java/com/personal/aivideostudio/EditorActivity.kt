@@ -1,9 +1,39 @@
 package com.personal.aivideostudio
 
 import android.app.Activity
+import android.app.ProgressDialog
 import android.content.Intent
 import android.media.MediaPlayer
 import android.media.PlaybackParams
+import android.graphics.Bitmap
+import android.graphics.Canvas
+import android.graphics.Paint
+import android.graphics.Typeface
+import android.content.ContentValues
+import android.os.Environment
+import android.provider.MediaStore
+import androidx.core.content.FileProvider
+import androidx.media3.common.C
+import androidx.media3.common.Effect
+import androidx.media3.common.MediaItem
+import androidx.media3.common.audio.SpeedProvider
+import androidx.media3.common.util.UnstableApi
+import androidx.media3.effect.BitmapOverlay
+import androidx.media3.effect.Contrast
+import androidx.media3.effect.HslAdjustment
+import androidx.media3.effect.OverlayEffect
+import androidx.media3.effect.OverlaySettings
+import androidx.media3.effect.Presentation
+import androidx.media3.effect.RgbFilter
+import androidx.media3.effect.ScaleAndRotateTransformation
+import androidx.media3.effect.SpeedChangeEffect
+import androidx.media3.transformer.EditedMediaItem
+import androidx.media3.transformer.Effects
+import androidx.media3.transformer.ExportException
+import androidx.media3.transformer.ExportResult
+import androidx.media3.transformer.ProgressHolder
+import androidx.media3.transformer.Transformer
+import java.io.File
 import android.widget.EditText
 import android.widget.Toast
 import android.graphics.Color
@@ -31,6 +61,7 @@ import androidx.core.view.ViewCompat
 import org.json.JSONArray
 import org.json.JSONObject
 
+@UnstableApi
 class EditorActivity : Activity() {
     private lateinit var root: LinearLayout
     private lateinit var preview: FrameLayout
@@ -54,6 +85,17 @@ class EditorActivity : Activity() {
     private var saturation = 100
     private val splitMarkers = mutableListOf<Long>()
     private var toolName = "Keyframe"
+    private var activeTransformer: Transformer? = null
+    private var exportDialog: ProgressDialog? = null
+    private val exportProgressHandler = Handler(Looper.getMainLooper())
+    private val exportProgressTask = object : Runnable {
+        override fun run() {
+            val transformer = activeTransformer ?: return
+            val holder = ProgressHolder()
+            if (transformer.getProgress(holder) == Transformer.PROGRESS_STATE_AVAILABLE) exportDialog?.progress = holder.progress
+            exportProgressHandler.postDelayed(this, 500L)
+        }
+    }
     private var playButton: Button? = null
     private var timeLabel: TextView? = null
     private val playbackHandler = Handler(Looper.getMainLooper())
@@ -399,8 +441,176 @@ class EditorActivity : Activity() {
     }
 
     private fun exportProject() {
-        Toast.makeText(this,"Export rendering is not connected yet. Your editing settings are saved.",Toast.LENGTH_LONG).show()
-        announce("Export rendering is not connected yet.")
+        if (activeTransformer != null) { announce("An export is already running."); return }
+        val uris = intent.getStringArrayListExtra(EXTRA_MEDIA_URIS).orEmpty()
+        val sourceVideo = uris.firstOrNull { contentResolver.getType(Uri.parse(it))?.startsWith("video/") == true }
+        val sourceImage = uris.firstOrNull { contentResolver.getType(Uri.parse(it))?.startsWith("image/") == true }
+        val source = sourceVideo ?: sourceImage
+        if (source == null) {
+            Toast.makeText(this, "Select a video or image before exporting.", Toast.LENGTH_LONG).show()
+            announce("No exportable media selected.")
+            return
+        }
+        val outputDirectory = File(cacheDir, "vcs-export").apply { mkdirs() }
+        val output = File(outputDirectory, "VisionCraft-${System.currentTimeMillis()}.mp4")
+        val startMs = trimStartMs.coerceAtLeast(0).toLong()
+        val durationMs = (videoView?.duration ?: 5000).coerceAtLeast(1)
+        val endMs = if (sourceVideo != null) trimEndMs.takeIf { it > startMs && it <= durationMs }?.toLong() ?: durationMs.toLong() else 5000L
+        val mediaBuilder = MediaItem.Builder().setUri(Uri.parse(source))
+        if (sourceVideo != null) {
+            mediaBuilder.setClippingConfiguration(
+                MediaItem.ClippingConfiguration.Builder()
+                    .setStartPositionMs(startMs.coerceAtMost(endMs - 1))
+                    .setEndPositionMs(endMs)
+                    .build()
+            )
+        } else mediaBuilder.setImageDurationMs(5000L)
+
+        val videoEffects = mutableListOf<Effect>()
+        if (scale != 100 || rotation != 0) {
+            videoEffects.add(ScaleAndRotateTransformation.Builder()
+                .setScale(scale.coerceIn(10, 500) / 100f, scale.coerceIn(10, 500) / 100f)
+                .setRotationDegrees(rotation.toFloat()).build())
+        }
+        val ratioParts = aspectRatio.split(":")
+        val ratio = if (ratioParts.size == 2) (ratioParts[0].toFloatOrNull() ?: 9f) / (ratioParts[1].toFloatOrNull() ?: 16f) else 9f / 16f
+        videoEffects.add(Presentation.createForAspectRatio(ratio, Presentation.LAYOUT_SCALE_TO_FIT))
+        if (filterPreset == "Mono") videoEffects.add(RgbFilter.createGrayscaleFilter())
+        if (contrast != 100 || saturation != 100 || brightness != 0) {
+            videoEffects.add(HslAdjustment.Builder()
+                .adjustSaturation((saturation - 100).coerceIn(-100, 100).toFloat())
+                .adjustLightness(brightness.coerceIn(-100, 100).toFloat()).build())
+            if (contrast != 100) videoEffects.add(Contrast(((contrast - 100) / 100f).coerceIn(-1f, 1f)))
+        }
+
+        val overlays = mutableListOf<androidx.media3.effect.TextureOverlay>()
+        overlayUri?.let { raw ->
+            val bitmap = runCatching {
+                contentResolver.openInputStream(Uri.parse(raw))?.use {
+                    android.graphics.BitmapFactory.decodeStream(it, null, android.graphics.BitmapFactory.Options().apply { inSampleSize = 2 })
+                }
+            }.getOrNull()
+            if (bitmap != null) {
+                val settings = OverlaySettings.Builder().setScale(0.45f, 0.45f).setOverlayFrameAnchor(0.65f, 0.65f).build()
+                overlays.add(BitmapOverlay.createStaticBitmapOverlay(bitmap, settings))
+            }
+        }
+        if (textOverlay.isNotBlank()) {
+            val textBitmap = Bitmap.createBitmap(1080, 1920, Bitmap.Config.ARGB_8888)
+            Canvas(textBitmap).apply {
+                val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                    color = Color.WHITE
+                    textSize = textSizeSp.coerceIn(12, 64) * 2.2f
+                    typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
+                    setShadowLayer(8f, 2f, 2f, Color.BLACK)
+                    textAlign = Paint.Align.CENTER
+                }
+                val lines = textOverlay.lines().take(4)
+                val lineHeight = paint.textSize * 1.25f
+                val baseY = height - dp(140)
+                lines.forEachIndexed { index, line -> drawText(line.take(60), width / 2f, baseY + index * lineHeight, paint) }
+            }
+            overlays.add(BitmapOverlay.createStaticBitmapOverlay(textBitmap))
+        }
+        if (overlays.isNotEmpty()) videoEffects.add(OverlayEffect(overlays))
+
+        val speedPair = if (playbackSpeed != 1f && sourceVideo != null) {
+            Effects.createExperimentalSpeedChangingEffect(object : SpeedProvider {
+                override fun getSpeed(timeUs: Long) = playbackSpeed.coerceIn(0.25f, 4f)
+                override fun getNextSpeedChangeTimeUs(timeUs: Long) = C.TIME_UNSET
+            })
+        } else null
+        val audioProcessors = speedPair?.let { listOf(it.first) }.orEmpty()
+        if (speedPair != null) videoEffects.add(speedPair.second)
+        val editedItem = EditedMediaItem.Builder(mediaBuilder.build())
+            .setEffects(Effects(audioProcessors, videoEffects)).build()
+
+        exportDialog = ProgressDialog(this).apply {
+            setTitle("Exporting video")
+            setMessage("Preparing your edited video...")
+            setProgressStyle(ProgressDialog.STYLE_HORIZONTAL)
+            max = 100
+            setCancelable(true)
+            setOnCancelListener {
+                activeTransformer?.cancel()
+                activeTransformer = null
+                exportProgressHandler.removeCallbacks(exportProgressTask)
+                Toast.makeText(this@EditorActivity, "Export cancelled.", Toast.LENGTH_SHORT).show()
+            }
+            show()
+        }
+        val listener = object : Transformer.Listener {
+            override fun onCompleted(composition: androidx.media3.transformer.Composition, exportResult: ExportResult) {
+                activeTransformer = null
+                exportProgressHandler.removeCallbacks(exportProgressTask)
+                exportDialog?.dismiss()
+                exportDialog = null
+                publishExport(output)
+            }
+            override fun onError(composition: androidx.media3.transformer.Composition, exportResult: ExportResult, exportException: ExportException) {
+                activeTransformer = null
+                exportProgressHandler.removeCallbacks(exportProgressTask)
+                exportDialog?.dismiss()
+                exportDialog = null
+                output.delete()
+                Toast.makeText(this@EditorActivity, "Export failed: " + (exportException.message ?: "Unsupported media or effect"), Toast.LENGTH_LONG).show()
+                announce("Video export failed.")
+            }
+        }
+        runCatching {
+            activeTransformer = Transformer.Builder(this).addListener(listener).build()
+            activeTransformer?.start(editedItem, output.absolutePath)
+            exportProgressHandler.post(exportProgressTask)
+            announce("Video export started.")
+        }.onFailure {
+            activeTransformer = null
+            exportProgressHandler.removeCallbacks(exportProgressTask)
+            exportDialog?.dismiss()
+            exportDialog = null
+            output.delete()
+            Toast.makeText(this, "Could not start export: " + (it.message ?: "Unknown error"), Toast.LENGTH_LONG).show()
+        }
+    }
+
+    private fun publishExport(file: File) {
+        if (!file.exists() || file.length() == 0L) {
+            Toast.makeText(this, "Export output file is missing.", Toast.LENGTH_LONG).show()
+            return
+        }
+        runCatching {
+            val outputUri: Uri
+            if (android.os.Build.VERSION.SDK_INT >= 29) {
+                val values = ContentValues().apply {
+                    put(MediaStore.Video.Media.DISPLAY_NAME, file.name)
+                    put(MediaStore.Video.Media.MIME_TYPE, "video/mp4")
+                    put(MediaStore.Video.Media.RELATIVE_PATH, Environment.DIRECTORY_MOVIES + "/VisionCraftStudio")
+                    put(MediaStore.Video.Media.IS_PENDING, 1)
+                }
+                outputUri = contentResolver.insert(MediaStore.Video.Media.EXTERNAL_CONTENT_URI, values)
+                    ?: throw IllegalStateException("Could not create Movies output entry")
+                contentResolver.openOutputStream(outputUri)?.use { target -> file.inputStream().use { it.copyTo(target) } }
+                    ?: throw IllegalStateException("Could not write exported video")
+                values.clear()
+                values.put(MediaStore.Video.Media.IS_PENDING, 0)
+                contentResolver.update(outputUri, values, null, null)
+                file.delete()
+            } else {
+                val folder = getExternalFilesDir(Environment.DIRECTORY_MOVIES) ?: filesDir
+                val saved = File(folder, file.name)
+                file.copyTo(saved, overwrite = true)
+                file.delete()
+                outputUri = FileProvider.getUriForFile(this, "$packageName.fileprovider", saved)
+            }
+            Toast.makeText(this, "Video saved to Movies/VisionCraftStudio.", Toast.LENGTH_LONG).show()
+            announce("Export complete. Video saved.")
+            startActivity(Intent.createChooser(Intent(Intent.ACTION_SEND).apply {
+                type = "video/mp4"
+                putExtra(Intent.EXTRA_STREAM, outputUri)
+                addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+            }, "Share exported video"))
+        }.onFailure {
+            Toast.makeText(this, "Export completed but saving failed: " + (it.message ?: "Unknown error"), Toast.LENGTH_LONG).show()
+        }
     }
 
     override fun onActivityResult(requestCode:Int,resultCode:Int,data:Intent?) {
@@ -615,6 +825,6 @@ class EditorActivity : Activity() {
     private fun clock(ms:Long)=String.format("%02d:%02d.%03d",ms/60000,(ms/1000)%60,ms%1000)
     private fun announce(s:String){root.announceForAccessibility(s)}
     override fun onPause(){playbackHandler.removeCallbacks(playbackTicker);videoView?.pause();audioPlayer?.pause();saveDraft();super.onPause()}
-    override fun onDestroy(){playbackHandler.removeCallbacks(playbackTicker);videoView?.stopPlayback();videoView=null;audioPlayer?.release();audioPlayer=null;super.onDestroy()}
+    override fun onDestroy(){playbackHandler.removeCallbacks(playbackTicker);exportProgressHandler.removeCallbacks(exportProgressTask);activeTransformer?.cancel();videoView?.stopPlayback();videoView=null;audioPlayer?.release();audioPlayer=null;super.onDestroy()}
     override fun onBackPressed(){if(sheet!=null)closeSheet()else{saveDraft();super.onBackPressed()}}
 }
