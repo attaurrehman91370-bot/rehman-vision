@@ -663,7 +663,7 @@ class EditorActivity : Activity() {
             "Filter"->filterPreset="Original"
             "Adjust"->{brightness=0;contrast=100;saturation=100}
             "Ratio"->aspectRatio="9:16"
-            "Speed"->{playbackSpeed=1f;runCatching{videoView?.playbackParams=PlaybackParams().setSpeed(1f)}}
+            "Speed"->{playbackSpeed=1f;runCatching{videoPlayer?.playbackParams=PlaybackParams().setSpeed(1f)}}
         }
         saveDraft();updatePreviewOverlays();announce(tool+" settings reset")
     }
