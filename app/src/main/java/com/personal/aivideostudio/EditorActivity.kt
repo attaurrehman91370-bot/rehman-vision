@@ -1959,8 +1959,12 @@ class EditorActivity : Activity() {
                 output.delete()
                 processedFramesDirectory.deleteRecursively()
                 overlayBlendBitmap?.takeIf { !it.isRecycled }?.recycle()
-                Toast.makeText(this@EditorActivity, "Export failed: " + (exportException.message ?: "Unsupported media or effect"), Toast.LENGTH_LONG).show()
-                announce("Video export failed.")
+                announce("Video export failed. A lower resolution retry is available.")
+                AlertDialog.Builder(this@EditorActivity).setTitle("Export failed")
+                    .setMessage(exportException.message ?: "The device encoder could not process this export.")
+                    .setNegativeButton("Close", null)
+                    .setPositiveButton("Retry 720p") { _, _ -> exportResolution = "720p"; exportFrameRate = 30; exportQuality = "Standard"; saveDraft(); exportProject() }
+                    .show()
             }
         }
         runCatching {
@@ -1978,7 +1982,7 @@ class EditorActivity : Activity() {
             ExportService.start(this)
             activeTransformer?.start(composition, output.absolutePath)
             exportProgressHandler.post(exportProgressTask)
-            announce("Video export started.")
+            announce("Export 0 percent. Video export started.")
         }.onFailure {
             activeTransformer = null; isExporting = false; window.clearFlags(android.view.WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
             ExportCoordinator.transformer = null
@@ -1996,6 +2000,7 @@ class EditorActivity : Activity() {
             Toast.makeText(this, "Export output file is missing.", Toast.LENGTH_LONG).show()
             return
         }
+        val exportedBytes = file.length()
         runCatching {
             var outputUri: Uri? = null
             if (android.os.Build.VERSION.SDK_INT >= 29) {
@@ -2026,7 +2031,7 @@ class EditorActivity : Activity() {
                 val previewPanel = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(dp(12), dp(8), dp(12), dp(8)); setBackgroundColor(0xff0c0c0f.toInt()) }
                 val videoPreview = VideoView(this).apply { setVideoURI(outputUri); contentDescription = "Preview of exported video"; setOnPreparedListener { player -> player.isLooping = true; player.setVolume(0f, 0f); start() } }
                 previewPanel.addView(videoPreview, LinearLayout.LayoutParams(-1, dp(220)))
-                val info = TextView(this).apply { setTextColor(Color.WHITE); textSize = 13f; text = "${file.length() / 1048576f} MB · ${exportResolution} · ${exportFrameRate}fps · MP4 H.264\\nSaved to Movies/VisionCraftStudio"; contentDescription = text }
+                val info = TextView(this).apply { setTextColor(Color.WHITE); textSize = 13f; text = "${exportedBytes / 1048576f} MB · ${exportResolution} · ${exportFrameRate}fps · MP4 H.264\\nSaved to Movies/VisionCraftStudio"; contentDescription = text }
                 previewPanel.addView(info, lp(-1, dp(56)))
                 val dialog = AlertDialog.Builder(this).setTitle("Export complete").setView(previewPanel)
                     .setPositiveButton("Share", null).setNegativeButton("Done", null).create()
@@ -2701,6 +2706,6 @@ class EditorActivity : Activity() {
     private fun clock(ms:Long)=String.format("%02d:%02d.%03d",ms/60000,(ms/1000)%60,ms%1000)
     private fun announce(s:String){if(getSharedPreferences("vcs_settings",MODE_PRIVATE).getBoolean("accessibility.announcements",true))root.announceForAccessibility(s)}
     override fun onPause(){cancelVoiceCountdown();if(isVoiceRecording)stopVoiceRecording(false);saveDraft();val pid=intent.getStringExtra(EXTRA_PROJECT_ID);if(!pid.isNullOrBlank()){val snapshot=projectJson().toString();draftWriteHandler.removeCallbacksAndMessages(null);draftWriteExecutor.execute{runCatching{draftDatabase.save(pid,2,snapshot)}}};previewPlaying=false;playbackHandler.removeCallbacks(playbackTicker);videoView?.pause();audioPlayer?.pause();voicePlayer?.pause();sfxPlayer?.pause();playButton?.text="▶";playButton?.contentDescription="Play preview";saveDraft();super.onPause()}
-    override fun onDestroy(){draftWriteHandler.removeCallbacksAndMessages(null);draftWriteExecutor.shutdown();runCatching{draftDatabase.close()};backgroundRemovalExecutor.shutdownNow();previewFrameExecutor.shutdownNow();runCatching{previewFrameRetriever?.release()};previewFrameRetriever=null;previewBlendOverlayBitmap?.let{if(!it.isRecycled)it.recycle()};previewBlendOverlayBitmap=null;cancelVoiceCountdown();if(isVoiceRecording)stopVoiceRecording(false);shakeAnimator?.cancel();playbackHandler.removeCallbacks(playbackTicker);exportProgressHandler.removeCallbacks(exportProgressTask);videoView?.stopPlayback();videoView=null;audioPlayer?.release();audioPlayer=null;voicePlayer?.release();voicePlayer=null;sfxPlayer?.release();sfxPlayer=null;runCatching{recordingNoiseSuppressor?.release()};recordingNoiseSuppressor=null;runCatching{voiceRecorder?.release()};voiceRecorder=null;speechRecognizer?.destroy();speechRecognizer=null;recordingHandler.removeCallbacksAndMessages(null);if(selfieSegmenterLazy.isInitialized())runCatching{selfieSegmenter.close()};backgroundRemovedBitmap?.recycle();super.onDestroy()}
+    override fun onDestroy(){draftWriteHandler.removeCallbacksAndMessages(null);draftWriteExecutor.execute{runCatching{draftDatabase.close()}};draftWriteExecutor.shutdown();backgroundRemovalExecutor.shutdownNow();previewFrameExecutor.shutdownNow();runCatching{previewFrameRetriever?.release()};previewFrameRetriever=null;previewBlendOverlayBitmap?.let{if(!it.isRecycled)it.recycle()};previewBlendOverlayBitmap=null;cancelVoiceCountdown();if(isVoiceRecording)stopVoiceRecording(false);shakeAnimator?.cancel();playbackHandler.removeCallbacks(playbackTicker);exportProgressHandler.removeCallbacks(exportProgressTask);videoView?.stopPlayback();videoView=null;audioPlayer?.release();audioPlayer=null;voicePlayer?.release();voicePlayer=null;sfxPlayer?.release();sfxPlayer=null;runCatching{recordingNoiseSuppressor?.release()};recordingNoiseSuppressor=null;runCatching{voiceRecorder?.release()};voiceRecorder=null;speechRecognizer?.destroy();speechRecognizer=null;recordingHandler.removeCallbacksAndMessages(null);if(selfieSegmenterLazy.isInitialized())runCatching{selfieSegmenter.close()};backgroundRemovedBitmap?.recycle();super.onDestroy()}
     override fun onBackPressed(){if(sheet!=null)closeSheet()else{saveDraft();super.onBackPressed()}}
 }
