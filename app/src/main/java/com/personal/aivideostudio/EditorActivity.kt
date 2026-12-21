@@ -129,12 +129,7 @@ private class FadeEnvelopeProcessor(
             val sample = inputBuffer.short.toInt()
             val framePosition = samplesProcessed / channels
             val timeMs = framePosition * 1000L / sampleRate
-            var gain = 1f
-            if (fadeInMs > 0L && timeMs < fadeInMs) gain = (timeMs.toFloat() / fadeInMs).coerceIn(0f, 1f)
-            if (fadeOutMs > 0L && totalDurationMs > 0L && timeMs > totalDurationMs - fadeOutMs) {
-                gain = minOf(gain, ((totalDurationMs - timeMs).toFloat() / fadeOutMs).coerceIn(0f, 1f))
-            }
-            if (duckIntervals.any { timeMs >= it.first && timeMs <= it.second }) gain = minOf(gain, duckFactor)
+            val gain = audioEnvelopeGain(timeMs, fadeInMs, fadeOutMs, totalDurationMs, duckIntervals, duckFactor)
             output.putShort((sample * gain).toInt().coerceIn(-32768, 32767).toShort())
             samplesProcessed++
         }
