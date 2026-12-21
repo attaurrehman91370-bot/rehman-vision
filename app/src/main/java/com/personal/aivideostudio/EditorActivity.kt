@@ -1683,6 +1683,7 @@ class EditorActivity : Activity() {
         val testImage = File(cacheDir, "vcs-encoder-self-test.png")
         val output = File(filesDir, "exports/encoder-self-test.mp4")
         try {
+            check(Looper.myLooper() == Looper.getMainLooper()) { "Media3 self-test must run on the main looper." }
             output.parentFile?.mkdirs()
             val bitmap = Bitmap.createBitmap(320, 568, Bitmap.Config.ARGB_8888)
             try {
@@ -1742,10 +1743,12 @@ class EditorActivity : Activity() {
                     }
                 }
                 override fun onError(composition: Composition, exportResult: ExportResult, exportException: ExportException) {
+                    val wasCancelled = ExportCoordinator.cancellationRequested
                     runCatching { ExportDiagnostics.write(this@EditorActivity, "ENCODER SELF-TEST", exportException) }
                     activeTransformer = null; ExportCoordinator.finish(); ExportService.finish(applicationContext)
                     restorePreviewDecodersAfterExport(); progress.dismiss(); testImage.delete(); output.delete()
-                    showExportErrorSheet("Encoder test failed", exportException.message ?: "The device encoder failed the 2-second test.")
+                    if (wasCancelled) announce("Encoder self-test cancelled.")
+                    else showExportErrorSheet("Encoder test failed", exportException.message ?: "The device encoder failed the 2-second test.")
                 }
             }
             val transformer = Transformer.Builder(this)
