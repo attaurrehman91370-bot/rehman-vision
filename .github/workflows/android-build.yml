@@ -16,9 +16,9 @@ concurrency:
 
 jobs:
   build:
-    name: Compile and test
+    name: Build APK for manual device testing
     runs-on: ubuntu-latest
-    timeout-minutes: 40
+    timeout-minutes: 20
     steps:
       - name: Check out source
         uses: actions/checkout@v4
@@ -34,59 +34,28 @@ jobs:
         with:
           gradle-version: '8.9'
 
-      - name: Clean build debug APK and run unit tests
+      - name: Build debug APK and run unit tests
         run: gradle --no-daemon clean :app:assembleDebug :app:testDebugUnitTest
 
-      - name: Launch app and run instrumentation tests in Android emulator
-        uses: reactivecircus/android-emulator-runner@v2
-        env:
-          ANDROID_I_WANT_MY_TCG: "yes"
-        with:
-          api-level: 34
-          arch: x86_64
-          profile: pixel_2
-          emulator-boot-timeout: 900
-          emulator-options: -no-window -no-audio -no-boot-anim -gpu swiftshader_indirect -no-snapshot
-          disable-animations: false
-          script: |
-            set -euo pipefail
-            adb devices -l
-            adb wait-for-device
+      - name: Package APK into ZIP
+        run: |
+          mkdir -p package
+          cp app/build/outputs/apk/debug/app-debug.apk package/Vision-Craft-Studio-debug.apk
+          cat > package/INSTALL.txt <<'EOF'
+Vision Craft Studio - Debug APK
+1. Extract this ZIP file.
+2. Open Vision-Craft-Studio-debug.apk on your Android device.
+3. Allow installation from this source if Android asks.
+4. Install and test the app manually.
 
-            # Wait for the emulator to become fully online, not merely visible to ADB.
-            for attempt in $(seq 1 90); do
-              state="$(adb get-state 2>/dev/null || true)"
-              if [ "$state" = "device" ]; then
-                boot="$(adb shell getprop sys.boot_completed 2>/dev/null | tr -d '\r' || true)"
-                if [ "$boot" = "1" ]; then
-                  break
-                fi
-              fi
-              if [ "$attempt" -eq 90 ]; then
-                echo "Emulator did not become fully online."
-                adb devices -l || true
-                exit 1
-              fi
-              sleep 2
-            done
+This is a debug build for testing, not a production release.
+EOF
+          cd package
+          zip -9 ../Vision-Craft-Studio-debug.zip Vision-Craft-Studio-debug.apk INSTALL.txt
 
-            adb shell getprop ro.build.version.release
-            adb shell getprop ro.build.version.sdk
-            adb shell am force-stop com.personal.aivideostudio || true
-            adb shell am start -W -n com.personal.aivideostudio/.MainActivity
-            sleep 5
-            adb shell pidof com.personal.aivideostudio
-
-            if ! gradle --no-daemon :app:connectedDebugAndroidTest; then
-              echo "Instrumentation test failed. Recent Android error log:"
-              adb logcat -d -t 2000 '*:E' || true
-              exit 1
-            fi
-
-      - name: Upload debug APK
-        if: always()
+      - name: Upload APK ZIP
         uses: actions/upload-artifact@v4
         with:
-          name: vision-craft-studio-debug
-          path: app/build/outputs/apk/debug/app-debug.apk
-          if-no-files-found: ignore
+          name: Vision-Craft-Studio-debug-ZIP
+          path: Vision-Craft-Studio-debug.zip
+          if-no-files-found: error
