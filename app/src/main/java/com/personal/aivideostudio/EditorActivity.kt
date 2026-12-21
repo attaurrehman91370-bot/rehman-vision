@@ -2283,33 +2283,44 @@ class EditorActivity : Activity() {
                 }
             }
             override fun onError(composition: androidx.media3.transformer.Composition, exportResult: ExportResult, exportException: ExportException) {
-                val wasCancelled = ExportCoordinator.cancellationRequested
-                runCatching { ExportDiagnostics.write(this@EditorActivity, "MEDIA3 TRANSFORMER", exportException) }
-                activeTransformer = null; isExporting = false; this@EditorActivity.window?.clearFlags(android.view.WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
-                ExportCoordinator.finish()
-                ExportService.finish(applicationContext)
-                restorePreviewDecodersAfterExport()
-                exportProgressHandler.removeCallbacks(exportProgressTask)
-                exportDialog?.dismiss()
-                exportDialog = null
-                exportProgressBar = null; exportProgressLabel = null
-                exportPreviewBitmap?.let { if (!it.isRecycled) it.recycle() }; exportPreviewBitmap = null
-                output.delete()
-                processedFramesDirectory.deleteRecursively()
-                overlayBlendBitmap?.takeIf { !it.isRecycled }?.recycle()
-                if (wasCancelled) {
-                    announce("Export cancelled")
-                    root.performHapticFeedback(HapticFeedbackConstants.CONFIRM)
-                    if (pendingSafeRetry) {
-                        pendingSafeRetry = false
-                        exportResolution = "720p"; exportFrameRate = 30; exportQuality = "Standard"
-                        saveDraft()
-                        exportProgressHandler.postDelayed({ if (!isFinishing && !isExporting) exportProject() }, 350L)
+                try {
+                    val wasCancelled = ExportCoordinator.cancellationRequested
+                    runCatching { ExportDiagnostics.write(this@EditorActivity, "MEDIA3 TRANSFORMER", exportException) }
+                    activeTransformer = null; isExporting = false; this@EditorActivity.window?.clearFlags(android.view.WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+                    ExportCoordinator.finish()
+                    ExportService.finish(applicationContext)
+                    restorePreviewDecodersAfterExport()
+                    exportProgressHandler.removeCallbacks(exportProgressTask)
+                    exportDialog?.dismiss()
+                    exportDialog = null
+                    exportProgressBar = null; exportProgressLabel = null
+                    exportPreviewBitmap?.let { if (!it.isRecycled) it.recycle() }; exportPreviewBitmap = null
+                    output.delete()
+                    processedFramesDirectory.deleteRecursively()
+                    overlayBlendBitmap?.takeIf { !it.isRecycled }?.recycle()
+                    if (wasCancelled) {
+                        announce("Export cancelled")
+                        root.performHapticFeedback(HapticFeedbackConstants.CONFIRM)
+                        if (pendingSafeRetry) {
+                            pendingSafeRetry = false
+                            exportResolution = "720p"; exportFrameRate = 30; exportQuality = "Standard"
+                            saveDraft()
+                            exportProgressHandler.postDelayed({ if (!isFinishing && !isExporting) exportProject() }, 350L)
+                        }
+                        return
                     }
-                    return
+                    val reason = exportException.message ?: "The device encoder could not process this export."
+                    showExportErrorSheet("Export failed", reason)
+                } catch (failure: Throwable) {
+                    runCatching { ExportDiagnostics.write(this@EditorActivity, "MEDIA3 ERROR CALLBACK", failure) }
+                    activeTransformer = null; isExporting = false
+                    runCatching { this@EditorActivity.window?.clearFlags(android.view.WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON) }
+                    ExportCoordinator.finish(); ExportService.finish(applicationContext)
+                    restorePreviewDecodersAfterExport()
+                    exportProgressHandler.removeCallbacks(exportProgressTask)
+                    runCatching { output.delete(); processedFramesDirectory.deleteRecursively() }
+                    showExportErrorSheet("Export error handler failed", failure.message ?: failure.javaClass.simpleName)
                 }
-                val reason = exportException.message ?: "The device encoder could not process this export."
-                showExportErrorSheet("Export failed", reason)
             }
         }
         runCatching {
