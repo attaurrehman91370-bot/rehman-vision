@@ -955,18 +955,9 @@ class MainActivity : ComponentActivity() {
             runOnUiThread {
                 if (isFinishing || isDestroyed) return@runOnUiThread
                 result.onSuccess { (tag, url) ->
-                    fun versionParts(value: String) = value.removePrefix("v").substringBefore("-").split(".").map { it.toIntOrNull() ?: 0 }
-                    fun newerVersion(remote: String, local: String): Boolean {
-                        val a = versionParts(remote); val b = versionParts(local)
-                        for (index in 0 until maxOf(a.size, b.size)) {
-                            val left = a.getOrElse(index) { 0 }; val right = b.getOrElse(index) { 0 }
-                            if (left != right) return left > right
-                        }
-                        return false
-                    }
                     if (url.isNullOrBlank()) {
                         AlertDialog.Builder(this).setTitle("App Update").setMessage("No APK release is available yet.").setPositiveButton("OK", null).show()
-                    } else if (newerVersion(tag, BuildConfig.VERSION_NAME)) {
+                    } else if (AppVersionComparator.isNewer(tag, BuildConfig.VERSION_NAME)) {
                         AlertDialog.Builder(this).setTitle("Update available").setMessage("Version $tag is available.").setNegativeButton(R.string.cancel, null).setPositiveButton("Download") { _, _ ->
                             val request = android.app.DownloadManager.Request(Uri.parse(url)).setTitle("Vision Craft Studio update").setDescription("Downloading update APK").setNotificationVisibility(android.app.DownloadManager.Request.VISIBILITY_VISIBLE_NOTIFY_COMPLETED).setDestinationInExternalFilesDir(this, android.os.Environment.DIRECTORY_DOWNLOADS, "VisionCraftStudio-update.apk")
                             val manager = getSystemService(android.app.DownloadManager::class.java)
