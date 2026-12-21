@@ -1961,6 +1961,9 @@ class EditorActivity : Activity() {
             exportProjectInternal()
         } catch (error: Throwable) {
             runCatching { ExportDiagnostics.write(this, "EXPORT PREPARATION", error) }
+            exportMetadataPreparing = false
+            runCatching { exportPreparationDialog?.dismiss() }
+            exportPreparationDialog = null
             isExporting = false
             runCatching { activeTransformer?.cancel() }
             activeTransformer = null
