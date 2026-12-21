@@ -48,6 +48,7 @@ import androidx.core.content.FileProvider
 import androidx.media3.common.C
 import androidx.media3.common.Effect
 import androidx.media3.common.MediaItem
+import androidx.media3.common.MimeTypes
 import androidx.media3.common.audio.SpeedProvider
 import androidx.media3.common.audio.ChannelMixingAudioProcessor
 import androidx.media3.common.audio.ChannelMixingMatrix
@@ -60,6 +61,7 @@ import androidx.media3.effect.AlphaScale
 import androidx.media3.effect.Contrast
 import androidx.media3.effect.GaussianBlur
 import androidx.media3.effect.GaussianBlurWithFrameOverlaid
+import androidx.media3.effect.FrameDropEffect
 import androidx.media3.effect.HslAdjustment
 import androidx.media3.effect.OverlayEffect
 import androidx.media3.effect.OverlaySettings
@@ -75,6 +77,8 @@ import androidx.media3.transformer.ExportException
 import androidx.media3.transformer.ExportResult
 import androidx.media3.transformer.ProgressHolder
 import androidx.media3.transformer.Transformer
+import androidx.media3.transformer.DefaultEncoderFactory
+import androidx.media3.transformer.VideoEncoderSettings
 import java.io.File
 import java.io.FileOutputStream
 import kotlin.math.PI
@@ -1150,7 +1154,8 @@ class EditorActivity : Activity() {
             announce("No exportable media selected.")
             return
         }
-        val outputDirectory = File(cacheDir, "vcs-export").apply { mkdirs() }
+        val outputDirectory = File(filesDir, "exports").apply { mkdirs() }
+        outputDirectory.listFiles()?.filter { it.isFile && it.lastModified() < System.currentTimeMillis() - 7L * 24 * 60 * 60 * 1000 }?.forEach { it.delete() }
         val output = File(outputDirectory, "VisionCraft-${System.currentTimeMillis()}.mp4")
         val videoEffects = mutableListOf<Effect>()
         val ratioParts = aspectRatio.split(":")
@@ -1161,6 +1166,7 @@ class EditorActivity : Activity() {
         if (ratio <= 1f) { outputWidth = baseSize; outputHeight = (baseSize / ratio).toInt() }
         else { outputHeight = baseSize; outputWidth = (baseSize * ratio).toInt() }
         videoEffects.add(Presentation.createForWidthAndHeight(outputWidth, outputHeight, Presentation.LAYOUT_SCALE_TO_FIT))
+        videoEffects.add(FrameDropEffect.createDefaultFrameDropEffect(30f))
         val filterName = toolSettings.optString("filter.filter", filterPreset)
         val filterStrength = toolSettings.optInt("filter.intensity", 100).coerceIn(0, 100) / 100f
         if (filterName == "B&W" && filterStrength > 0f) videoEffects.add(HslAdjustment.Builder().adjustSaturation(-100f * filterStrength).build())
@@ -1549,7 +1555,16 @@ class EditorActivity : Activity() {
             }
         }
         runCatching {
-            activeTransformer = Transformer.Builder(this).addListener(listener).build()
+            val targetBitrate = when (exportResolution) { "480p" -> 1_500_000; "720p" -> 4_000_000; else -> 8_000_000 }
+            val encoderFactory = DefaultEncoderFactory.Builder(this)
+                .setRequestedVideoEncoderSettings(VideoEncoderSettings.Builder().setBitrate(targetBitrate).build())
+                .build()
+            activeTransformer = Transformer.Builder(this)
+                .setVideoMimeType(MimeTypes.VIDEO_H264)
+                .setAudioMimeType(MimeTypes.AUDIO_AAC)
+                .setEncoderFactory(encoderFactory)
+                .addListener(listener)
+                .build()
             ExportCoordinator.transformer = activeTransformer
             ExportService.start(this)
             activeTransformer?.start(composition, output.absolutePath)
