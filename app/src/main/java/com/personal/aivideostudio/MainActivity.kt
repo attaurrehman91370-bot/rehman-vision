@@ -108,10 +108,11 @@ class MainActivity : ComponentActivity() {
     private var insetRight = 0
     private var insetBottom = 0
 
-    private val pickMedia = registerForActivityResult(
-        ActivityResultContracts.PickMultipleVisualMedia()
-    ) { uris: List<Uri> ->
-        if (uris.isNotEmpty()) createProject(uris)
+    private val importMedia = registerForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
+        if (result.resultCode == RESULT_OK) {
+            val uris = result.data?.getStringArrayListExtra(MediaImportActivity.EXTRA_SELECTED_URIS).orEmpty().mapNotNull { runCatching { Uri.parse(it) }.getOrNull() }
+            if (uris.isNotEmpty()) createProject(uris)
+        }
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -440,9 +441,7 @@ class MainActivity : ComponentActivity() {
             contentDescription = getString(R.string.new_project_desc)
             setOnClickListener {
                 AccessibilityHelper.tick(this)
-                pickMedia.launch(
-                    PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageAndVideo)
-                )
+                importMedia.launch(Intent(this@MainActivity, MediaImportActivity::class.java))
             }
         }
         val row = LinearLayout(this).apply {
