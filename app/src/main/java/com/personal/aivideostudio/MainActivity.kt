@@ -61,6 +61,7 @@ class MainActivity : ComponentActivity() {
     private var screen = Screen.HOME
     private var tab = Tab.PROJECTS
     private var openProject: Project? = null
+    private var editorReturnProjectId: String? = null
 
     private var insetLeft = 0
     private var insetTop = 0
@@ -139,6 +140,18 @@ class MainActivity : ComponentActivity() {
         render()
     }
 
+    override fun onResume() {
+        super.onResume()
+        if (::store.isInitialized) {
+            val id = editorReturnProjectId
+            if (id != null) {
+                store.touch(id)
+                editorReturnProjectId = null
+                render()
+            }
+        }
+    }
+
     override fun onDestroy() {
         super.onDestroy()
         ioExecutor.shutdown()
@@ -151,6 +164,8 @@ class MainActivity : ComponentActivity() {
             val project = openProject
             if (project != null) {
                 startActivity(Intent(this, EditorActivity::class.java).apply {
+                    editorReturnProjectId = project.id
+                    putExtra(EditorActivity.EXTRA_PROJECT_ID, project.id)
                     putExtra(EditorActivity.EXTRA_PROJECT_TITLE, project.title)
                     putStringArrayListExtra(EditorActivity.EXTRA_MEDIA_URIS, ArrayList(project.mediaUris))
                 })
