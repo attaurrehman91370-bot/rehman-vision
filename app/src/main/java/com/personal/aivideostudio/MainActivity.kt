@@ -455,7 +455,8 @@ class MainActivity : ComponentActivity() {
                     label(
                         resumableProject?.let { "Continue ${it.title}" } ?: "An interrupted export was found. Open a project to retry.",
                         12f,
-                        0xff8e8e93.toInt()
+                        0xff8e8e93.toInt(),
+                        false
                     ),
                     LinearLayout.LayoutParams(MATCH, WRAP)
                 )
