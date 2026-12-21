@@ -1586,7 +1586,7 @@ class EditorActivity : Activity() {
         if (isExporting || activeTransformer != null || ExportCoordinator.isExporting || ExportCoordinator.transformer != null) { announce("An export is already running."); return }
         val panel = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(dp(20), dp(12), dp(20), dp(12)); setBackgroundColor(0xff0c0c0f.toInt()) }
         val summary = TextView(this).apply { setTextColor(Color.WHITE); textSize = 13f; contentDescription = "Estimated MP4 file size and encoding summary" }
-        fun estimateBytes(): Long { val sources = previewMediaUris.ifEmpty { intent.getStringArrayListExtra(EXTRA_MEDIA_URIS).orEmpty().map { Uri.parse(it) } }; val duration = sources.sumOf { mediaDurationMs(it).coerceAtLeast(1000L) }.coerceAtLeast(5000L); return (duration * exportBitrate().toLong() / 8000L * 1.12f).toLong() }
+        fun estimateBytes(): Long { val sources = previewMediaUris.ifEmpty { intent.getStringArrayListExtra(EXTRA_MEDIA_URIS).orEmpty().map { Uri.parse(it) } }; val duration = sources.sumOf { mediaDurationMs(it).coerceAtLeast(1000L) }.coerceAtLeast(5000L); return ExportSizing.estimatedOutputBytes(duration, exportBitrate()) }
         fun refreshSummary() { val bytes = estimateBytes(); summary.text = "Estimated size: ${String.format(java.util.Locale.US, "%.1f", bytes / 1048576f)} MB\\nMP4 · $exportCodec · AAC audio · ${String.format(java.util.Locale.US, "%.1f", exportBitrate() / 1_000_000f)} Mbps · $exportFrameRate fps · $exportQuality" }
         fun optionRow(title: String, values: List<String>, selected: () -> String, choose: (String) -> Unit) {
             panel.addView(TextView(this).apply { text = title; setTextColor(Color.LTGRAY); textSize = 13f; setPadding(0, dp(10), 0, dp(4)) })
@@ -1892,7 +1892,7 @@ class EditorActivity : Activity() {
         }
         val firstVideoIndexForEstimate = mediaSources.indexOf(sourceVideo)
         val speedForEstimate = playbackSpeed.coerceIn(0.2f, 8f)
-        val estimatedDurationMs = mediaSources.mapIndexed { index, raw ->
+        val estimatedClipDurationsMs = mediaSources.mapIndexed { index, raw ->
             val uri = Uri.parse(raw)
             val sourceDuration = mediaDurationMs(uri).coerceAtLeast(1L)
             val savedTrim = clipTrims[raw]
@@ -1903,8 +1903,9 @@ class EditorActivity : Activity() {
                 ?: if (index == firstVideoIndexForEstimate && trimEndMs > start) trimEndMs.toLong() else sourceDuration
             val end = requestedEnd.coerceIn(start + 1L, sourceDuration)
             ((end - start) / speedForEstimate).toLong().coerceAtLeast(1L)
-        }.sum().coerceAtLeast(1000L)
-        val estimatedBytes = (estimatedDurationMs * exportBitrate().toLong() / 8000L * 1.12).toLong()
+        }
+        val estimatedDurationMs = ExportSizing.totalDurationMs(estimatedClipDurationsMs)
+        val estimatedBytes = ExportSizing.estimatedOutputBytes(estimatedDurationMs, exportBitrate())
         val availableBytes = android.os.StatFs(filesDir.absolutePath).availableBytes
         if (!storageWarningConfirmed && availableBytes < estimatedBytes * 2L) {
             AlertDialog.Builder(this).setTitle("Low storage space").setMessage("Available: ${availableBytes / 1048576L} MB. Estimated export: ${estimatedBytes / 1048576L} MB. Free space below 2x the estimate may cause export failure.").setNegativeButton("Cancel", null).setPositiveButton("Continue") { _, _ -> storageWarningConfirmed = true; exportProject() }.show()
