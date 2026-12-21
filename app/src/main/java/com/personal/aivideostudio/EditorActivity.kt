@@ -583,6 +583,12 @@ class EditorActivity : Activity() {
         }
         if(toolSettings.optString("text.animation_loop","None")=="Pulse")view.animate().alpha(.72f).setDuration(duration).withEndAction{view.animate().alpha(1f).setDuration(duration).start()}
     }
+    private fun applyOverlayMask(source:Bitmap):Bitmap{
+        val mode=toolSettings.optString("overlay.mask","None");if(mode=="None"||mode=="Rectangle")return source
+        val result=source.copy(Bitmap.Config.ARGB_8888,true);val w=result.width;val h=result.height;val pixels=IntArray(w*h);result.getPixels(pixels,0,w,0,0,w,h);val feather=toolSettings.optInt("overlay.mask_feather",0).coerceAtLeast(0).toFloat()
+        for(y in 0 until h)for(x in 0 until w){val i=y*w+x;val c=pixels[i];val old=Color.alpha(c);val factor=when(mode){"Circle"->{val radius=minOf(w,h)/2f;val distance=kotlin.math.sqrt((x-w/2f)*(x-w/2f)+(y-h/2f)*(y-h/2f));if(feather<=0f)if(distance<=radius)1f else 0f else ((radius-distance)/feather).coerceIn(0f,1f)};"Linear"->{val edge=minOf(x.toFloat(),(w-1-x).toFloat());if(feather<=0f)1f else (edge/feather).coerceIn(0f,1f)};else->1f};pixels[i]=Color.argb((old*factor).toInt(),Color.red(c),Color.green(c),Color.blue(c))}
+        result.setPixels(pixels,0,w,0,0,w,h);return result
+    }
     private fun applyGreenScreenKey(source:Bitmap):Bitmap{
         val result=source.copy(Bitmap.Config.ARGB_8888,true);val pixels=IntArray(result.width*result.height);result.getPixels(pixels,0,result.width,0,0,result.width,result.height)
         for(i in pixels.indices){val c=pixels[i];val r=Color.red(c);val g=Color.green(c);val b=Color.blue(c);if(g>90&&g>r*1.22&&g>b*1.16)pixels[i]=Color.TRANSPARENT}
@@ -810,7 +816,7 @@ class EditorActivity : Activity() {
             }else{
             val bitmap=runCatching { contentResolver.openInputStream(Uri.parse(raw))?.use { android.graphics.BitmapFactory.decodeStream(it,null,android.graphics.BitmapFactory.Options().apply{inSampleSize=4}) } }.getOrNull()
             if(bitmap!=null) (canvasContainer ?: preview).addView(ImageView(this).apply {
-                setImageBitmap(if(toolSettings.optBoolean("overlay.chroma_key",false)||toolSettings.optBoolean("overlay.remove_background",false))applyGreenScreenKey(bitmap) else bitmap)
+                setImageBitmap(applyOverlayMask(if(toolSettings.optBoolean("overlay.chroma_key",false)||toolSettings.optBoolean("overlay.remove_background",false))applyGreenScreenKey(bitmap) else bitmap))
                 alpha=toolSettings.optInt("overlay.opacity",opacity).coerceIn(0,100)/100f
                 scaleType=ImageView.ScaleType.FIT_CENTER;contentDescription="Overlay image"
                 val mask=toolSettings.optString("overlay.mask","None")
@@ -953,8 +959,9 @@ class EditorActivity : Activity() {
                 }
             }.getOrNull()
             if (bitmap != null) {
+                val processed=applyOverlayMask(if(toolSettings.optBoolean("overlay.chroma_key",false)||toolSettings.optBoolean("overlay.remove_background",false))applyGreenScreenKey(bitmap) else bitmap)
                 val settings = OverlaySettings.Builder().setScale(0.45f, 0.45f).setAlphaScale(toolSettings.optInt("overlay.opacity",100).coerceIn(0,100)/100f).setOverlayFrameAnchor(0.65f, 0.65f).build()
-                overlays.add(BitmapOverlay.createStaticBitmapOverlay(bitmap, settings))
+                overlays.add(BitmapOverlay.createStaticBitmapOverlay(processed, settings))
             }
         }
         if (textOverlay.isNotBlank()) {
