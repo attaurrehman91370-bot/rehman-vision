@@ -8,6 +8,8 @@ import android.media.MediaMetadataRetriever
 import android.media.PlaybackParams
 import android.graphics.Bitmap
 import android.graphics.Matrix
+import android.graphics.RadialGradient
+import android.graphics.Shader
 import android.graphics.Canvas
 import android.graphics.Paint
 import android.graphics.Typeface
@@ -409,6 +411,18 @@ class EditorActivity : Activity() {
         if(brightness!=0) preview.addView(View(this).apply {
             setBackgroundColor(if(brightness>0)Color.WHITE else Color.BLACK);alpha=kotlin.math.abs(brightness)/300f
         },FrameLayout.LayoutParams(-1,-1))
+        if (fxPreset == "Vignette") preview.addView(object : View(this) {
+            private val paint = Paint(Paint.ANTI_ALIAS_FLAG)
+            override fun onDraw(canvas: Canvas) {
+                val radius = maxOf(width, height) * 0.72f
+                paint.shader = RadialGradient(
+                    width / 2f, height / 2f, radius,
+                    intArrayOf(0x00000000, 0x99000000.toInt()),
+                    floatArrayOf(0.52f, 1f), Shader.TileMode.CLAMP
+                )
+                canvas.drawRect(0f, 0f, width.toFloat(), height.toFloat(), paint)
+            }
+        }, FrameLayout.LayoutParams(-1, -1))
     }
 
     private fun applyAspectRatio() {
