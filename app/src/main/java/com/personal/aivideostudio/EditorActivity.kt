@@ -1520,6 +1520,8 @@ class EditorActivity : Activity() {
             setOnCancelListener {
                 activeTransformer?.cancel()
                 activeTransformer = null
+                ExportCoordinator.transformer = null
+                ExportService.finish(applicationContext)
                 exportProgressHandler.removeCallbacks(exportProgressTask)
                 Toast.makeText(this@EditorActivity, "Export cancelled.", Toast.LENGTH_SHORT).show()
             }
@@ -1528,6 +1530,7 @@ class EditorActivity : Activity() {
         val listener = object : Transformer.Listener {
             override fun onCompleted(composition: androidx.media3.transformer.Composition, exportResult: ExportResult) {
                 activeTransformer = null
+                ExportCoordinator.transformer = null
                 exportProgressHandler.removeCallbacks(exportProgressTask)
                 exportDialog?.dismiss()
                 exportDialog = null
@@ -1535,6 +1538,8 @@ class EditorActivity : Activity() {
             }
             override fun onError(composition: androidx.media3.transformer.Composition, exportResult: ExportResult, exportException: ExportException) {
                 activeTransformer = null
+                ExportCoordinator.transformer = null
+                ExportService.finish(applicationContext)
                 exportProgressHandler.removeCallbacks(exportProgressTask)
                 exportDialog?.dismiss()
                 exportDialog = null
@@ -1545,11 +1550,15 @@ class EditorActivity : Activity() {
         }
         runCatching {
             activeTransformer = Transformer.Builder(this).addListener(listener).build()
+            ExportCoordinator.transformer = activeTransformer
+            ExportService.start(this)
             activeTransformer?.start(composition, output.absolutePath)
             exportProgressHandler.post(exportProgressTask)
             announce("Video export started.")
         }.onFailure {
             activeTransformer = null
+            ExportCoordinator.transformer = null
+            ExportService.finish(applicationContext)
             exportProgressHandler.removeCallbacks(exportProgressTask)
             exportDialog?.dismiss()
             exportDialog = null
@@ -1587,13 +1596,17 @@ class EditorActivity : Activity() {
                 file.delete()
                 outputUri = FileProvider.getUriForFile(this, "$packageName.fileprovider", saved)
             }
-            Toast.makeText(this, "Video saved to Movies/VisionCraftStudio.", Toast.LENGTH_LONG).show()
-            announce("Export complete. Video saved.")
-            startActivity(Intent.createChooser(Intent(Intent.ACTION_SEND).apply {
-                type = "video/mp4"
-                putExtra(Intent.EXTRA_STREAM, outputUri)
-                addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
-            }, "Share exported video"))
+            Toast.makeText(applicationContext, "Video saved to Movies/VisionCraftStudio.", Toast.LENGTH_LONG).show()
+            if (!isFinishing && !isDestroyed) {
+                announce("Export complete. Video saved.")
+                startActivity(Intent.createChooser(Intent(Intent.ACTION_SEND).apply {
+                    type = "video/mp4"
+                    putExtra(Intent.EXTRA_STREAM, outputUri)
+                    addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                }, "Share exported video"))
+            } else {
+                ExportService.complete(applicationContext)
+            }
         }.onFailure {
             Toast.makeText(this, "Export completed but saving failed: " + (it.message ?: "Unknown error"), Toast.LENGTH_LONG).show()
         }
@@ -2140,6 +2153,6 @@ class EditorActivity : Activity() {
     private fun clock(ms:Long)=String.format("%02d:%02d.%03d",ms/60000,(ms/1000)%60,ms%1000)
     private fun announce(s:String){if(getSharedPreferences("vcs_settings",MODE_PRIVATE).getBoolean("accessibility.announcements",true))root.announceForAccessibility(s)}
     override fun onPause(){if(isVoiceRecording)stopVoiceRecording(false);previewPlaying=false;playbackHandler.removeCallbacks(playbackTicker);videoView?.pause();audioPlayer?.pause();voicePlayer?.pause();playButton?.text="▶";playButton?.contentDescription="Play preview";saveDraft();super.onPause()}
-    override fun onDestroy(){if(isVoiceRecording)stopVoiceRecording(false);shakeAnimator?.cancel();playbackHandler.removeCallbacks(playbackTicker);exportProgressHandler.removeCallbacks(exportProgressTask);activeTransformer?.cancel();videoView?.stopPlayback();videoView=null;audioPlayer?.release();audioPlayer=null;voicePlayer?.release();voicePlayer=null;runCatching{recordingNoiseSuppressor?.release()};recordingNoiseSuppressor=null;runCatching{voiceRecorder?.release()};voiceRecorder=null;speechRecognizer?.destroy();speechRecognizer=null;recordingHandler.removeCallbacksAndMessages(null);if(selfieSegmenterLazy.isInitialized())runCatching{selfieSegmenter.close()};backgroundRemovedBitmap?.recycle();super.onDestroy()}
+    override fun onDestroy(){if(isVoiceRecording)stopVoiceRecording(false);shakeAnimator?.cancel();playbackHandler.removeCallbacks(playbackTicker);exportProgressHandler.removeCallbacks(exportProgressTask);videoView?.stopPlayback();videoView=null;audioPlayer?.release();audioPlayer=null;voicePlayer?.release();voicePlayer=null;runCatching{recordingNoiseSuppressor?.release()};recordingNoiseSuppressor=null;runCatching{voiceRecorder?.release()};voiceRecorder=null;speechRecognizer?.destroy();speechRecognizer=null;recordingHandler.removeCallbacksAndMessages(null);if(selfieSegmenterLazy.isInitialized())runCatching{selfieSegmenter.close()};backgroundRemovedBitmap?.recycle();super.onDestroy()}
     override fun onBackPressed(){if(sheet!=null)closeSheet()else{saveDraft();super.onBackPressed()}}
 }
