@@ -1962,7 +1962,7 @@ class EditorActivity : Activity() {
         val listener = object : Transformer.Listener {
             override fun onCompleted(composition: androidx.media3.transformer.Composition, exportResult: ExportResult) {
                 activeTransformer = null; isExporting = false; this@EditorActivity.window?.clearFlags(android.view.WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
-                ExportCoordinator.transformer = null
+                ExportCoordinator.finish()
                 exportProgressHandler.removeCallbacks(exportProgressTask)
                 exportDialog?.dismiss()
                 exportDialog = null
@@ -1975,7 +1975,7 @@ class EditorActivity : Activity() {
             }
             override fun onError(composition: androidx.media3.transformer.Composition, exportResult: ExportResult, exportException: ExportException) {
                 activeTransformer = null; isExporting = false; this@EditorActivity.window?.clearFlags(android.view.WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
-                ExportCoordinator.transformer = null
+                ExportCoordinator.finish()
                 ExportService.finish(applicationContext)
                 exportProgressHandler.removeCallbacks(exportProgressTask)
                 exportDialog?.dismiss()
@@ -2011,7 +2011,7 @@ class EditorActivity : Activity() {
             announce("Export 0 percent. Video export started.")
         }.onFailure {
             activeTransformer = null; isExporting = false; this@EditorActivity.window?.clearFlags(android.view.WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
-            ExportCoordinator.transformer = null
+            ExportCoordinator.finish()
             ExportService.finish(applicationContext)
             exportProgressHandler.removeCallbacks(exportProgressTask)
             exportDialog?.dismiss()
