@@ -129,7 +129,7 @@ class MainActivity : Activity() {
         val p=LinearLayout(this).apply { orientation=LinearLayout.VERTICAL; setPadding(dp(7),dp(5),dp(7),dp(5)); setBackgroundColor(tile) }
         p.addView(LinearLayout(this).apply {
             gravity=Gravity.CENTER_VERTICAL
-            addView(button("Reset","Reset values"){ saveSnapshot(); scale=100;xPos=0;yPos=0;rotation=0;opacity=100;refreshSheet() },LinearLayout.LayoutParams(0,dp(40),1f))
+            addView(button("Reset","Reset values"){ saveSnapshot(); scale=100;xPos=0;yPos=0;this@MainActivity.rotation=0;opacity=100;refreshSheet() },LinearLayout.LayoutParams(0,dp(40),1f))
             addView(label("KEYFRAME",14,Color.WHITE).apply{gravity=Gravity.CENTER},LinearLayout.LayoutParams(0,dp(40),2f))
             addView(button("Done","Close keyframe panel"){ closeSheet() },LinearLayout.LayoutParams(0,dp(40),1f))
         },lp(-1,dp(42)))
@@ -193,7 +193,7 @@ class MainActivity : Activity() {
         if(i>=0) frames[i]=frames[i].copy(easing=e)
         saveDraft();announce("$e interpolation selected")
     }
-    private fun split(){ saveSnapshot(); announce("Split point marked at "+clock(playhead)+". Media clip splitting requires an imported source clip.") ; performHapticFeedback(HapticFeedbackConstants.LONG_PRESS) }
+    private fun split(){ saveSnapshot(); announce("Split point marked at "+clock(playhead)+". Media clip splitting requires an imported source clip.") ; window.decorView.performHapticFeedback(HapticFeedbackConstants.LONG_PRESS) }
     private fun move(delta:Long){ playhead=(playhead+delta).coerceAtLeast(0);saveDraft();announce("Playhead "+clock(playhead)) }
     private fun applyTransform(){ if(::preview.isInitialized){preview.scaleX=scale/100f;preview.scaleY=scale/100f;preview.rotation=rotation.toFloat();preview.alpha=opacity/100f;preview.translationX=dp(xPos).toFloat();preview.translationY=dp(yPos).toFloat()} }
     private fun state()=State(scale,xPos,yPos,rotation,opacity,playhead,frames.toList())
