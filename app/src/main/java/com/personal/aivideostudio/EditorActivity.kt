@@ -1023,6 +1023,7 @@ class EditorActivity : Activity() {
             return
         }
         val opacityBitmap = Bitmap.createBitmap(1080, 1920, Bitmap.Config.ARGB_8888).also { Canvas(it).drawColor(Color.BLACK) }
+        val transitionFlashBitmap = Bitmap.createBitmap(1080,1920,Bitmap.Config.ARGB_8888).also { Canvas(it).drawColor(Color.WHITE) }
         val fxBitmap = if (fxPreset == "Fade" || fxPreset == "Flash") {
             Bitmap.createBitmap(1080, 1920, Bitmap.Config.ARGB_8888).also { Canvas(it).drawColor(if (fxPreset == "Fade") Color.BLACK else Color.WHITE) }
         } else null
@@ -1108,7 +1109,7 @@ class EditorActivity : Activity() {
                 })
                 if (overlays.isNotEmpty()) segmentEffects.add(OverlayEffect(overlays))
                 segmentEffects.add(OverlayEffect(listOf(object : BitmapOverlay() {
-                    override fun getBitmap(presentationTimeUs: Long) = opacityBitmap
+                    override fun getBitmap(presentationTimeUs: Long) = if(transitionName=="Flash"&&(transitionIn||transitionOut))transitionFlashBitmap else opacityBitmap
                     override fun getOverlaySettings(presentationTimeUs: Long): OverlaySettings {
                         val values = transformAt(clipTimelineOffset + segmentStart + presentationTimeUs / 1000L)
                         val localMs=presentationTimeUs/1000L
@@ -1120,7 +1121,7 @@ class EditorActivity : Activity() {
                         val baseAlpha=1f-values.opacity.coerceIn(0,100)/100f
                         val transitionProgress=when{transitionIn->(localMs.toFloat()/transitionDuration).coerceIn(0f,1f);transitionOut->((clipDurationMs-localMs).toFloat()/transitionDuration).coerceIn(0f,1f);else->1f}
                         val transitionAlpha=if(transitionIn||transitionOut)1f-transitionProgress else 0f
-                        val overlayAlpha=maxOf(baseAlpha,1f-animationAlpha,if(transitionName=="Flash")0f else transitionAlpha)
+                        val overlayAlpha=maxOf(baseAlpha,1f-animationAlpha,transitionAlpha)
                         return OverlaySettings.Builder().setAlphaScale(overlayAlpha).build()
                     }
                 })))
