@@ -1732,7 +1732,7 @@ class EditorActivity : Activity() {
         val content = runCatching { if (file.exists()) file.readText() else "No export diagnostic log is available." }
             .getOrElse { "Could not read export log: ${it.message}" }
         val textView = TextView(this).apply {
-            text = content; textSize = 12f; setTextColor(Color.WHITE); setPadding(dp(12), dp(12), dp(12), dp(12)); textIsSelectable = true
+            text = content; textSize = 12f; setTextColor(Color.WHITE); setPadding(dp(12), dp(12), dp(12), dp(12)); setTextIsSelectable(true)
         }
         val scroll = ScrollView(this).apply { addView(textView); isFillViewport = true }
         AlertDialog.Builder(this).setTitle("Export Error Log").setView(scroll)
