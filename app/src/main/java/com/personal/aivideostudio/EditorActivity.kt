@@ -2843,18 +2843,21 @@ class EditorActivity : Activity() {
         }
     }
     private fun refreshSheet(){
+        val originalTrigger = sheetTrigger
         sheet?.let { (it.parent as? ViewGroup)?.removeView(it) }
         sheet=null
         openSheet()
+        sheetTrigger = originalTrigger
     }
     private fun closeSheet(){
         sheet?.let { (it.parent as? ViewGroup)?.removeView(it) }
         sheet=null
         val editorFrame = root.getChildAt(0) as? FrameLayout
         editorFrame?.getChildAt(0)?.importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_AUTO
-        val trigger = findButtonByText(sheetTriggerLabel)
+        val trigger = sheetTrigger?.takeIf { it.isAttachedToWindow } ?: findButtonByText(sheetTriggerLabel)
         trigger?.requestFocus()
-        trigger?.sendAccessibilityEvent(android.view.accessibility.AccessibilityEvent.TYPE_VIEW_FOCUSED)
+        trigger?.sendAccessibilityEvent(android.view.accessibility.AccessibilityEvent.TYPE_VIEW_ACCESSIBILITY_FOCUSED)
+        sheetTrigger = null
         announce(activeToolName + " controls closed.")
     }
     private fun findButtonByText(value:String):Button? { fun walk(v:View):Button? { if(v is Button && v.text.toString().contains(value,true)) return v; if(v is ViewGroup) for(i in 0 until v.childCount) walk(v.getChildAt(i))?.let{return it}; return null };return walk(root) }
