@@ -44,7 +44,8 @@ import androidx.media3.common.MediaItem
 import androidx.media3.common.audio.SpeedProvider
 import androidx.media3.common.audio.ChannelMixingAudioProcessor
 import androidx.media3.common.audio.ChannelMixingMatrix
-import androidx.media3.common.audio.GainProcessor
+import androidx.media3.common.audio.AudioProcessor
+import androidx.media3.common.audio.BaseAudioProcessor
 import androidx.media3.common.audio.SonicAudioProcessor
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.effect.BitmapOverlay
@@ -99,6 +100,41 @@ import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.ViewCompat
 import org.json.JSONArray
 import org.json.JSONObject
+
+private class FadeEnvelopeProcessor(
+    private val fadeInMs: Long,
+    private val fadeOutMs: Long,
+    private val totalDurationMs: Long
+) : BaseAudioProcessor() {
+    private var samplesProcessed = 0L
+
+    override fun onConfigure(inputAudioFormat: AudioProcessor.AudioFormat): AudioProcessor.AudioFormat {
+        return if (inputAudioFormat.encoding == C.ENCODING_PCM_16BIT) inputAudioFormat else AudioProcessor.AudioFormat.NOT_SET
+    }
+
+    override fun queueInput(inputBuffer: ByteBuffer) {
+        if (!inputBuffer.hasRemaining()) return
+        val output = replaceOutputBuffer(inputBuffer.remaining())
+        val sampleRate = inputAudioFormat.sampleRate.coerceAtLeast(1)
+        val channels = inputAudioFormat.channelCount.coerceAtLeast(1)
+        while (inputBuffer.remaining() >= 2) {
+            val sample = inputBuffer.short.toInt()
+            val framePosition = samplesProcessed / channels
+            val timeMs = framePosition * 1000L / sampleRate
+            var gain = 1f
+            if (fadeInMs > 0L && timeMs < fadeInMs) gain = (timeMs.toFloat() / fadeInMs).coerceIn(0f, 1f)
+            if (fadeOutMs > 0L && totalDurationMs > 0L && timeMs > totalDurationMs - fadeOutMs) {
+                gain = minOf(gain, ((totalDurationMs - timeMs).toFloat() / fadeOutMs).coerceIn(0f, 1f))
+            }
+            output.putShort((sample * gain).toInt().coerceIn(-32768, 32767).toShort())
+            samplesProcessed++
+        }
+        output.flip()
+    }
+
+    override fun onFlush() { samplesProcessed = 0L }
+    override fun onReset() { samplesProcessed = 0L }
+}
 
 @UnstableApi
 class EditorActivity : Activity() {
@@ -1241,18 +1277,7 @@ class EditorActivity : Activity() {
             val fadeInMs = (toolSettings.optInt("audio.fade_in", 0) * 1000L).coerceAtLeast(0L)
             val fadeOutMs = (toolSettings.optInt("audio.fade_out", 0) * 1000L).coerceAtLeast(0L)
             if (fadeInMs > 0L || fadeOutMs > 0L) {
-                processors.add(GainProcessor(object : GainProcessor.GainProvider {
-                    override fun getGainFactorAtSamplePosition(samplePosition: Long, sampleRate: Int): Float {
-                        val timeMs = samplePosition * 1000L / sampleRate.coerceAtLeast(1)
-                        var envelope = 1f
-                        if (fadeInMs > 0L && timeMs < fadeInMs) envelope = (timeMs.toFloat() / fadeInMs).coerceIn(0f, 1f)
-                        if (fadeOutMs > 0L && videoTotalDurationMs > 0L && timeMs > videoTotalDurationMs - fadeOutMs) {
-                            envelope = minOf(envelope, ((videoTotalDurationMs - timeMs).toFloat() / fadeOutMs).coerceIn(0f, 1f))
-                        }
-                        return envelope
-                    }
-                    override fun isUnityUntil(samplePosition: Long, sampleRate: Int): Long = C.TIME_UNSET
-                }))
+                processors.add(FadeEnvelopeProcessor(fadeInMs, fadeOutMs, videoTotalDurationMs))
             }
             val pitchSemitones = toolSettings.optInt("audio.pitch", 0).coerceIn(-12, 12)
             if (pitchSemitones != 0) {
