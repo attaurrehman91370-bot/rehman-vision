@@ -2239,9 +2239,9 @@ class EditorActivity : Activity() {
         previewBlendOverlayBitmap = null
         previewBlendOverlayStamp = stamp
         val removeBackground = toolSettings.optBoolean("overlay.remove_background", false)
-        val source = if (removeBackground && backgroundRemovalUri == raw) backgroundRemovedBitmap else runCatching {
+        val source = (if (removeBackground && backgroundRemovalUri == raw) backgroundRemovedBitmap else runCatching {
             contentResolver.openInputStream(Uri.parse(raw))?.use { BitmapFactory.decodeStream(it, null, BitmapFactory.Options().apply { inSampleSize = 2 }) }
-        }.getOrNull() ?: return null
+        }.getOrNull()) ?: return null
         val keyed = if (!removeBackground && toolSettings.optBoolean("overlay.chroma_key", false)) applyGreenScreenKey(source) else source
         previewBlendOverlayBitmap = applyOverlayMask(keyed)
         return previewBlendOverlayBitmap
