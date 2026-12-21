@@ -7,6 +7,7 @@ import android.media.MediaPlayer
 import android.media.MediaMetadataRetriever
 import android.media.PlaybackParams
 import android.graphics.Bitmap
+import android.graphics.Matrix
 import android.graphics.Canvas
 import android.graphics.Paint
 import android.graphics.Typeface
@@ -26,6 +27,7 @@ import androidx.media3.effect.Contrast
 import androidx.media3.effect.HslAdjustment
 import androidx.media3.effect.OverlayEffect
 import androidx.media3.effect.OverlaySettings
+import androidx.media3.effect.MatrixTransformation
 import androidx.media3.effect.Presentation
 import androidx.media3.effect.RgbFilter
 import androidx.media3.effect.ScaleAndRotateTransformation
@@ -463,11 +465,6 @@ class EditorActivity : Activity() {
         val outputDirectory = File(cacheDir, "vcs-export").apply { mkdirs() }
         val output = File(outputDirectory, "VisionCraft-${System.currentTimeMillis()}.mp4")
         val videoEffects = mutableListOf<Effect>()
-        if (scale != 100 || rotation != 0) {
-            videoEffects.add(ScaleAndRotateTransformation.Builder()
-                .setScale(scale.coerceIn(10, 500) / 100f, scale.coerceIn(10, 500) / 100f)
-                .setRotationDegrees(rotation.toFloat()).build())
-        }
         val ratioParts = aspectRatio.split(":")
         val ratio = if (ratioParts.size == 2) (ratioParts[0].toFloatOrNull() ?: 9f) / (ratioParts[1].toFloatOrNull() ?: 16f) else 9f / 16f
         videoEffects.add(Presentation.createForAspectRatio(ratio, Presentation.LAYOUT_SCALE_TO_FIT))
@@ -574,7 +571,26 @@ class EditorActivity : Activity() {
                     mediaBuilder.setImageDurationMs(((segmentEnd - segmentStart) / playbackSpeed.coerceIn(0.25f, 4f)).toLong().coerceAtLeast(500L))
                 }
                 val segmentEffects = videoEffects.toMutableList()
+                segmentEffects.add(object : MatrixTransformation {
+                    override fun getMatrix(presentationTimeUs: Long): Matrix {
+                        val values = transformAt(segmentStart + presentationTimeUs / 1000L)
+                        return Matrix().apply {
+                            setScale(values.zoom.coerceIn(10, 500) / 100f, values.zoom.coerceIn(10, 500) / 100f)
+                            postRotate(values.rotation.toFloat())
+                            postTranslate(values.x / 100f, -values.y / 100f)
+                        }
+                    }
+                })
                 if (overlays.isNotEmpty()) segmentEffects.add(OverlayEffect(overlays))
+                val opacityBitmap = Bitmap.createBitmap(1080, 1920, Bitmap.Config.ARGB_8888)
+                Canvas(opacityBitmap).drawColor(Color.BLACK)
+                segmentEffects.add(OverlayEffect(listOf(object : BitmapOverlay() {
+                    override fun getBitmap(presentationTimeUs: Long) = opacityBitmap
+                    override fun getOverlaySettings(presentationTimeUs: Long): OverlaySettings {
+                        val values = transformAt(segmentStart + presentationTimeUs / 1000L)
+                        return OverlaySettings.Builder().setAlphaScale(1f - values.opacity.coerceIn(0, 100) / 100f).build()
+                    }
+                })))
                 if (fxPreset == "Fade" || fxPreset == "Flash") {
                     val fxBitmap = Bitmap.createBitmap(1080, 1920, Bitmap.Config.ARGB_8888)
                     Canvas(fxBitmap).drawColor(if (fxPreset == "Fade") Color.BLACK else Color.WHITE)
@@ -868,6 +884,31 @@ class EditorActivity : Activity() {
         playButton?.text = if (video.isPlaying) "Ⅱ" else "▶"
         playButton?.contentDescription = if (video.isPlaying) "Pause preview" else "Play preview"
         announce(if (video.isPlaying) "Preview playing" else "Preview paused")
+    }
+
+    private fun transformAt(timeMs: Long): Frame {
+        if (frames.isEmpty()) return Frame(timeMs, scale, xPos, yPos, rotation, opacity, selectedEasing)
+        val ordered = frames.sortedBy { it.time }
+        val before = ordered.lastOrNull { it.time <= timeMs }
+        val after = ordered.firstOrNull { it.time >= timeMs }
+        if (before == null && after != null) return after
+        if (after == null && before != null) return before
+        if (before == null || after == null || after.time <= before.time) return before ?: after ?: Frame(timeMs, scale, xPos, yPos, rotation, opacity, selectedEasing)
+        var t = ((timeMs - before.time).toFloat() / (after.time - before.time).toFloat()).coerceIn(0f, 1f)
+        t = when (before.easing) {
+            "Ease In" -> t * t
+            "Ease Out" -> 1f - (1f - t) * (1f - t)
+            else -> t
+        }
+        return Frame(
+            timeMs,
+            (before.zoom + (after.zoom - before.zoom) * t).toInt(),
+            (before.x + (after.x - before.x) * t).toInt(),
+            (before.y + (after.y - before.y) * t).toInt(),
+            (before.rotation + (after.rotation - before.rotation) * t).toInt(),
+            (before.opacity + (after.opacity - before.opacity) * t).toInt(),
+            before.easing
+        )
     }
 
     private fun applyFadeEffect() {
