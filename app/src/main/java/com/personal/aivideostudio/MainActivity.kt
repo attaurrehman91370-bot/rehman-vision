@@ -940,6 +940,12 @@ class MainActivity : ComponentActivity() {
                 connection.connectTimeout = 10000
                 connection.readTimeout = 10000
                 connection.setRequestProperty("Accept", "application/vnd.github+json")
+                val responseCode = connection.responseCode
+                if (responseCode == 404) {
+                    connection.disconnect()
+                    return@runCatching "" to null
+                }
+                if (responseCode !in 200..299) throw java.io.IOException("GitHub update service returned HTTP $responseCode")
                 val json = org.json.JSONObject(connection.inputStream.bufferedReader().use { it.readText() })
                 connection.disconnect()
                 val tag = json.optString("tag_name")
