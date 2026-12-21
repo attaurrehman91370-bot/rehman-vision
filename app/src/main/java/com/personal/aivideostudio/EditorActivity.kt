@@ -40,7 +40,7 @@ class EditorActivity : Activity() {
     private val tracks = listOf("Main Video", "Overlay / PiP", "Text / Captions", "FX", "Music", "SFX / Voiceover")
     data class Frame(val time: Long, val zoom: Int, val x: Int, val y: Int, val rotation: Int, val opacity: Int, val easing: String)
     data class State(val zoom: Int, val x: Int, val y: Int, val rotation: Int, val opacity: Int, val time: Long, val frames: List<Frame>)
-    companion object { const val EXTRA_PROJECT_TITLE = "project_title"; const val EXTRA_MEDIA_URIS = "media_uris" }
+    companion object { const val EXTRA_PROJECT_ID = "project_id"; const val EXTRA_PROJECT_TITLE = "project_title"; const val EXTRA_MEDIA_URIS = "media_uris" }
     private val bg = 0xff0c0c0f.toInt()
     private val tile = 0xff17171c.toInt()
 
@@ -227,7 +227,7 @@ class EditorActivity : Activity() {
     private fun seekFrame(direction:Int){
         val f=if(direction<0) frames.filter{it.time<playhead}.maxByOrNull{it.time} else frames.filter{it.time>playhead}.minByOrNull{it.time}
         if(f==null){announce("No more keyframes");return}
-        playhead=f.time;scale=f.zoom;xPos=f.x;yPos=f.y;rotation=f.rotation;opacity=f.opacity;applyTransform();refreshSheet()
+        playhead=f.time;scale=f.zoom;xPos=f.x;yPos=f.y;rotation=f.rotation;opacity=f.opacity;saveDraft();applyTransform();refreshSheet()
     }
     private fun setEasing(e:String){
         selectedEasing=e
@@ -246,8 +246,9 @@ class EditorActivity : Activity() {
     private fun saveDraft(){
         val a=JSONArray()
         frames.forEach{a.put(JSONObject().put("timeMs",it.time).put("scale",it.zoom).put("posX",it.x).put("posY",it.y).put("rotation",it.rotation).put("opacity",it.opacity).put("easing",it.easing))}
-        getSharedPreferences("vcs_editor_draft",MODE_PRIVATE).edit().putString("keyframes",a.toString()).putLong("playhead",playhead).putInt("scale",scale).putInt("x",xPos).putInt("y",yPos).putInt("rotation",rotation).putInt("opacity",opacity).putString("selectedEasing",selectedEasing).apply()
+        draftPreferences().edit().putString("keyframes",a.toString()).putLong("playhead",playhead).putInt("scale",scale).putInt("x",xPos).putInt("y",yPos).putInt("rotation",rotation).putInt("opacity",opacity).putString("selectedEasing",selectedEasing).apply()
     }
+    private fun draftPreferences() = getSharedPreferences("vcs_editor_draft_"+(intent.getStringExtra(EXTRA_PROJECT_ID) ?: "unsaved"), MODE_PRIVATE)
     private fun loadDraft(){
         val p=getSharedPreferences("vcs_editor_draft",MODE_PRIVATE)
         playhead=p.getLong("playhead",0);scale=p.getInt("scale",100);xPos=p.getInt("x",0);yPos=p.getInt("y",0);rotation=p.getInt("rotation",0);opacity=p.getInt("opacity",100);selectedEasing=p.getString("selectedEasing","Linear") ?: "Linear"
