@@ -125,6 +125,11 @@ class MediaImportActivity : ComponentActivity() {
         selectAllButton = button("◯", "Select all visible media") { selectAllVisible() }
         header.addView(selectAllButton, LinearLayout.LayoutParams(-2, dp(48)).apply { leftMargin = dp(6) })
         root.addView(header)
+        if (Build.VERSION.SDK_INT >= 34) {
+            root.addView(button("Manage Selected Media", "Manage Android photo and video access") {
+                runCatching { startActivity(Intent(android.provider.Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:$packageName"))) }
+            }, LinearLayout.LayoutParams(-1, dp(44)).apply { bottomMargin = dp(4) })
+        }
         val filters = LinearLayout(this).apply { gravity = Gravity.CENTER; orientation = LinearLayout.HORIZONTAL }
         listOf("All", "Videos", "Images").forEach { filter ->
             filters.addView(button(filter, "Show $filter") {
