@@ -233,7 +233,7 @@ class EditorActivity : Activity() {
     private fun seekFrame(direction:Int){
         val f=if(direction<0) frames.filter{it.time<playhead}.maxByOrNull{it.time} else frames.filter{it.time>playhead}.minByOrNull{it.time}
         if(f==null){announce("No more keyframes");return}
-        playhead=f.time;scale=f.zoom;xPos=f.x;yPos=f.y;rotation=f.rotation;opacity=f.opacity;saveDraft();applyTransform();refreshSheet()
+        playhead=f.time;scale=f.zoom;xPos=f.x;yPos=f.y;rotation=f.rotation;opacity=f.opacity;videoView?.seekTo(playhead.toInt());saveDraft();applyTransform();refreshSheet()
     }
     private fun setEasing(e:String){
         selectedEasing=e
@@ -249,14 +249,15 @@ class EditorActivity : Activity() {
         if (video != null) {
             videoView = VideoView(this).apply {
                 setVideoURI(video)
-                setOnPreparedListener { it.isLooping = false; seekTo(playhead.toInt()) }
+                setOnPreparedListener { it.isLooping = false; this@EditorActivity.videoView?.seekTo(playhead.toInt()) }
+                setOnCompletionListener { playButton?.text = "▶"; playButton?.contentDescription = "Play preview" }
                 contentDescription = "Imported video preview"
             }
             preview.addView(videoView, FrameLayout.LayoutParams(-1, -1))
             return true
         }
         val image = uris.firstOrNull { contentResolver.getType(it)?.startsWith("image/") == true } ?: return false
-        val bitmap = runCatching { contentResolver.openInputStream(image)?.use { android.graphics.BitmapFactory.decodeStream(it) } }.getOrNull() ?: return false
+        val bitmap = runCatching { contentResolver.openInputStream(image)?.use { stream -> android.graphics.BitmapFactory.decodeStream(stream, null, android.graphics.BitmapFactory.Options().apply { inSampleSize = 4 }) } }.getOrNull() ?: return false
         preview.addView(ImageView(this).apply { setImageBitmap(bitmap); scaleType = ImageView.ScaleType.FIT_CENTER; contentDescription = "Imported image preview" }, FrameLayout.LayoutParams(-1, -1))
         return true
     }
