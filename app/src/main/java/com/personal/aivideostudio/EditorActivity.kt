@@ -2276,11 +2276,18 @@ class EditorActivity : Activity() {
                 }
                 outputUri = contentResolver.insert(MediaStore.Video.Media.EXTERNAL_CONTENT_URI, values)
                     ?: throw IllegalStateException("Could not create Movies output entry")
-                contentResolver.openOutputStream(outputUri!!)?.use { target -> file.inputStream().use { it.copyTo(target) } }
-                    ?: throw IllegalStateException("Could not write exported video")
+                val copiedBytes = file.inputStream().use { source ->
+                    contentResolver.openOutputStream(outputUri!!)?.use { target -> source.copyTo(target) }
+                        ?: throw IllegalStateException("Could not write exported video")
+                }
+                if (copiedBytes <= 0L || copiedBytes != exportedBytes) {
+                    throw IllegalStateException("Export copy verification failed: $copiedBytes of $exportedBytes bytes written")
+                }
                 values.clear()
                 values.put(MediaStore.Video.Media.IS_PENDING, 0)
-                contentResolver.update(outputUri, values, null, null)
+                if (contentResolver.update(outputUri!!, values, null, null) <= 0) {
+                    throw IllegalStateException("Could not publish exported video to Movies/VisionCraftStudio")
+                }
                 file.delete()
             } else {
                 val folder = getExternalFilesDir(Environment.DIRECTORY_MOVIES) ?: filesDir
