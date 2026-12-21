@@ -4,6 +4,7 @@ import android.Manifest
 import android.app.Activity
 import android.content.ContentUris
 import android.content.ContentValues
+import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.graphics.Bitmap
@@ -47,6 +48,10 @@ private data class ImportMediaItem(
 )
 
 class MediaImportActivity : ComponentActivity() {
+    override fun attachBaseContext(newBase: Context) {
+        super.attachBaseContext(AppLocale.wrap(newBase))
+    }
+
     private val allItems = mutableListOf<ImportMediaItem>()
     private val selected = linkedMapOf<String, ImportMediaItem>()
     private var activeFilter = "All"
