@@ -228,18 +228,44 @@ class EditorActivity : Activity() {
     private var exportProgressLabel: TextView? = null
     private var exportPreviewBitmap: Bitmap? = null
     private val exportProgressHandler = Handler(Looper.getMainLooper())
+    private var lastExportProgressAtMs = 0L
+    private var lastExportProgressValue = -1
+    private var exportStallAlertShown = false
+    private var pendingSafeRetry = false
     private val exportProgressTask = object : Runnable {
         override fun run() {
-            val transformer = activeTransformer ?: return
-            val holder = ProgressHolder()
-            val value = if (transformer.getProgress(holder) == Transformer.PROGRESS_STATE_AVAILABLE) holder.progress.coerceIn(0, 100) else 0
-            exportDialog?.progress = value
-            exportProgressBar?.progress = value
-            exportProgressLabel?.text = "Rendering MP4 · $value% · ETA ${exportEta(value)}"
-            exportDialog?.setMessage("Rendering MP4 · $value% · ETA ${exportEta(value)}")
-            val milestone = when { value >= 90 -> 90; value >= 75 -> 75; value >= 50 -> 50; value >= 25 -> 25; else -> 0 }
-            if (milestone > lastAnnouncedExportMilestone) { lastAnnouncedExportMilestone = milestone; announce("Export $milestone percent") }
-            exportProgressHandler.postDelayed(this, 500L)
+            try {
+                val transformer = activeTransformer ?: return
+                val holder = ProgressHolder()
+                val value = if (transformer.getProgress(holder) == Transformer.PROGRESS_STATE_AVAILABLE) holder.progress.coerceIn(0, 100) else 0
+                val now = System.currentTimeMillis()
+                if (value != lastExportProgressValue) {
+                    lastExportProgressValue = value
+                    lastExportProgressAtMs = now
+                } else if (!exportStallAlertShown && lastExportProgressAtMs > 0L && now - lastExportProgressAtMs >= 45_000L) {
+                    exportStallAlertShown = true
+                    announce("Export stalled. Cancel or retry safe mode.")
+                    AlertDialog.Builder(this@EditorActivity)
+                        .setTitle("Export stalled")
+                        .setMessage("Export progress has not changed for 45 seconds.")
+                        .setNegativeButton("Cancel export") { _, _ -> pendingSafeRetry = false; ExportCoordinator.requestCancel(); activeTransformer?.cancel() }
+                        .setPositiveButton("Retry Safe Mode (720p)") { _, _ -> pendingSafeRetry = true; ExportCoordinator.requestCancel(); activeTransformer?.cancel() }
+                        .setCancelable(false)
+                        .show().also { it.window?.setBackgroundDrawable(android.graphics.drawable.ColorDrawable(0xff0c0c0f.toInt())) }
+                }
+                exportDialog?.progress = value
+                exportProgressBar?.progress = value
+                exportProgressLabel?.text = "Rendering MP4 · $value% · ETA ${exportEta(value)}"
+                exportDialog?.setMessage("Rendering MP4 · $value% · ETA ${exportEta(value)}")
+                val milestone = when { value >= 90 -> 90; value >= 75 -> 75; value >= 50 -> 50; value >= 25 -> 25; else -> 0 }
+                if (milestone > lastAnnouncedExportMilestone) { lastAnnouncedExportMilestone = milestone; announce("Export $milestone percent") }
+                exportProgressHandler.postDelayed(this, 500L)
+            } catch (failure: Throwable) {
+                runCatching { ExportDiagnostics.write(this@EditorActivity, "EXPORT PROGRESS WATCHDOG", failure) }
+                pendingSafeRetry = false
+                runCatching { ExportCoordinator.requestCancel(); activeTransformer?.cancel() }
+                announce("Export progress monitor failed. Export cancellation requested.")
+            }
         }
     }
     private var playButton: Button? = null
@@ -1710,6 +1736,7 @@ class EditorActivity : Activity() {
             "Export settings: resolution=$exportResolution, fps=$exportFrameRate, quality=$exportQuality, codec=H.264, bitrate=${exportBitrate()}, clips=${mediaSources.size}, estimatedDurationMs=$estimatedDurationMs, estimatedOutputBytes=$estimatedBytes"
         )
         storageWarningConfirmed = false; isExporting = true; exportStartedAtMs = System.currentTimeMillis(); lastAnnouncedExportMilestone = 0
+        lastExportProgressAtMs = exportStartedAtMs; lastExportProgressValue = -1; exportStallAlertShown = false; pendingSafeRetry = false
         window.addFlags(android.view.WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
         val outputDirectory = File(filesDir, "exports").apply { mkdirs() }
         outputDirectory.listFiles()?.filter { it.isFile && it.lastModified() < System.currentTimeMillis() - 7L * 24 * 60 * 60 * 1000 }?.forEach { it.delete() }
@@ -2183,6 +2210,12 @@ class EditorActivity : Activity() {
                 if (wasCancelled) {
                     announce("Export cancelled")
                     root.performHapticFeedback(HapticFeedbackConstants.CONFIRM)
+                    if (pendingSafeRetry) {
+                        pendingSafeRetry = false
+                        exportResolution = "720p"; exportFrameRate = 30; exportQuality = "Standard"
+                        saveDraft()
+                        exportProgressHandler.postDelayed({ if (!isFinishing && !isExporting) exportProject() }, 350L)
+                    }
                     return
                 }
                 announce("Video export failed. A lower resolution retry is available.")
