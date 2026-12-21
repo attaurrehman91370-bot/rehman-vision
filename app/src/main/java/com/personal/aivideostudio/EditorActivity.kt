@@ -1204,17 +1204,17 @@ class EditorActivity : Activity() {
     private fun openSheet() {
         sheetTriggerLabel="Keyframe ◇";activeToolName="Keyframe"
         sheet?.let { (it.parent as? ViewGroup)?.removeView(it); sheet=null; render(); return }
-        val p=LinearLayout(this).apply { orientation=LinearLayout.VERTICAL; setPadding(dp(7),dp(5),dp(7),dp(5)); setBackgroundColor(tile) }
+        val p=LinearLayout(this).apply { orientation=LinearLayout.VERTICAL; setPadding(dp(7),dp(5),dp(7),dp(5)); setBackgroundColor(bg) }
         p.addView(LinearLayout(this).apply {
             gravity=Gravity.CENTER_VERTICAL
             addView(button("Reset","Reset values"){ saveSnapshot(); scale=100;xPos=0;yPos=0;this@EditorActivity.rotation=0;opacity=100;refreshSheet() },LinearLayout.LayoutParams(0,dp(40),1f))
             addView(label("KEYFRAME",14,Color.WHITE).apply{gravity=Gravity.CENTER},LinearLayout.LayoutParams(0,dp(40),2f))
             addView(button("Done","Close keyframe panel"){ closeSheet() },LinearLayout.LayoutParams(0,dp(40),1f))
-        },lp(-1,dp(42)))
+        },lp(-1,dp(50)))
         p.addView(LinearLayout(this).apply {
             gravity=Gravity.CENTER
-            listOf(1,5,10).forEach { n -> addView(button("$n%","Set step to $n percent"){step=n;refreshSheet()},lp(dp(72),dp(38))) }
-        },lp(-1,dp(40)))
+            listOf(1,5,10).forEach { n -> addView(button("$n%","Set step to $n percent"){step=n;refreshSheet()},lp(dp(72),dp(48))) }
+        },lp(-1,dp(48)))
         p.addView(control("Zoom",scale,"%",10,500){scale=it})
         p.addView(control("X Position",xPos,"",-100,100){xPos=it})
         p.addView(control("Y Position",yPos,"",-100,100){yPos=it})
@@ -1235,23 +1235,20 @@ class EditorActivity : Activity() {
     }
 
     private fun control(name:String,value:Int,unit:String,min:Int,max:Int,change:(Int)->Unit):View {
-        val box=LinearLayout(this).apply { orientation=LinearLayout.VERTICAL; setPadding(dp(2),dp(1),dp(2),dp(1)) }
-        val readout=label("$name: $value$unit",11,Color.WHITE)
-        box.addView(readout,lp(-1,dp(19)))
-        box.addView(SeekBar(this).apply {
-            this.max=max-min; progress=value-min; contentDescription="$name slider"
-            setOnSeekBarChangeListener(object:SeekBar.OnSeekBarChangeListener {
-                override fun onProgressChanged(s:SeekBar?,v:Int,user:Boolean) { if(user){change(min+v);readout.text="$name: "+(min+v)+unit;applyTransform();announce("$name "+(min+v)+unit)} }
-                override fun onStartTrackingTouch(s:SeekBar?) { saveSnapshot() }
-                override fun onStopTrackingTouch(s:SeekBar?) { saveDraft() }
-            })
-        },lp(-1,dp(30)))
-        box.addView(LinearLayout(this).apply {
-            gravity=Gravity.CENTER
-            addView(button("−","Decrease $name"){saveSnapshot();change((value-step).coerceAtLeast(min));refreshSheet();applyTransform()},LinearLayout.LayoutParams(0,dp(38),1f))
-            addView(button("+","Increase $name"){saveSnapshot();change((value+step).coerceAtMost(max));refreshSheet();applyTransform()},LinearLayout.LayoutParams(0,dp(38),1f))
-        },lp(-1,dp(38)))
-        return box
+        val box=LinearLayout(this).apply{orientation=LinearLayout.VERTICAL;setPadding(dp(2),dp(3),dp(2),dp(3))}
+        box.addView(label(name,12,Color.WHITE),lp(-1,dp(24)))
+        var activeStep=step
+        lateinit var readout:Button
+        fun applyValue(next:Int){val v=next.coerceIn(min,max);saveSnapshot();change(v);readout.text=v.toString()+unit;readout.contentDescription=name+" "+v+unit;applyTransform();saveDraft();announce(name+" "+v+unit)}
+        readout=button(value.toString()+unit,name+" exact value. Tap to enter"){val field=EditText(this).apply{inputType=InputType.TYPE_CLASS_NUMBER or InputType.TYPE_NUMBER_FLAG_SIGNED;setText(readout.text.toString().removeSuffix(unit));selectAll()};AlertDialog.Builder(this).setTitle("Set "+name).setView(field).setNegativeButton("Cancel",null).setPositiveButton("Apply"){_,_->field.text.toString().toIntOrNull()?.let{applyValue(it)}}.show()}
+        val row=LinearLayout(this).apply{gravity=Gravity.CENTER_VERTICAL}
+        row.addView(button("+","Increase "+name){applyValue(readout.text.toString().removeSuffix(unit).toIntOrNull()?.plus(activeStep)?:value+activeStep)},lp(dp(56),dp(52)))
+        row.addView(readout,LinearLayout.LayoutParams(0,dp(52),1f))
+        row.addView(button("−","Decrease "+name){applyValue(readout.text.toString().removeSuffix(unit).toIntOrNull()?.minus(activeStep)?:value-activeStep)},lp(dp(56),dp(52)))
+        box.addView(row,lp(-1,dp(54)))
+        val pills=LinearLayout(this).apply{gravity=Gravity.CENTER}
+        listOf(1,5,10).forEach{n->pills.addView(button(if(n==activeStep)"✓ "+n else n.toString(),"Set "+name+" step to "+n){activeStep=n;step=n;for(i in 0 until pills.childCount)(pills.getChildAt(i) as Button).text=if(listOf(1,5,10)[i]==n)"✓ "+n else listOf(1,5,10)[i].toString();announce(name+" step "+n)},LinearLayout.LayoutParams(0,dp(44),1f))}
+        box.addView(pills,lp(-1,dp(46)));return box
     }
     private fun refreshSheet(){ sheet=null; openSheet() }
     private fun closeSheet(){ sheet?.let{(it.parent as? ViewGroup)?.removeView(it)};sheet=null;render();findButtonByText(sheetTriggerLabel)?.requestFocus();findButtonByText(sheetTriggerLabel)?.sendAccessibilityEvent(android.view.accessibility.AccessibilityEvent.TYPE_VIEW_FOCUSED);announce(activeToolName + " controls closed.") }
