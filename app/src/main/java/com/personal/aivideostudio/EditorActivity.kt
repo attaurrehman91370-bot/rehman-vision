@@ -606,7 +606,9 @@ class EditorActivity : Activity() {
                 panel.addView(toggleControl("Audio Enhancer","audio.enhancer"),lp(-1,dp(48)))
                 panel.addView(label("Enhancer uses gentle dynamics control and a soft peak stage. EQ and enhancement are applied in preview and export.",11,Color.LTGRAY))
                 panel.addView(toggleControl("Noise Suppression for New Voice Recordings","audio.noise_reduction"),lp(-1,dp(48)))
-                panel.addView(label("Noise suppression uses the Android device audio input effect when supported. It applies to new voice recordings, not already-imported audio files.",11,Color.LTGRAY))
+                panel.addView(label("Uses Android microphone noise suppression when the device supports it.",11,Color.LTGRAY))
+                panel.addView(toggleControl("AI Noise Removal for Imported Audio","audio.noise_removal"),lp(-1,dp(48)))
+                panel.addView(label("RNNoise neural denoising is applied to imported music and voiceover tracks during export. Original files stay unchanged. Preview playback does not yet include this offline pass.",11,Color.LTGRAY))
                 panel.addView(label("Adaptive loudness target: -18 dBFS RMS, peak ceiling: -1 dBFS. Source audio is not re-encoded; speed and pitch remain unchanged.",11,Color.LTGRAY))
                 panel.addView(label("Music and SFX/voiceover are separate timeline tracks. Both are mixed into the exported video.",11,Color.LTGRAY))
             }
@@ -655,7 +657,7 @@ class EditorActivity : Activity() {
             "audio.volume" -> { if(audioTargetTrack=="SFX/Voiceover") voiceVolume=(value as? Int ?: 100).coerceIn(0,200)/100f else audioVolume=(value as? Int ?: 100).coerceIn(0,200)/100f;applyTrackVolumes() }
             "audio.mute" -> { audioMuted = value as? Boolean ?: audioMuted;applyTrackVolumes() }
             "audio.auto_ducking" -> applyTrackVolumes()
-            "audio.eq_bass","audio.eq_mid","audio.eq_treble","audio.bass_boost","audio.enhancer","audio.noise_reduction" -> { applyTrackVolumes();audioPlayer?.let{applyRealtimeAudioEffects(it,false)};voicePlayer?.let{applyRealtimeAudioEffects(it,true)} }
+            "audio.eq_bass","audio.eq_mid","audio.eq_treble","audio.bass_boost","audio.enhancer","audio.noise_reduction","audio.noise_removal" -> { applyTrackVolumes();audioPlayer?.let{applyRealtimeAudioEffects(it,false)};voicePlayer?.let{applyRealtimeAudioEffects(it,true)} }
             "audio.pitch" -> {val factor=Math.pow(2.0,(value as? Int ?: 0)/12.0).toFloat();runCatching{audioPlayer?.playbackParams=PlaybackParams().setPitch(factor)};runCatching{voicePlayer?.playbackParams=PlaybackParams().setPitch(factor)}}
             "adjust.brightness" -> brightness = value as? Int ?: brightness
             "adjust.contrast" -> contrast = value as? Int ?: contrast
@@ -1693,6 +1695,12 @@ class EditorActivity : Activity() {
             val normalizedGain = audioNormalizationGain(rawUri)
             val gain = if (audioMuted) 0f else if (rawUri == voiceUri) (voiceVolume * normalizedGain).coerceIn(0f, 2f) else (audioVolume * normalizedGain * (if(duckMusic)0.28f else 1f)).coerceIn(0f,2f)
             val processors = mutableListOf<androidx.media3.common.audio.AudioProcessor>()
+            if (toolSettings.optBoolean("audio.noise_removal", false)) {
+                // Sonic converts decoded PCM to RNNoise's required 48 kHz rate.
+                val denoiseResampler = SonicAudioProcessor().apply { setOutputSampleRateHz(48_000) }
+                processors.add(denoiseResampler)
+                processors.add(RnnoiseAudioProcessor())
+            }
             val enhancer = toolSettings.optBoolean("audio.enhancer",false)
             val bassDb = toolSettings.optInt("audio.eq_bass",0).coerceIn(-12,12).toFloat()
             val midDb = toolSettings.optInt("audio.eq_mid",0).coerceIn(-12,12).toFloat()
