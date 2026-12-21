@@ -163,6 +163,10 @@ class ExportService : Service() {
     override fun onDestroy() {
         try { handler.removeCallbacks(progressTask) }
         catch (failure: Throwable) { recordFailure("EXPORT SERVICE DESTROY", failure) }
+        try {
+            if (Build.VERSION.SDK_INT >= 24) stopForeground(STOP_FOREGROUND_REMOVE)
+            else @Suppress("DEPRECATION") stopForeground(true)
+        } catch (failure: Throwable) { recordFailure("EXPORT SERVICE DESTROY FOREGROUND", failure) }
         try { super.onDestroy() }
         catch (failure: Throwable) { recordFailure("EXPORT SERVICE SUPER DESTROY", failure) }
     }
