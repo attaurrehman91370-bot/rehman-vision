@@ -297,7 +297,9 @@ class EditorActivity : Activity() {
         base.addView(playback(),lp(-1,dp(48)))
         base.addView(timeline(),LinearLayout.LayoutParams(-1,0,3.2f))
         base.addView(toolbar(),lp(-1,dp(52)))
+        base.importantForAccessibility=if(sheet!=null)View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS else View.IMPORTANT_FOR_ACCESSIBILITY_AUTO
         editorFrame.addView(base,FrameLayout.LayoutParams(-1,-1))
+        sheet?.importantForAccessibility=View.IMPORTANT_FOR_ACCESSIBILITY_YES
         sheet?.let { panel ->
             val overlayParams=FrameLayout.LayoutParams(-1,dp(320),Gravity.BOTTOM)
             editorFrame.addView(panel,overlayParams)
