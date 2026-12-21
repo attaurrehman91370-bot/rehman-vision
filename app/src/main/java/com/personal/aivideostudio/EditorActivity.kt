@@ -333,6 +333,7 @@ class EditorActivity : Activity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        ExportDiagnostics.install(this)
         window.statusBarColor = bg
         window.navigationBarColor = bg
         WindowCompat.setDecorFitsSystemWindows(window, false)
@@ -1568,16 +1569,40 @@ class EditorActivity : Activity() {
         optionRow("Frame rate", listOf("24fps", "30fps", "60fps"), { "${exportFrameRate}fps" }) { exportFrameRate = it.removeSuffix("fps").toInt() }
         optionRow("Quality", listOf("Standard", "High", "Maximum"), { exportQuality }) { exportQuality = it }
         refreshSummary(); panel.addView(summary, lp(-1, dp(72)))
+        panel.addView(button("Share last crash log", "Share the most recent app or export crash diagnostic") {
+            shareExportDiagnostic()
+        }, lp(-1, dp(48)))
         val dialog = AlertDialog.Builder(this).setTitle("Export settings").setView(panel).setNegativeButton("Cancel", null).setPositiveButton("Export", null).create()
         dialog.setOnShowListener { dialog.window?.setBackgroundDrawable(android.graphics.drawable.ColorDrawable(0xff0c0c0f.toInt())); dialog.getButton(AlertDialog.BUTTON_POSITIVE).apply { setTextColor(Color.BLACK); setBackgroundColor(Color.WHITE); minHeight = dp(48); contentDescription = "Start video export"; setOnClickListener { saveDraft(); dialog.dismiss(); exportProject() } }; dialog.getButton(AlertDialog.BUTTON_NEGATIVE).apply { setTextColor(Color.WHITE); minHeight = dp(48) } }
         dialog.show()
     }
     private fun exportBitrate(): Int { val base = when (exportResolution) { "720p" -> when (exportQuality) { "Standard" -> 3_500_000; "High" -> 6_500_000; else -> 10_000_000 }; "4K" -> when (exportQuality) { "Standard" -> 20_000_000; "High" -> 35_000_000; else -> 50_000_000 }; else -> when (exportQuality) { "Standard" -> 6_000_000; "High" -> 12_000_000; else -> 18_000_000 } }; return if (exportResolution == "1080p" && exportFrameRate == 60) (base * 1.35f).toInt() else base }
     private fun exportEta(progress: Int): String { if (progress <= 0 || exportStartedAtMs <= 0L) return "calculating ETA"; val elapsed = System.currentTimeMillis() - exportStartedAtMs; val remaining = (elapsed.toDouble() * (100 - progress) / progress).toLong().coerceAtLeast(0L); return "${remaining / 60000}m ${(remaining / 1000) % 60}s remaining" }
+    private fun shareExportDiagnostic() {
+        val file = ExportDiagnostics.lastLog(this)
+        if (!file.exists() || file.length() == 0L) {
+            Toast.makeText(this, "No crash diagnostic has been recorded yet.", Toast.LENGTH_LONG).show()
+            return
+        }
+        runCatching {
+            val uri = FileProvider.getUriForFile(this, "$packageName.fileprovider", file)
+            val send = Intent(Intent.ACTION_SEND).apply {
+                type = "text/plain"
+                putExtra(Intent.EXTRA_SUBJECT, "Vision Craft Studio crash diagnostic")
+                putExtra(Intent.EXTRA_STREAM, uri)
+                addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+            }
+            startActivity(Intent.createChooser(send, "Share crash diagnostic"))
+        }.onFailure {
+            Toast.makeText(this, it.message ?: "Could not share crash log.", Toast.LENGTH_LONG).show()
+        }
+    }
+
     private fun exportProject() {
         try {
             exportProjectInternal()
         } catch (error: Throwable) {
+            runCatching { ExportDiagnostics.write(this, "EXPORT PREPARATION", error) }
             isExporting = false
             runCatching { activeTransformer?.cancel() }
             activeTransformer = null
@@ -1597,6 +1622,7 @@ class EditorActivity : Activity() {
                 .setTitle("Export could not be prepared")
                 .setMessage(error.message ?: "The device ran out of memory or could not prepare the video.")
                 .setNegativeButton("Close", null)
+                .setNeutralButton("Share log") { _, _ -> shareExportDiagnostic() }
                 .setPositiveButton("Retry 720p") { _, _ ->
                     exportResolution = "720p"
                     exportFrameRate = 30
@@ -1782,10 +1808,10 @@ class EditorActivity : Activity() {
             Toast.makeText(this, "Trim range is invalid. Check Edit settings.", Toast.LENGTH_LONG).show()
             return
         }
-        val opacityBitmap = Bitmap.createBitmap(1080, 1920, Bitmap.Config.ARGB_8888).also { Canvas(it).drawColor(Color.BLACK) }
-        val transitionFlashBitmap = Bitmap.createBitmap(1080,1920,Bitmap.Config.ARGB_8888).also { Canvas(it).drawColor(Color.WHITE) }
+        val opacityBitmap = Bitmap.createBitmap(1080, 1920, Bitmap.Config.RGB_565).also { Canvas(it).drawColor(Color.BLACK) }
+        val transitionFlashBitmap = Bitmap.createBitmap(1080,1920,Bitmap.Config.RGB_565).also { Canvas(it).drawColor(Color.WHITE) }
         val fxBitmap = if (fxPreset == "Fade" || fxPreset == "Flash") {
-            Bitmap.createBitmap(1080, 1920, Bitmap.Config.ARGB_8888).also { Canvas(it).drawColor(if (fxPreset == "Fade") Color.BLACK else Color.WHITE) }
+            Bitmap.createBitmap(1080, 1920, Bitmap.Config.RGB_565).also { Canvas(it).drawColor(if (fxPreset == "Fade") Color.BLACK else Color.WHITE) }
         } else null
         val processedFramesDirectory = File(cacheDir, "processed_export_frames").apply {
             if (exists()) deleteRecursively()
@@ -2097,6 +2123,7 @@ class EditorActivity : Activity() {
             }
             override fun onError(composition: androidx.media3.transformer.Composition, exportResult: ExportResult, exportException: ExportException) {
                 val wasCancelled = ExportCoordinator.cancellationRequested
+                runCatching { ExportDiagnostics.write(this@EditorActivity, "MEDIA3 TRANSFORMER", exportException) }
                 activeTransformer = null; isExporting = false; this@EditorActivity.window?.clearFlags(android.view.WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
                 ExportCoordinator.finish()
                 ExportService.finish(applicationContext)
@@ -2117,6 +2144,7 @@ class EditorActivity : Activity() {
                 AlertDialog.Builder(this@EditorActivity).setTitle("Export failed")
                     .setMessage(exportException.message ?: "The device encoder could not process this export.")
                     .setNegativeButton("Close", null)
+                    .setNeutralButton("Share log") { _, _ -> shareExportDiagnostic() }
                     .setPositiveButton("Retry 720p") { _, _ -> exportResolution = "720p"; exportFrameRate = 30; exportQuality = "Standard"; saveDraft(); exportProject() }
                     .show()
             }
@@ -2138,6 +2166,7 @@ class EditorActivity : Activity() {
             exportProgressHandler.post(exportProgressTask)
             announce("Export 0 percent. Video export started.")
         }.onFailure {
+            runCatching { ExportDiagnostics.write(this@EditorActivity, "TRANSFORMER START", it) }
             activeTransformer = null; isExporting = false; this@EditorActivity.window?.clearFlags(android.view.WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
             ExportCoordinator.finish()
             ExportService.finish(applicationContext)
@@ -2147,6 +2176,7 @@ class EditorActivity : Activity() {
             output.delete()
             AlertDialog.Builder(this).setTitle("Export could not start").setMessage(it.message ?: "The device encoder could not start this export.")
                 .setNegativeButton("Close", null)
+                .setNeutralButton("Share log") { _, _ -> shareExportDiagnostic() }
                 .setPositiveButton("Retry 720p") { _, _ -> exportResolution = "720p"; exportFrameRate = 30; exportQuality = "Standard"; saveDraft(); exportProject() }.show()
             announce("Export could not start. A 720p fallback retry is available.")
         }
