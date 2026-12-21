@@ -261,7 +261,7 @@ class MainActivity : ComponentActivity() {
 
         val page = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            setBackgroundColor(Color.BLACK)
+            background = themeBackgroundDrawable()
         }
 
         // Clean breathing room below the camera cutout (no title, no search icon).
@@ -803,6 +803,13 @@ class MainActivity : ComponentActivity() {
         else -> 0xff0c0c0f.toInt()
     }
 
+    private fun themeBackgroundDrawable(): android.graphics.drawable.Drawable {
+        val slot = settingsPrefs.getInt("theme.active_slot", -1)
+        val uri = if (settingsPrefs.getString("theme.mode", "Dark") == "Custom" && slot in 0..4) settingsPrefs.getString("theme.slot.$slot", null) else null
+        val bitmap = uri?.let { raw -> runCatching { contentResolver.openInputStream(Uri.parse(raw))?.use { BitmapFactory.decodeStream(it) } }.getOrNull() }
+        return if (bitmap != null) BitmapDrawable(resources, bitmap).also { it.alpha = 170 } else android.graphics.drawable.ColorDrawable(themeBackgroundColor())
+    }
+
     private fun themeTextColor(): Int = if (settingsPrefs.getString("theme.mode", "Dark") == "Light") Color.BLACK else Color.WHITE
     private fun themeSecondaryText(): Int = if (settingsPrefs.getString("theme.mode", "Dark") == "Light") 0xff555555.toInt() else Color.LTGRAY
 
@@ -881,7 +888,10 @@ class MainActivity : ComponentActivity() {
         TextView(this).apply {
             text = value
             textSize = sizeSp
-            setTextColor(textColor)
+            val resolvedTextColor = if (settingsPrefs.getString("theme.mode", "Dark") == "Light") {
+                when (textColor) { Color.WHITE -> Color.BLACK; Color.LTGRAY -> 0xff555555.toInt(); else -> textColor }
+            } else textColor
+            setTextColor(resolvedTextColor)
             if (bold) setTypeface(typeface, Typeface.BOLD)
         }
 
