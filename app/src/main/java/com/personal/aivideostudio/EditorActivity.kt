@@ -1465,7 +1465,7 @@ class EditorActivity : Activity() {
     }
 
     private fun showExportSettings() {
-        if (isExporting || activeTransformer != null) { announce("An export is already running."); return }
+        if (isExporting || activeTransformer != null || ExportCoordinator.isExporting || ExportCoordinator.transformer != null) { announce("An export is already running."); return }
         val panel = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(dp(20), dp(12), dp(20), dp(12)); setBackgroundColor(0xff0c0c0f.toInt()) }
         val summary = TextView(this).apply { setTextColor(Color.WHITE); textSize = 13f; contentDescription = "Estimated MP4 file size and encoding summary" }
         fun estimateBytes(): Long { val sources = previewMediaUris.ifEmpty { intent.getStringArrayListExtra(EXTRA_MEDIA_URIS).orEmpty().map { Uri.parse(it) } }; val duration = sources.sumOf { mediaDurationMs(it).coerceAtLeast(1000L) }.coerceAtLeast(5000L); return (duration * exportBitrate().toLong() / 8000L * 1.12f).toLong() }
@@ -1513,6 +1513,7 @@ class EditorActivity : Activity() {
             AlertDialog.Builder(this).setTitle("Low storage space").setMessage("Available: ${availableBytes / 1048576L} MB. Estimated export: ${estimatedBytes / 1048576L} MB. Free space below 2x the estimate may cause export failure.").setNegativeButton("Cancel", null).setPositiveButton("Continue") { _, _ -> storageWarningConfirmed = true; exportProject() }.show()
             return
         }
+        if (!ExportCoordinator.tryBegin()) { announce("An export is already running."); return }
         storageWarningConfirmed = false; isExporting = true; exportStartedAtMs = System.currentTimeMillis(); lastAnnouncedExportMilestone = 0
         window.addFlags(android.view.WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
         val outputDirectory = File(filesDir, "exports").apply { mkdirs() }
@@ -1655,7 +1656,7 @@ class EditorActivity : Activity() {
                 ?: firstVideoDuration.takeIf { it > firstClipStart } ?: 0L
         } else 5000L
         if (sourceVideo != null && firstClipEnd <= firstClipStart) {
-            isExporting = false; this@EditorActivity.window?.clearFlags(android.view.WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+            isExporting = false; ExportCoordinator.finish(); this@EditorActivity.window?.clearFlags(android.view.WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
             Toast.makeText(this, "Trim range is invalid. Check Edit settings.", Toast.LENGTH_LONG).show()
             return
         }
@@ -1843,7 +1844,7 @@ class EditorActivity : Activity() {
             sequenceOffsetMs += ((clipEnd - clipStart) / playbackSpeed.coerceIn(0.2f, 8f)).toLong()
         }
         if (videoItems.isEmpty()) {
-            isExporting = false; this@EditorActivity.window?.clearFlags(android.view.WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+            isExporting = false; ExportCoordinator.finish(); this@EditorActivity.window?.clearFlags(android.view.WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
             Toast.makeText(this, "No valid clips are available for export.", Toast.LENGTH_LONG).show()
             return
         }
@@ -1945,7 +1946,7 @@ class EditorActivity : Activity() {
                 isExporting = false; this@EditorActivity.window?.clearFlags(android.view.WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
                 activeTransformer?.cancel()
                 activeTransformer = null; isExporting = false; this@EditorActivity.window?.clearFlags(android.view.WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
-                ExportCoordinator.transformer = null
+                ExportCoordinator.finish()
                 ExportService.finish(applicationContext)
                 exportProgressHandler.removeCallbacks(exportProgressTask)
                 output.delete(); processedFramesDirectory.deleteRecursively()
