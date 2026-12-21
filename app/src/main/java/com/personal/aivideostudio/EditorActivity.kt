@@ -2436,15 +2436,15 @@ class EditorActivity : Activity() {
             return sequenceBuilder.setIsLooping(looping).build()
         }
         if (!audioUri.isNullOrBlank()) {
-            if (hasAudioTrack(Uri.parse(audioUri!!))) sequences.add(buildAudioSequence(audioUri!!, true, audioStartMs))
+            if (exportAudioTrackCache.getOrPut(audioUri!!) { hasAudioTrack(Uri.parse(audioUri!!)) }) sequences.add(buildAudioSequence(audioUri!!, true, audioStartMs))
             else announce("Selected Music file has no audio track and was skipped.")
         }
         if (!voiceUri.isNullOrBlank()) {
-            if (hasAudioTrack(Uri.parse(voiceUri!!))) sequences.add(buildAudioSequence(voiceUri!!, false, voiceStartMs))
+            if (exportAudioTrackCache.getOrPut(voiceUri!!) { hasAudioTrack(Uri.parse(voiceUri!!)) }) sequences.add(buildAudioSequence(voiceUri!!, false, voiceStartMs))
             else announce("Selected Voiceover file has no audio track and was skipped.")
         }
         if (!sfxUri.isNullOrBlank()) {
-            if (hasAudioTrack(Uri.parse(sfxUri!!))) sequences.add(buildAudioSequence(sfxUri!!, false, sfxStartMs))
+            if (exportAudioTrackCache.getOrPut(sfxUri!!) { hasAudioTrack(Uri.parse(sfxUri!!)) }) sequences.add(buildAudioSequence(sfxUri!!, false, sfxStartMs))
             else announce("Selected sound effect file has no audio track and was skipped.")
         }
         val compositionBuilder = Composition.Builder(sequences)
@@ -3413,6 +3413,6 @@ class EditorActivity : Activity() {
         saveDraft()
         super.onPause()
     }
-    override fun onDestroy(){draftWriteHandler.removeCallbacksAndMessages(null);draftWriteExecutor.execute{runCatching{draftDatabase.close()}};draftWriteExecutor.shutdown();backgroundRemovalExecutor.shutdownNow();previewFrameExecutor.shutdownNow();runCatching{previewFrameRetriever?.release()};previewFrameRetriever=null;previewBlendOverlayBitmap?.let{if(!it.isRecycled)it.recycle()};previewBlendOverlayBitmap=null;cancelVoiceCountdown();if(isVoiceRecording)stopVoiceRecording(false);shakeAnimator?.cancel();playbackHandler.removeCallbacks(playbackTicker);exportProgressHandler.removeCallbacks(exportProgressTask);videoView?.stopPlayback();videoView=null;audioPlayer?.release();audioPlayer=null;voicePlayer?.release();voicePlayer=null;sfxPlayer?.release();sfxPlayer=null;runCatching{recordingNoiseSuppressor?.release()};recordingNoiseSuppressor=null;runCatching{voiceRecorder?.release()};voiceRecorder=null;speechRecognizer?.destroy();speechRecognizer=null;recordingHandler.removeCallbacksAndMessages(null);if(selfieSegmenterLazy.isInitialized())runCatching{selfieSegmenter.close()};backgroundRemovedBitmap?.recycle();super.onDestroy()}
+    override fun onDestroy(){draftWriteHandler.removeCallbacksAndMessages(null);draftWriteExecutor.execute{runCatching{draftDatabase.close()}};draftWriteExecutor.shutdown();exportMetadataExecutor.shutdownNow();runCatching{exportPreparationDialog?.dismiss()};exportPreparationDialog=null;backgroundRemovalExecutor.shutdownNow();previewFrameExecutor.shutdownNow();runCatching{previewFrameRetriever?.release()};previewFrameRetriever=null;previewBlendOverlayBitmap?.let{if(!it.isRecycled)it.recycle()};previewBlendOverlayBitmap=null;cancelVoiceCountdown();if(isVoiceRecording)stopVoiceRecording(false);shakeAnimator?.cancel();playbackHandler.removeCallbacks(playbackTicker);exportProgressHandler.removeCallbacks(exportProgressTask);videoView?.stopPlayback();videoView=null;audioPlayer?.release();audioPlayer=null;voicePlayer?.release();voicePlayer=null;sfxPlayer?.release();sfxPlayer=null;runCatching{recordingNoiseSuppressor?.release()};recordingNoiseSuppressor=null;runCatching{voiceRecorder?.release()};voiceRecorder=null;speechRecognizer?.destroy();speechRecognizer=null;recordingHandler.removeCallbacksAndMessages(null);if(selfieSegmenterLazy.isInitialized())runCatching{selfieSegmenter.close()};backgroundRemovedBitmap?.recycle();super.onDestroy()}
     override fun onBackPressed(){if(sheet!=null)closeSheet()else super.onBackPressed()}
 }
