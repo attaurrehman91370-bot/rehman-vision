@@ -2030,7 +2030,7 @@ class EditorActivity : Activity() {
         val availableBytes = android.os.StatFs(filesDir.absolutePath).availableBytes
         if (!storageWarningConfirmed && availableBytes < requiredFreeBytes) {
             dismissExportPreparationDialog()
-            AlertDialog.Builder(this).setTitle("Low storage space").setMessage("Available: ${availableBytes / 1048576L} MB. Estimated export: ${estimatedBytes / 1048576L} MB. Free space below 2x the estimate may cause export failure.").setNegativeButton("Cancel", null).setPositiveButton("Continue") { _, _ -> storageWarningConfirmed = true; exportProject() }.show()
+            AlertDialog.Builder(this).setTitle("Low storage space").setMessage("Available: ${availableBytes / 1048576L} MB. Required (2x estimate): ${requiredFreeBytes / 1048576L} MB. Estimated export: ${estimatedBytes / 1048576L} MB. Free more space or continue at your own risk.").setNegativeButton("Cancel", null).setPositiveButton("Continue") { _, _ -> storageWarningConfirmed = true; exportProject() }.show()
             return
         }
         if (!ExportCoordinator.tryBegin()) { dismissExportPreparationDialog(); announce("An export is already running."); return }
