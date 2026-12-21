@@ -358,6 +358,7 @@ class EditorActivity : Activity() {
                 } else if (currentPreviewIndex == firstVideoIndex) {
                     trimStartMs = trimStartMs.coerceIn(0, duration)
                     trimEndMs = trimEndMs.takeIf { it > 0 }?.coerceIn(trimStartMs + 1, duration) ?: duration
+                    selectedUri?.let { key -> clipTrims[key] = ClipTrim(trimStartMs, trimEndMs) }
                 } else {
                     trimStartMs = 0
                     trimEndMs = duration
@@ -1104,6 +1105,16 @@ class EditorActivity : Activity() {
                 type.startsWith("video/") || type.startsWith("image/")
             }
         if (previewMediaUris.isEmpty()) return false
+        val firstVideoUri = previewMediaUris.firstOrNull { contentResolver.getType(it)?.startsWith("video/") == true }
+        firstVideoUri?.let { uri ->
+            val key = uri.toString()
+            if (!clipTrims.containsKey(key)) {
+                val duration = mediaDurationMs(uri).coerceIn(1L, Int.MAX_VALUE.toLong()).toInt()
+                val start = trimStartMs.coerceIn(0, duration - 1)
+                val end = trimEndMs.takeIf { it > start }?.coerceAtMost(duration) ?: duration
+                clipTrims[key] = ClipTrim(start, end)
+            }
+        }
         currentPreviewIndex = currentPreviewIndex.coerceIn(0, previewMediaUris.lastIndex)
         return displayPreviewMedia(currentPreviewIndex, false, false)
     }
