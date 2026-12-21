@@ -561,6 +561,7 @@ class EditorActivity : Activity() {
             "adjust.saturation" -> saturation = value as? Int ?: saturation
             "adjust.exposure" -> brightness = ((value as? Int ?: 0)+toolSettings.optInt("adjust.brightness",0)).coerceIn(-100,100)
             "edit.transform" -> applyClipTransform(value as? String ?: "None")
+            "edit.crop" -> { imagePreviewView?.scaleType=when(value as? String){"Fill"->ImageView.ScaleType.CENTER_CROP;"Center"->ImageView.ScaleType.CENTER;else->ImageView.ScaleType.FIT_CENTER} }
         }
         saveDraft()
         updatePreviewOverlays()
@@ -572,7 +573,7 @@ class EditorActivity : Activity() {
         audioPlayer?.setVolume(music,music);voicePlayer?.setVolume(voice,voice);videoView?.setOnPreparedListener{it.setVolume(if(audioMuted)0f else 1f,if(audioMuted)0f else 1f)}
     }
     private fun applyClipTransform(value:String){
-        when(value){"Rotate 90°"->rotation=(rotation+90)%360;"Rotate 180°"->rotation=(rotation+180)%360;"Flip H","Mirror"->canvasContainer?.scaleX=-(scale/100f);"Flip V"->canvasContainer?.scaleY=-(scale/100f);"None"->{rotation=0;canvasContainer?.scaleX=scale/100f;canvasContainer?.scaleY=scale/100f}}
+        when(value){"Rotate 90°"->rotation=(rotation+90)%360;"Rotate 180°"->rotation=(rotation+180)%360;"None"->rotation=0}
         applyTransform()
     }
     private fun applyGreenScreenKey(source:Bitmap):Bitmap{
@@ -688,6 +689,7 @@ class EditorActivity : Activity() {
         openTool("Audio")
     }
     private fun startAutoCaptions(){
+        if(checkSelfPermission(Manifest.permission.RECORD_AUDIO)!=PackageManager.PERMISSION_GRANTED){requestPermissions(arrayOf(Manifest.permission.RECORD_AUDIO),8105);return}
         if(!SpeechRecognizer.isRecognitionAvailable(this)){announce("Speech recognition is not available on this device.");return}
         runCatching{speechRecognizer?.destroy();speechRecognizer=SpeechRecognizer.createSpeechRecognizer(this).apply{setRecognitionListener(object:RecognitionListener{
             override fun onReadyForSpeech(params:Bundle?){announce("Listening for Urdu captions")};override fun onBeginningOfSpeech(){};override fun onRmsChanged(rmsdB:Float){};override fun onBufferReceived(buffer:ByteArray?){};override fun onEndOfSpeech(){};override fun onError(error:Int){announce("Speech recognition ended. Error "+error)};override fun onResults(results:Bundle?){addRecognizedCaption(results)};override fun onPartialResults(partialResults:Bundle?){partialResults?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)?.firstOrNull()?.let{announce(it)}};override fun onEvent(eventType:Int,params:Bundle?){}
@@ -1182,7 +1184,7 @@ class EditorActivity : Activity() {
         }
     }
 
-    override fun onRequestPermissionsResult(requestCode:Int,permissions:Array<out String>,grantResults:IntArray){super.onRequestPermissionsResult(requestCode,permissions,grantResults);if(requestCode==8104 && grantResults.firstOrNull()==PackageManager.PERMISSION_GRANTED)startVoiceCountdown()else if(requestCode==8104)announce("Microphone permission is required for voice recording.")}
+    override fun onRequestPermissionsResult(requestCode:Int,permissions:Array<out String>,grantResults:IntArray){super.onRequestPermissionsResult(requestCode,permissions,grantResults);if(grantResults.firstOrNull()==PackageManager.PERMISSION_GRANTED){if(requestCode==8104)startVoiceCountdown()else if(requestCode==8105)startAutoCaptions()}else if(requestCode==8104||requestCode==8105)announce("Microphone permission is required for this audio feature.")}
 
     override fun onActivityResult(requestCode:Int,resultCode:Int,data:Intent?) {
         super.onActivityResult(requestCode,resultCode,data)
@@ -1609,7 +1611,7 @@ class EditorActivity : Activity() {
         applyTransform()
     }
 
-    private fun applyTransform(){ val target=canvasContainer; if(target!=null){val transform=toolSettings.optString("edit.transform","None");target.scaleX=scale/100f*(if(transform=="Flip H"||transform=="Mirror")-1f else 1f);target.scaleY=scale/100f*(if(transform=="Flip V")-1f else 1f);target.rotation=rotation.toFloat();target.alpha=opacity/100f;target.translationX=dp(xPos).toFloat();target.translationY=dp(yPos).toFloat()} }
+    private fun applyTransform(){ val target=canvasContainer; if(target!=null){val transform=toolSettings.optString("edit.transform","None");target.scaleX=scale/100f*(if(transform=="Flip H"||transform=="Mirror")-1f else 1f);target.scaleY=scale/100f*(if(transform=="Flip V")-1f else 1f);target.rotation=rotation.toFloat();target.alpha=opacity/100f;target.translationX=dp(xPos).toFloat();target.translationY=dp(yPos).toFloat();imagePreviewView?.scaleType=when(toolSettings.optString("edit.crop","Fit")){"Fill"->ImageView.ScaleType.CENTER_CROP;"Center"->ImageView.ScaleType.CENTER;else->ImageView.ScaleType.FIT_CENTER}} }
     private fun state()=State(scale,xPos,yPos,rotation,opacity,playhead,selectedEasing,frames.toList(),trimStartMs,trimEndMs,playbackSpeed,audioVolume,audioMuted,audioUri,overlayUri,textOverlay,textSizeSp,aspectRatio,filterPreset,fxPreset,brightness,contrast,saturation,splitMarkers.toList(),voiceUri,exportResolution,voiceVolume,clipTrims.toMap(),clipSplits.mapValues { it.value.toList() },toolSettings.toString())
     private fun saveSnapshot(){undo.addLast(state());if(undo.size>40)undo.removeFirst();redo.clear()}
     private fun restore(s:State){scale=s.zoom;xPos=s.x;yPos=s.y;rotation=s.rotation;opacity=s.opacity;playhead=s.time;selectedEasing=s.easing;frames.clear();frames.addAll(s.frames);trimStartMs=s.trimStart;trimEndMs=s.trimEnd;playbackSpeed=s.speed;audioVolume=s.volume;audioMuted=s.muted;audioUri=s.audio;voiceUri=s.voice;exportResolution=s.resolution;voiceVolume=s.voiceVol;audioUri?.let { prepareAudioTrack(Uri.parse(it), false) } ?: run { audioPlayer?.release();audioPlayer=null };voiceUri?.let { prepareAudioTrack(Uri.parse(it), true) } ?: run { voicePlayer?.release();voicePlayer=null };overlayUri=s.overlay;textOverlay=s.text;textSizeSp=s.textSize;aspectRatio=s.ratio;filterPreset=s.filter;fxPreset=s.fx;brightness=s.brightness;contrast=s.contrast;saturation=s.saturation;splitMarkers.clear();splitMarkers.addAll(s.splits);clipTrims.clear();clipTrims.putAll(s.clipTrims);clipSplits.clear();s.clipSplits.forEach { (key, value) -> clipSplits[key] = value.toMutableList() };toolSettings.keys().asSequence().toList().forEach { toolSettings.remove(it) };runCatching { val restored=JSONObject(s.settingsJson);restored.keys().forEach { key -> toolSettings.put(key,restored.get(key)) } };saveDraft();render()}
