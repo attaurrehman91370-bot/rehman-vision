@@ -2478,6 +2478,7 @@ class EditorActivity : Activity() {
             val targetBitrate = exportBitrate()
             val encoderFactory = DefaultEncoderFactory.Builder(this)
                 .setRequestedVideoEncoderSettings(VideoEncoderSettings.Builder().setBitrate(targetBitrate).build())
+                .setEnableFallback(true)
                 .build()
             activeTransformer = Transformer.Builder(this)
                 .setVideoMimeType(selectedVideoMimeType)
