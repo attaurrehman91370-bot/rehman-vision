@@ -71,6 +71,7 @@ class EditorActivity : Activity() {
     private lateinit var root: LinearLayout
     private lateinit var preview: FrameLayout
     private var videoView: VideoView? = null
+    private var imagePreviewView: ImageView? = null
     private var videoPlayer: MediaPlayer? = null
     private var audioPlayer: MediaPlayer? = null
     private var audioUri: String? = null
@@ -203,7 +204,7 @@ class EditorActivity : Activity() {
         root.addView(topBar(), lp(-1, dp(46)))
         preview = FrameLayout(this).apply {
             setBackgroundColor(Color.BLACK)
-            contentDescription = "Video preview for "+(intent.getStringExtra(EXTRA_PROJECT_TITLE) ?: "new project")+". Media playback is not connected yet."
+            contentDescription = "Video preview for "+(intent.getStringExtra(EXTRA_PROJECT_TITLE) ?: "new project")+". Playback and editing preview."
             if (!attachMediaPreview()) addView(label("VIDEO PREVIEW  •  9:16", 13, Color.LTGRAY).apply { gravity=Gravity.CENTER })
             addPreviewOverlays()
             addOnLayoutChangeListener { _, _, _, _, _, _, _, _, _ -> applyAspectRatio() }
@@ -323,10 +324,10 @@ class EditorActivity : Activity() {
                 panel.addView(button("Choose Audio File","Choose music or voiceover") { chooseFile("audio/*",REQUEST_AUDIO) },lp(-1,dp(44)))
                 panel.addView(label("Audio: " + (audioUri?.substringAfterLast('/') ?: "Not selected"),11,Color.LTGRAY))
                 panel.addView(toolSlider("Volume",0,100,(audioVolume*100).toInt()) {
-                    audioVolume=it/100f;audioPlayer?.setVolume(if(audioMuted)0f else audioVolume,if(audioMuted)0f else audioVolume);saveDraft()
+                    audioVolume=it/100f;audioPlayer?.setVolume(if(audioMuted)0f else audioVolume,if(audioMuted)0f else audioVolume);videoPlayer?.setVolume(if(audioMuted)0f else 1f,if(audioMuted)0f else 1f);saveDraft()
                 })
                 panel.addView(button(if(audioMuted)"Unmute" else "Mute","Toggle audio mute") {
-                    audioMuted=!audioMuted;audioPlayer?.setVolume(if(audioMuted)0f else audioVolume,if(audioMuted)0f else audioVolume);saveDraft();openTool("Audio")
+                    audioMuted=!audioMuted;audioPlayer?.setVolume(if(audioMuted)0f else audioVolume,if(audioMuted)0f else audioVolume);videoPlayer?.setVolume(if(audioMuted)0f else 1f,if(audioMuted)0f else 1f);saveDraft();openTool("Audio")
                 },lp(-1,dp(42)))
                 panel.addView(label("Audio source selection and volume are saved. Final export mixing remains to be connected.",11,Color.LTGRAY))
             }
@@ -440,6 +441,7 @@ class EditorActivity : Activity() {
         if(!::preview.isInitialized)return
         preview.removeAllViews()
         videoView?.let { (it.parent as? ViewGroup)?.removeView(it);preview.addView(it,FrameLayout.LayoutParams(-1,-1)) }
+        if (videoView == null) imagePreviewView?.let { preview.addView(it, FrameLayout.LayoutParams(-1, -1)) }
         addPreviewOverlays()
         applyAspectRatio()
         preview.contentDescription="Video preview. Ratio "+aspectRatio+". Filter "+filterPreset+". Effect "+fxPreset
@@ -800,7 +802,7 @@ class EditorActivity : Activity() {
     private fun seekFrame(direction:Int){
         val f=if(direction<0) frames.filter{it.time<playhead}.maxByOrNull{it.time} else frames.filter{it.time>playhead}.minByOrNull{it.time}
         if(f==null){announce("No more keyframes");return}
-        playhead=f.time;scale=f.zoom;xPos=f.x;yPos=f.y;rotation=f.rotation;opacity=f.opacity;videoView?.seekTo(playhead.toInt());timeLabel?.text=clock(playhead);saveDraft();applyTransform();refreshSheet()
+        playhead=f.time;scale=f.zoom;xPos=f.x;yPos=f.y;rotation=f.rotation;opacity=f.opacity;videoView?.seekTo(playhead.toInt());audioPlayer?.let { runCatching { it.seekTo((playhead-trimStartMs).coerceAtLeast(0).toInt()) } };timeLabel?.text=clock(playhead);saveDraft();applyTransform();applyFadeEffect();refreshSheet()
     }
     private fun setEasing(e:String){
         saveSnapshot()
@@ -810,7 +812,14 @@ class EditorActivity : Activity() {
         saveDraft();announce("$e interpolation selected")
     }
     private fun split(){ saveSnapshot(); announce("Split point marked at "+clock(playhead)+". Media clip splitting requires an imported source clip.") ; window.decorView.performHapticFeedback(HapticFeedbackConstants.LONG_PRESS) }
-    private fun move(delta:Long){ playhead=(playhead+delta).coerceAtLeast(0);videoView?.seekTo(playhead.toInt());timeLabel?.text=clock(playhead);applyInterpolatedTransform();saveDraft();announce("Playhead "+clock(playhead)) }
+    private fun move(delta:Long){
+        val lower = trimStartMs.toLong().coerceAtLeast(0L)
+        val upper = trimEndMs.takeIf { it > 0 }?.toLong() ?: Long.MAX_VALUE
+        playhead = (playhead + delta).coerceIn(lower, upper)
+        videoView?.seekTo(playhead.toInt())
+        audioPlayer?.let { runCatching { it.seekTo((playhead - lower).coerceAtLeast(0).toInt()) } }
+        timeLabel?.text=clock(playhead);applyInterpolatedTransform();applyFadeEffect();saveDraft();announce("Playhead "+clock(playhead))
+    }
     private fun attachMediaPreview(): Boolean {
         val existingVideo = videoView
         if (existingVideo != null) {
@@ -824,7 +833,7 @@ class EditorActivity : Activity() {
             videoView = VideoView(this).apply {
                 setVideoURI(video)
                 setOnPreparedListener { mp -> mp.isLooping = false; videoPlayer = mp; val d = mp.duration.coerceAtLeast(0); if (trimEndMs <= 0 || trimEndMs > d) trimEndMs = d; this@EditorActivity.videoView?.seekTo(playhead.coerceIn(trimStartMs.toLong(), trimEndMs.toLong()).toInt()); runCatching { mp.playbackParams = PlaybackParams().setSpeed(playbackSpeed) } }
-                setOnCompletionListener { playhead = duration.toLong(); timeLabel?.text = clock(playhead); playButton?.text = "▶"; playButton?.contentDescription = "Play preview"; playbackHandler.removeCallbacks(playbackTicker) }
+                setOnCompletionListener { playhead = duration.toLong(); audioPlayer?.pause(); timeLabel?.text = clock(playhead); playButton?.text = "▶"; playButton?.contentDescription = "Play preview"; playbackHandler.removeCallbacks(playbackTicker) }
                 contentDescription = "Imported video preview"
             }
             preview.addView(videoView, FrameLayout.LayoutParams(-1, -1))
@@ -832,7 +841,8 @@ class EditorActivity : Activity() {
         }
         val image = uris.firstOrNull { contentResolver.getType(it)?.startsWith("image/") == true } ?: return false
         val bitmap = runCatching { contentResolver.openInputStream(image)?.use { stream -> android.graphics.BitmapFactory.decodeStream(stream, null, android.graphics.BitmapFactory.Options().apply { inSampleSize = 4 }) } }.getOrNull() ?: return false
-        preview.addView(ImageView(this).apply { setImageBitmap(bitmap); scaleType = ImageView.ScaleType.FIT_CENTER; contentDescription = "Imported image preview" }, FrameLayout.LayoutParams(-1, -1))
+        imagePreviewView = ImageView(this).apply { setImageBitmap(bitmap); scaleType = ImageView.ScaleType.FIT_CENTER; contentDescription = "Imported image preview" }
+        preview.addView(imagePreviewView, FrameLayout.LayoutParams(-1, -1))
         return true
     }
 
@@ -844,7 +854,16 @@ class EditorActivity : Activity() {
         } else {
             if(video.currentPosition < trimStartMs || (trimEndMs>0 && video.currentPosition>=trimEndMs)) video.seekTo(trimStartMs)
             runCatching { videoPlayer?.playbackParams=PlaybackParams().setSpeed(playbackSpeed) }
-            video.start(); audioPlayer?.let { runCatching { it.seekTo(video.currentPosition);it.start() } };playbackHandler.post(playbackTicker)
+            video.start()
+            audioPlayer?.let {
+                runCatching {
+                    it.setVolume(if (audioMuted) 0f else audioVolume, if (audioMuted) 0f else audioVolume)
+                    it.playbackParams = PlaybackParams().setSpeed(playbackSpeed)
+                    it.seekTo((video.currentPosition - trimStartMs).coerceAtLeast(0))
+                    it.start()
+                }
+            }
+            playbackHandler.post(playbackTicker)
         }
         playButton?.text = if (video.isPlaying) "Ⅱ" else "▶"
         playButton?.contentDescription = if (video.isPlaying) "Pause preview" else "Play preview"
