@@ -34,8 +34,8 @@ android {
         applicationId = "com.personal.aivideostudio"
         minSdk = 26
         targetSdk = 35
-        versionCode = 120181
-        versionName = "1.2.181"
+        versionCode = 120251
+        versionName = "1.2.251"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
