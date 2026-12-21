@@ -655,7 +655,7 @@ class EditorActivity : Activity() {
             "audio.volume" -> { if(audioTargetTrack=="SFX/Voiceover") voiceVolume=(value as? Int ?: 100).coerceIn(0,200)/100f else audioVolume=(value as? Int ?: 100).coerceIn(0,200)/100f;applyTrackVolumes() }
             "audio.mute" -> { audioMuted = value as? Boolean ?: audioMuted;applyTrackVolumes() }
             "audio.auto_ducking" -> applyTrackVolumes()
-            "audio.eq_bass","audio.eq_mid","audio.eq_treble","audio.bass_boost","audio.enhancer","audio.noise_reduction" -> applyTrackVolumes()
+            "audio.eq_bass","audio.eq_mid","audio.eq_treble","audio.bass_boost","audio.enhancer","audio.noise_reduction" -> { applyTrackVolumes();audioPlayer?.let{applyRealtimeAudioEffects(it,false)};voicePlayer?.let{applyRealtimeAudioEffects(it,true)} }
             "audio.pitch" -> {val factor=Math.pow(2.0,(value as? Int ?: 0)/12.0).toFloat();runCatching{audioPlayer?.playbackParams=PlaybackParams().setPitch(factor)};runCatching{voicePlayer?.playbackParams=PlaybackParams().setPitch(factor)}}
             "adjust.brightness" -> brightness = value as? Int ?: brightness
             "adjust.contrast" -> contrast = value as? Int ?: contrast
@@ -734,7 +734,7 @@ class EditorActivity : Activity() {
         toolSettings.put("audio.eq_preset",preset)
         toolSettings.put("audio.eq_bass",values[0]);toolSettings.put("audio.eq_mid",values[1]);toolSettings.put("audio.eq_treble",values[2])
         if(preset=="Warm Bass"||preset=="Music")toolSettings.put("audio.bass_boost",35) else if(preset=="Flat")toolSettings.put("audio.bass_boost",0)
-        applyTrackVolumes();saveDraft();announce("$preset audio profile applied.");openTool("Audio")
+        applyTrackVolumes();audioPlayer?.let{applyRealtimeAudioEffects(it,false)};voicePlayer?.let{applyRealtimeAudioEffects(it,true)};saveDraft();announce("$preset audio profile applied.");openTool("Audio")
     }
 
     private fun releaseAudioEffects(isVoice:Boolean) {
@@ -750,7 +750,7 @@ class EditorActivity : Activity() {
         runCatching {
             val eq=Equalizer(0,session)
             val range=eq.bandLevelRange
-            for(band in 0 until eq.numberOfBands) {
+            for(band in 0 until eq.numberOfBands.toInt()) {
                 val hz=eq.getCenterFreq(band.toShort())/1000
                 val db=when { hz<300 -> toolSettings.optInt("audio.eq_bass",0); hz<3500 -> toolSettings.optInt("audio.eq_mid",0); else -> toolSettings.optInt("audio.eq_treble",0) }
                 eq.setBandLevel(band.toShort(),(db*100).coerceIn(range[0].toInt(),range[1].toInt()).toShort())
@@ -801,7 +801,7 @@ class EditorActivity : Activity() {
         val duck=duckEnabled && if(captions!=null&&captions.length()>0) (0 until captions.length()).any { index -> captions.optJSONObject(index)?.let { playhead>=it.optLong("startMs")&&playhead<=it.optLong("endMs") } == true } else true
         val music=(if(audioMuted)0f else audioVolume*audioNormalizationGain(audioUri)*(if(duck)0.28f else 1f)).coerceIn(0f,2f)
         val voice=if(audioMuted)0f else (voiceVolume*audioNormalizationGain(voiceUri)).coerceIn(0f,2f)
-        audioPlayer?.setVolume(music.coerceIn(0f,1f),music.coerceIn(0f,1f));voicePlayer?.setVolume(voice.coerceIn(0f,1f),voice.coerceIn(0f,1f));audioPlayer?.let{applyRealtimeAudioEffects(it,false)};voicePlayer?.let{applyRealtimeAudioEffects(it,true)};videoView?.setOnPreparedListener{it.setVolume(if(audioMuted)0f else 1f,if(audioMuted)0f else 1f)}
+        audioPlayer?.setVolume(music.coerceIn(0f,1f),music.coerceIn(0f,1f));voicePlayer?.setVolume(voice.coerceIn(0f,1f),voice.coerceIn(0f,1f));videoView?.setOnPreparedListener{it.setVolume(if(audioMuted)0f else 1f,if(audioMuted)0f else 1f)}
         syncAudioPlayer(audioPlayer, audioStartMs, false)
         syncAudioPlayer(voicePlayer, voiceStartMs, true)
     }
