@@ -1483,9 +1483,9 @@ class EditorActivity : Activity() {
             val fadeInMs = (toolSettings.optInt("audio.fade_in", 0) * 1000L).coerceAtLeast(0L)
             val fadeOutMs = (toolSettings.optInt("audio.fade_out", 0) * 1000L).coerceAtLeast(0L)
             val captionArray = toolSettings.optJSONArray("text.captions")
-            val duckIntervals = if (duckMusic && captionArray != null) (0 until captionArray.length()).mapNotNull { index ->
-                captionArray.optJSONObject(index)?.let { it.optLong("startMs") to it.optLong("endMs") }
-            } else emptyList()
+            val duckIntervals = if (duckMusic && captionArray != null && captionArray.length() > 0) {
+                (0 until captionArray.length()).mapNotNull { index -> captionArray.optJSONObject(index)?.let { it.optLong("startMs") to it.optLong("endMs") } }
+            } else if (duckMusic) listOf(0L to videoTotalDurationMs) else emptyList()
             if (fadeInMs > 0L || fadeOutMs > 0L || duckIntervals.isNotEmpty() || duckMusic) {
                 processors.add(FadeEnvelopeProcessor(fadeInMs, fadeOutMs, videoTotalDurationMs, duckIntervals, if (duckMusic) 0.28f else 1f))
             }
