@@ -529,7 +529,8 @@ class EditorActivity : Activity() {
         val box=LinearLayout(this).apply{orientation=LinearLayout.VERTICAL;setPadding(0,dp(4),0,dp(4))}
         box.addView(label(title,12,Color.WHITE),lp(-1,dp(24)));var stepSize=pills.first()
         val row=LinearLayout(this).apply{gravity=Gravity.CENTER_VERTICAL}
-        val readout=button(toolSettings.optInt(key,initial).toString()+unit,title+" exact value. Tap to enter a number"){
+        lateinit var readout: Button
+        readout=button(toolSettings.optInt(key,initial).toString()+unit,title+" exact value. Tap to enter a number"){
             val field=EditText(this).apply{inputType=InputType.TYPE_CLASS_NUMBER or InputType.TYPE_NUMBER_FLAG_SIGNED or InputType.TYPE_NUMBER_FLAG_DECIMAL;setText(toolSettings.optInt(key,initial).toString());selectAll()}
             AlertDialog.Builder(this).setTitle("Set "+title).setView(field).setNegativeButton("Cancel",null).setPositiveButton("Apply"){_,_->field.text.toString().toFloatOrNull()?.toInt()?.let{v->val n=v.coerceIn(min,max);putSetting(key,n);readout.text=n.toString()+unit;announce(title+" "+n+unit)}}.show()
         }
