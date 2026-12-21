@@ -1879,6 +1879,74 @@ class EditorActivity : Activity() {
     }
 
     private fun exportProject() {
+        if (!exportMetadataReady) {
+            if (exportMetadataPreparing) {
+                announce("Export preparation is already running.")
+                return
+            }
+            val rawUris = if (previewMediaUris.isNotEmpty()) previewMediaUris.map { it.toString() }
+                else intent.getStringArrayListExtra(EXTRA_MEDIA_URIS).orEmpty()
+            exportMetadataPreparing = true
+            val preparingDialog = ProgressDialog(this).apply {
+                setTitle("Preparing export")
+                setMessage("Checking selected clips and reading media information…")
+                setProgressStyle(ProgressDialog.STYLE_SPINNER)
+                setCancelable(false)
+                show()
+            }
+            exportPreparationDialog = preparingDialog
+            ExportDiagnostics.setExportContext(
+                "Export settings: preflight, resolution=$exportResolution, fps=$exportFrameRate, codec=$exportCodec, bitrate=${exportBitrate()}, clipCount=${rawUris.size}"
+            )
+            exportMetadataExecutor.execute {
+                val durations = mutableMapOf<String, Long>()
+                val audioTracks = mutableMapOf<String, Boolean>()
+                var failure: Throwable? = null
+                try {
+                    rawUris.forEachIndexed { index, raw ->
+                        val uri = Uri.parse(raw)
+                        val type = contentResolver.getType(uri) ?: throw IllegalStateException("Clip ${index + 1} has no readable media type.")
+                        if (!type.startsWith("video/") && !type.startsWith("image/")) {
+                            throw IllegalStateException("Clip ${index + 1} is not a supported video or image.")
+                        }
+                        contentResolver.openAssetFileDescriptor(uri, "r")?.use { descriptor ->
+                            if (descriptor.length == 0L) throw IllegalStateException("Clip ${index + 1} is empty.")
+                        } ?: throw IllegalStateException("Clip ${index + 1} is no longer accessible.")
+                        durations[raw] = mediaDurationMs(uri)
+                        if (type.startsWith("video/")) audioTracks[raw] = hasAudioTrack(uri)
+                    }
+                    listOfNotNull(audioUri, voiceUri, sfxUri).distinct().forEach { raw ->
+                        audioTracks[raw] = hasAudioTrack(Uri.parse(raw))
+                    }
+                    overlayUri?.let { raw ->
+                        val uri = Uri.parse(raw)
+                        if ((contentResolver.getType(uri) ?: "").startsWith("video/")) {
+                            contentResolver.openAssetFileDescriptor(uri, "r")?.use { }
+                                ?: throw IllegalStateException("Video overlay is no longer accessible.")
+                            durations[raw] = mediaDurationMs(uri)
+                        }
+                    }
+                } catch (problem: Throwable) {
+                    failure = problem
+                }
+                runOnUiThread {
+                    if (isFinishing || isDestroyed) return@runOnUiThread
+                    exportMetadataPreparing = false
+                    exportPreparationDialog?.dismiss()
+                    exportPreparationDialog = null
+                    if (failure != null) {
+                        runCatching { ExportDiagnostics.write(this, "EXPORT MEDIA PREFLIGHT", failure!!) }
+                        showExportErrorSheet("Export preflight failed", userFacingExportFailure(failure!!))
+                        return@runOnUiThread
+                    }
+                    mediaDurationCache.putAll(durations)
+                    exportAudioTrackCache.putAll(audioTracks)
+                    exportMetadataReady = true
+                    exportProject()
+                }
+            }
+            return
+        }
         try {
             exportProjectInternal()
         } catch (error: Throwable) {
@@ -1898,7 +1966,6 @@ class EditorActivity : Activity() {
             exportPreviewBitmap?.let { if (!it.isRecycled) it.recycle() }
             exportPreviewBitmap = null
             runCatching { cleanupIncompleteExports() }
-            announce("Export preparation failed. Retry at 720p, 30fps, Standard quality.")
             showExportErrorSheet("Export could not be prepared", userFacingExportFailure(error))
         }
     }
