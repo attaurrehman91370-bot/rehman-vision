@@ -47,6 +47,8 @@ import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
 import java.util.concurrent.Executors
+import java.util.zip.ZipEntry
+import java.util.zip.ZipOutputStream
 
 class MainActivity : ComponentActivity() {
 
@@ -234,12 +236,46 @@ class MainActivity : ComponentActivity() {
         ioExecutor.shutdown()
     }
 
+    private fun createPreUpdateBackup(): File {
+        val backupDir = File(filesDir, "backups").apply { mkdirs() }
+        val backup = File(backupDir, "VisionCraftStudio-before-update-${System.currentTimeMillis()}.zip")
+        ZipOutputStream(backup.outputStream().buffered()).use { zip ->
+            fun addFile(file: File, entryName: String) {
+                if (!file.exists() || !file.isFile) return
+                zip.putNextEntry(ZipEntry(entryName))
+                file.inputStream().buffered().use { it.copyTo(zip) }
+                zip.closeEntry()
+            }
+            fun addTree(directory: File, prefix: String) {
+                if (!directory.exists()) return
+                directory.walkTopDown().filter { it.isFile }.forEach { file ->
+                    addFile(file, prefix + "/" + file.relativeTo(directory).invariantSeparatorsPath)
+                }
+            }
+            addFile(File(filesDir, "projects.json"), "projects.json")
+            addTree(File(filesDir, "thumbs"), "thumbs")
+            addTree(File(filesDir, "project-media"), "project-media")
+            val sharedPrefs = File(filesDir.parentFile, "shared_prefs")
+            addFile(File(sharedPrefs, "vcs_settings.xml"), "shared_prefs/vcs_settings.xml")
+            sharedPrefs.listFiles()?.filter { it.isFile && it.name.startsWith("vcs_editor_draft_") && it.extension == "xml" }?.forEach {
+                addFile(it, "shared_prefs/" + it.name)
+            }
+        }
+        return backup
+    }
+
     private fun installPendingUpdate() {
         val raw = settingsPrefs.getString("update.pending_uri", null) ?: return
         if (Build.VERSION.SDK_INT >= 26 && !packageManager.canRequestPackageInstalls()) {
             startActivity(Intent(android.provider.Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES, Uri.parse("package:$packageName")))
             return
         }
+        val backup = runCatching { createPreUpdateBackup() }.getOrElse { error ->
+            AlertDialog.Builder(this).setTitle("Update backup failed").setMessage(error.message ?: "The project backup could not be created. Update installation was stopped.").setPositiveButton("OK", null).show()
+            return
+        }
+        settingsPrefs.edit().putString("update.backup_path", backup.absolutePath).apply()
+        AccessibilityHelper.announce(root, "Project backup created before update")
         runCatching {
             val intent = Intent(Intent.ACTION_VIEW).apply {
                 setDataAndType(Uri.parse(raw), "application/vnd.android.package-archive")
