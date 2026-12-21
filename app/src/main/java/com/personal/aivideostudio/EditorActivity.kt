@@ -59,7 +59,7 @@ class EditorActivity : Activity() {
     private val redo = ArrayDeque<State>()
     private val tracks = listOf("Main Video", "Overlay / PiP", "Text / Captions", "FX", "Music", "SFX / Voiceover")
     data class Frame(val time: Long, val zoom: Int, val x: Int, val y: Int, val rotation: Int, val opacity: Int, val easing: String)
-    data class State(val zoom: Int, val x: Int, val y: Int, val rotation: Int, val opacity: Int, val time: Long, val frames: List<Frame>)
+    data class State(val zoom: Int, val x: Int, val y: Int, val rotation: Int, val opacity: Int, val time: Long, val easing: String, val frames: List<Frame>)
     companion object { const val EXTRA_PROJECT_ID = "project_id"; const val EXTRA_PROJECT_TITLE = "project_title"; const val EXTRA_MEDIA_URIS = "media_uris" }
     private val bg = 0xff0c0c0f.toInt()
     private val tile = 0xff17171c.toInt()
@@ -252,6 +252,7 @@ class EditorActivity : Activity() {
         playhead=f.time;scale=f.zoom;xPos=f.x;yPos=f.y;rotation=f.rotation;opacity=f.opacity;videoView?.seekTo(playhead.toInt());timeLabel?.text=clock(playhead);saveDraft();applyTransform();refreshSheet()
     }
     private fun setEasing(e:String){
+        saveSnapshot()
         selectedEasing=e
         val i=frames.indexOfFirst{it.time==playhead}
         if(i>=0) frames[i]=frames[i].copy(easing=e)
@@ -330,9 +331,9 @@ class EditorActivity : Activity() {
     }
 
     private fun applyTransform(){ if(::preview.isInitialized){preview.scaleX=scale/100f;preview.scaleY=scale/100f;preview.rotation=rotation.toFloat();preview.alpha=opacity/100f;preview.translationX=dp(xPos).toFloat();preview.translationY=dp(yPos).toFloat()} }
-    private fun state()=State(scale,xPos,yPos,rotation,opacity,playhead,frames.toList())
+    private fun state()=State(scale,xPos,yPos,rotation,opacity,playhead,selectedEasing,frames.toList())
     private fun saveSnapshot(){undo.addLast(state());if(undo.size>40)undo.removeFirst();redo.clear()}
-    private fun restore(s:State){scale=s.zoom;xPos=s.x;yPos=s.y;rotation=s.rotation;opacity=s.opacity;playhead=s.time;frames.clear();frames.addAll(s.frames);saveDraft();render()}
+    private fun restore(s:State){scale=s.zoom;xPos=s.x;yPos=s.y;rotation=s.rotation;opacity=s.opacity;playhead=s.time;selectedEasing=s.easing;frames.clear();frames.addAll(s.frames);saveDraft();render()}
     private fun undoEdit(){if(undo.isNotEmpty()){redo.addLast(state());restore(undo.removeLast())}}
     private fun redoEdit(){if(redo.isNotEmpty()){undo.addLast(state());restore(redo.removeLast())}}
     private fun saveDraft(){
