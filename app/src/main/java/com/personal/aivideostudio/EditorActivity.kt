@@ -1660,7 +1660,7 @@ class EditorActivity : Activity() {
         }, lp(-1, dp(48)))
         val dialog = AlertDialog.Builder(this).setTitle("Export settings").setView(panel).setNegativeButton("Cancel", null).setPositiveButton("Export", null).create()
         settingsDialog = dialog
-        dialog.setOnShowListener { dialog.window?.setBackgroundDrawable(android.graphics.drawable.ColorDrawable(0xff0c0c0f.toInt())); dialog.getButton(AlertDialog.BUTTON_POSITIVE).apply { setTextColor(Color.BLACK); setBackgroundColor(Color.WHITE); minHeight = dp(48); contentDescription = "Start video export"; setOnClickListener { saveDraft(); dialog.dismiss(); exportProject() } }; dialog.getButton(AlertDialog.BUTTON_NEGATIVE).apply { setTextColor(Color.WHITE); minHeight = dp(48) } }
+        dialog.setOnShowListener { dialog.window?.setBackgroundDrawable(android.graphics.drawable.ColorDrawable(Color.BLACK)); dialog.getButton(AlertDialog.BUTTON_POSITIVE).apply { setTextColor(Color.BLACK); setBackgroundColor(Color.WHITE); minHeight = dp(48); contentDescription = "Start video export"; setOnClickListener { saveDraft(); dialog.dismiss(); exportProject() } }; dialog.getButton(AlertDialog.BUTTON_NEGATIVE).apply { setTextColor(Color.WHITE); minHeight = dp(48) } }
         dialog.show()
     }
     private fun exportBitrate(): Int {
