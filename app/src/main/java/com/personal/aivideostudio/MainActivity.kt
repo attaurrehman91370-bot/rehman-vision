@@ -986,8 +986,10 @@ class MainActivity : ComponentActivity() {
         val thumbsBytes = directoryBytes(File(filesDir, "thumbs")) + thumbnailMemoryBytes()
         val temporaryBytes = directoryBytes(cacheDir) + directoryBytes(codeCacheDir) +
             directoryBytes(File(filesDir, "exports")) + directoryBytes(File(filesDir, "preview-cache"))
-        page.addView(settingsInfoRow("Thumbnail cache", formatMegabytes(thumbsBytes)))
-        page.addView(settingsInfoRow("Temporary files", formatMegabytes(temporaryBytes)))
+        val thumbnailInfoRow = settingsInfoRow("Thumbnail cache", formatMegabytes(thumbsBytes))
+        val temporaryInfoRow = settingsInfoRow("Temporary files", formatMegabytes(temporaryBytes))
+        page.addView(thumbnailInfoRow)
+        page.addView(temporaryInfoRow)
         page.addView(settingsButton("Clear Cache", "Clear thumbnail and temporary cache files without deleting saved projects") {
             val activeExport = ExportCoordinator.isExporting
             val before = directoryBytes(cacheDir) + directoryBytes(codeCacheDir) +
@@ -1013,7 +1015,11 @@ class MainActivity : ComponentActivity() {
                         directoryBytes(File(filesDir, "thumbs")) + thumbnailMemoryBytes() + directoryBytes(File(filesDir, "preview-cache")) +
                         if (ExportCoordinator.isExporting) 0L else directoryBytes(File(filesDir, "exports"))
                     val freedMb = ((before - after).coerceAtLeast(0L)) / 1048576f
-                    render()
+                    updateSettingsInfoRow(thumbnailInfoRow, formatMegabytes(directoryBytes(File(filesDir, "thumbs")) + thumbnailMemoryBytes()))
+                    updateSettingsInfoRow(temporaryInfoRow, formatMegabytes(
+                        directoryBytes(cacheDir) + directoryBytes(codeCacheDir) +
+                            directoryBytes(File(filesDir, "exports")) + directoryBytes(File(filesDir, "preview-cache"))
+                    ))
                     AccessibilityHelper.announce(
                         root,
                         "Cache cleared, ${String.format(Locale.US, "%.2f", freedMb)} megabytes freed"
@@ -1119,6 +1125,12 @@ class MainActivity : ComponentActivity() {
             update(settingsPrefs.getInt(key, defaultValue) - 1)
         }, LinearLayout.LayoutParams(0, dp(52), 1f))
         return row
+    }
+
+    private fun updateSettingsInfoRow(row: View, subtitle: String) {
+        (row as? LinearLayout)?.getChildAt(1)?.let { child ->
+            (child as? TextView)?.text = subtitle
+        }
     }
 
     private fun settingsInfoRow(title: String, subtitle: String): View {
