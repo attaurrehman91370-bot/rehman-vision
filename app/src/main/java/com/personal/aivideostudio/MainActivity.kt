@@ -163,8 +163,8 @@ class MainActivity : ComponentActivity() {
         if (target == Screen.EDITOR) {
             val project = openProject
             if (project != null) {
+                editorReturnProjectId = project.id
                 startActivity(Intent(this, EditorActivity::class.java).apply {
-                    editorReturnProjectId = project.id
                     putExtra(EditorActivity.EXTRA_PROJECT_ID, project.id)
                     putExtra(EditorActivity.EXTRA_PROJECT_TITLE, project.title)
                     putStringArrayListExtra(EditorActivity.EXTRA_MEDIA_URIS, ArrayList(project.mediaUris))
