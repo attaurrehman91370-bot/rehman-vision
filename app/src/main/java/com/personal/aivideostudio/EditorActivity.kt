@@ -501,7 +501,7 @@ class EditorActivity : Activity() {
         scroll.addView(rows)
         addView(scroll,LinearLayout.LayoutParams(-1,0,1f))
         timelineTotalDurationMs = previewMediaUris.indices.sumOf { clipDurationMs(it) }.coerceAtLeast(1L)
-        timelineProgressBar = ProgressBar(this, null, android.R.attr.progressBarStyleHorizontal).apply {
+        timelineProgressBar = ProgressBar(this@EditorActivity, null, android.R.attr.progressBarStyleHorizontal).apply {
             max = 1000
             progress = ((playhead.coerceAtLeast(0L) * 1000L) / timelineTotalDurationMs).toInt().coerceIn(0, 1000)
             contentDescription = "Timeline playback position"
