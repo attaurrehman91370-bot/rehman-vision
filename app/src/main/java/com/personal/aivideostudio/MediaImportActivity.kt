@@ -307,8 +307,11 @@ class MediaImportActivity : ComponentActivity() {
         val visible = visibleItems().asReversed()
         AccessibilityHelper.tick(root)
         val allSelected = visible.isNotEmpty() && visible.all { selected.containsKey(it.uri.toString()) }
-        selected.clear()
-        if (!allSelected) visible.forEach { selected[it.uri.toString()] = it }
+        if (allSelected) {
+            visible.forEach { selected.remove(it.uri.toString()) }
+        } else {
+            visible.forEach { selected[it.uri.toString()] = it }
+        }
         refreshGrid()
         countLabel.announceForAccessibility(selected.size.toString() + " selected")
     }
