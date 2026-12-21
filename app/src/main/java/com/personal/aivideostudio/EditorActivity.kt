@@ -1,6 +1,13 @@
 package com.personal.aivideostudio
 
 import android.app.Activity
+import android.Manifest
+import android.content.pm.PackageManager
+import android.media.MediaRecorder
+import android.speech.SpeechRecognizer
+import android.speech.RecognizerIntent
+import android.speech.RecognitionListener
+import android.widget.ProgressBar
 import android.app.ProgressDialog
 import android.app.AlertDialog
 import android.text.InputType
@@ -169,6 +176,14 @@ class EditorActivity : Activity() {
     private var sheet: View? = null
     private var sheetTrigger: View? = null
     private var activeToolName: String = ""
+    private var sheetTriggerLabel: String = ""
+    private var voiceRecorder: MediaRecorder? = null
+    private var voiceRecordingFile: File? = null
+    private var isVoiceRecording = false
+    private var recordingMeter: ProgressBar? = null
+    private var speechRecognizer: SpeechRecognizer? = null
+    private val recordingHandler = Handler(Looper.getMainLooper())
+    private var recordingMeterTask: Runnable? = null
     private val toolSettings = JSONObject()
     private var selectedEasing = "Linear"
     private val frames = mutableListOf<Frame>()
@@ -354,6 +369,7 @@ class EditorActivity : Activity() {
     private fun openTool(name: String) {
         sheetTrigger = currentFocus
         activeToolName = name
+        sheetTriggerLabel = name
         val panel = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(dp(8), dp(6), dp(8), dp(6)); setBackgroundColor(bg) }
         panel.addView(LinearLayout(this).apply {
             gravity = Gravity.CENTER_VERTICAL
@@ -553,8 +569,8 @@ class EditorActivity : Activity() {
         fun toggle(t:String){panel.addView(toggleControl(t,settingKey(name,t)))}
         when(name){
             "Edit"->{pick("Animation","None","Fade","Slide","Zoom","Pop","Typewriter");num("Animation Duration",500,0,5000,"ms",listOf(100,250,500));pick("Transform","None","Rotate 90°","Rotate 180°","Flip H","Flip V","Mirror");panel.addView(button("Move Clip Left","Move clip earlier"){movePreviewClip(currentPreviewIndex,-1)},lp(-1,dp(48)));panel.addView(button("Move Clip Right","Move clip later"){movePreviewClip(currentPreviewIndex,1)},lp(-1,dp(48)))}
-            "Audio"->{num("Volume",100,0,200,"%",listOf(1,5,10));num("Fade In",0,0,30,"s",listOf(1,5,10));num("Fade Out",0,0,30,"s",listOf(1,5,10));num("Pitch",0,-12,12,"st",listOf(1,2,4));toggle("Mute");toggle("Auto Ducking");toggle("Noise Reduction");panel.addView(button("Record Voiceover","Record voiceover"){announce("Voice recorder engine is not connected yet")},lp(-1,dp(48)));pick("Quick SFX","Whoosh","Pop","Boom","Click","Ambient")}
-            "Text"->{num("Text Size",22,8,120,"sp",listOf(1,5,10));num("Letter Spacing",0,-20,100,"",listOf(1,5,10));num("Line Spacing",100,50,300,"%",listOf(1,5,10));num("Outline",0,0,20,"px",listOf(1,2,5));num("Shadow",0,0,30,"px",listOf(1,2,5));num("Glow",0,0,30,"px",listOf(1,2,5));num("Background Opacity",0,0,100,"%",listOf(1,5,10));num("Corner Radius",0,0,60,"dp",listOf(1,5,10));pick("Font","Noto Sans","Noto Nastaliq Urdu","System");pick("Direction","RTL","LTR");pick("Alignment","Start","Center","End");pick("Text Animation","None","Fade","Slide","Typewriter","Pop");panel.addView(button("Auto Captions","Start captions"){announce("SpeechRecognizer bridge is not connected yet")},lp(-1,dp(48)))}
+            "Audio"->{num("Volume",100,0,200,"%",listOf(1,5,10));num("Fade In",0,0,30,"s",listOf(1,5,10));num("Fade Out",0,0,30,"s",listOf(1,5,10));num("Pitch",0,-12,12,"st",listOf(1,2,4));toggle("Mute");toggle("Auto Ducking");toggle("Noise Reduction");panel.addView(button(if(isVoiceRecording) "Stop and Save Voiceover" else "Record Voiceover","Record voiceover with countdown and microphone level meter"){if(isVoiceRecording)stopVoiceRecording() else requestVoiceRecording()},lp(-1,dp(48)));panel.addView(ProgressBar(this,null,android.R.attr.progressBarStyleHorizontal).also{recordingMeter=it;it.max=32767;it.progress=0},lp(-1,dp(18)));panel.addView(label(if(isVoiceRecording)"Recording voiceover…" else "Microphone level appears while recording",11,Color.LTGRAY));pick("Quick SFX","Whoosh","Pop","Boom","Click","Ambient")}
+            "Text"->{num("Text Size",22,8,120,"sp",listOf(1,5,10));num("Letter Spacing",0,-20,100,"",listOf(1,5,10));num("Line Spacing",100,50,300,"%",listOf(1,5,10));num("Outline",0,0,20,"px",listOf(1,2,5));num("Shadow",0,0,30,"px",listOf(1,2,5));num("Glow",0,0,30,"px",listOf(1,2,5));num("Background Opacity",0,0,100,"%",listOf(1,5,10));num("Corner Radius",0,0,60,"dp",listOf(1,5,10));pick("Font","Noto Sans","Noto Nastaliq Urdu","System");pick("Direction","RTL","LTR");pick("Alignment","Start","Center","End");pick("Text Animation","None","Fade","Slide","Typewriter","Pop");panel.addView(button("Auto Captions (Urdu)","Recognize Urdu speech and add editable captions"){startAutoCaptions()},lp(-1,dp(48)));panel.addView(button("Edit Caption Text","Edit current caption text"){editCaptionText()},lp(-1,dp(48)));panel.addView(button("Export Captions as SRT","Show SRT captions"){saveCaptionsAsSrt()},lp(-1,dp(48)))}
             "Overlay"->{num("Opacity",100,0,100,"%",listOf(1,5,10));num("Mask Feather",0,0,100,"px",listOf(1,5,10));pick("Blend Mode","Normal","Screen","Overlay","Multiply");pick("Mask","None","Circle","Rectangle","Linear");toggle("Remove Background");toggle("Chroma Key");pick("Sticker","None","Star","Heart","Fire","Sparkle")}
             "FX"->{pick("Video FX","None","Neon Glow","Blur","Glitch","Shake","Grain","Light Leak","Fade","Flash","Vignette");pick("Transition","None","Fade","Dissolve","Slide","Zoom","Flash");num("Transition Duration",5,1,30,"×0.1s",listOf(1,2,5))}
             "Filter"->{pick("Filter","None","Cinematic","Warm","Cool","Vintage","Teal & Orange","B&W","Vivid");num("Intensity",100,0,100,"%",listOf(1,5,10))}
@@ -563,6 +579,27 @@ class EditorActivity : Activity() {
             "Speed"->{pick("Speed Preset","0.25x","0.5x","1x","1.5x","2x","4x");num("Speed",100,20,800,"%",listOf(1,5,10));pick("Speed Curve","None","Montage","Hero","Jump Cut")}
         }
     }
+
+    private fun requestVoiceRecording(){if(checkSelfPermission(Manifest.permission.RECORD_AUDIO)!=PackageManager.PERMISSION_GRANTED){requestPermissions(arrayOf(Manifest.permission.RECORD_AUDIO),8104);return};startVoiceCountdown()}
+    private fun startVoiceCountdown(){var count=3;val task=object:Runnable{override fun run(){if(count>0){announce(count.toString());count--;recordingHandler.postDelayed(this,1000)}else startVoiceRecorder()}};task.run()}
+    private fun startVoiceRecorder(){
+        val file=File(cacheDir,"voiceover-${System.currentTimeMillis()}.m4a")
+        runCatching{val r=MediaRecorder();r.setAudioSource(MediaRecorder.AudioSource.MIC);r.setOutputFormat(MediaRecorder.OutputFormat.MPEG_4);r.setAudioEncoder(MediaRecorder.AudioEncoder.AAC);r.setAudioEncodingBitRate(128000);r.setAudioSamplingRate(44100);r.setOutputFile(file.absolutePath);r.prepare();r.start();voiceRecorder=r;voiceRecordingFile=file;isVoiceRecording=true;announce("Recording started");recordingMeterTask=object:Runnable{override fun run(){recordingMeter?.progress=runCatching{voiceRecorder?.maxAmplitude?:0}.getOrDefault(0).coerceIn(0,32767);if(isVoiceRecording)recordingHandler.postDelayed(this,120)}};recordingMeterTask?.run();openTool("Audio")}.onFailure{announce("Could not start voice recording: "+(it.message?:"unknown error"))}
+    }
+    private fun stopVoiceRecording(){
+        val file=voiceRecordingFile;runCatching{voiceRecorder?.stop()}.onFailure{announce("Recording was too short or could not be saved.")};runCatching{voiceRecorder?.release()};voiceRecorder=null;isVoiceRecording=false;recordingMeterTask?.let{recordingHandler.removeCallbacks(it)}
+        if(file!=null&&file.exists()&&file.length()>1024)runCatching{voiceUri=FileProvider.getUriForFile(this,"${packageName}.fileprovider",file).toString();prepareAudioTrack(Uri.parse(voiceUri),true);saveDraft();announce("Voiceover saved to SFX and Voiceover track.")}.onFailure{announce("Voiceover could not be added to timeline.")}else announce("No usable recording was created.")
+        openTool("Audio")
+    }
+    private fun startAutoCaptions(){
+        if(!SpeechRecognizer.isRecognitionAvailable(this)){announce("Speech recognition is not available on this device.");return}
+        runCatching{speechRecognizer?.destroy();speechRecognizer=SpeechRecognizer.createSpeechRecognizer(this).apply{setRecognitionListener(object:RecognitionListener{
+            override fun onReadyForSpeech(params:Bundle?){announce("Listening for Urdu captions")};override fun onBeginningOfSpeech(){};override fun onRmsChanged(rmsdB:Float){};override fun onBufferReceived(buffer:ByteArray?){};override fun onEndOfSpeech(){};override fun onError(error:Int){announce("Speech recognition ended. Error "+error)};override fun onResults(results:Bundle?){addRecognizedCaption(results)};override fun onPartialResults(partialResults:Bundle?){partialResults?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)?.firstOrNull()?.let{announce(it)}};override fun onEvent(eventType:Int,params:Bundle?){}
+        })};val i=Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply{putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL,RecognizerIntent.LANGUAGE_MODEL_FREE_FORM);putExtra(RecognizerIntent.EXTRA_LANGUAGE,"ur-PK");putExtra(RecognizerIntent.EXTRA_LANGUAGE_PREFERENCE,"ur-PK");putExtra(RecognizerIntent.EXTRA_PARTIAL_RESULTS,true);putExtra(RecognizerIntent.EXTRA_MAX_RESULTS,3)};speechRecognizer?.startListening(i)}.onFailure{announce("Could not start speech recognition: "+(it.message?:"unknown error"))}
+    }
+    private fun addRecognizedCaption(results:Bundle?){val spoken=results?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)?.firstOrNull()?.trim().orEmpty();if(spoken.isBlank())return;val captions=toolSettings.optJSONArray("text.captions")?:JSONArray();captions.put(JSONObject().put("startMs",playhead).put("endMs",playhead+3000L).put("text",spoken).put("direction","RTL"));toolSettings.put("text.captions",captions);textOverlay=spoken;saveDraft();updatePreviewOverlays();announce("Urdu caption added: "+spoken)}
+    private fun editCaptionText(){val field=EditText(this).apply{setText(textOverlay);setTextDirection(View.TEXT_DIRECTION_RTL);textAlignment=View.TEXT_ALIGNMENT_VIEW_START;minLines=3;setTextColor(Color.WHITE)};AlertDialog.Builder(this).setTitle("Edit Urdu caption").setView(field).setNegativeButton("Cancel",null).setPositiveButton("Save"){_,_->saveSnapshot();textOverlay=field.text.toString();val a=toolSettings.optJSONArray("text.captions")?:JSONArray();a.put(JSONObject().put("startMs",playhead).put("endMs",playhead+3000L).put("text",textOverlay).put("direction",toolSettings.optString("text.direction","RTL")));toolSettings.put("text.captions",a);saveDraft();updatePreviewOverlays();announce("Caption updated")}.show()}
+    private fun saveCaptionsAsSrt(){val a=toolSettings.optJSONArray("text.captions")?:JSONArray();if(a.length()==0){announce("There are no captions to export.");return};fun stamp(ms:Long):String{val v=ms.coerceAtLeast(0);return String.format(java.util.Locale.US,"%02d:%02d:%02d,%03d",v/3600000,(v/60000)%60,(v/1000)%60,v%1000)};val srt=(0 until a.length()).joinToString("\\n\\n"){n->val o=a.getJSONObject(n);"${n+1}\\n${stamp(o.optLong("startMs"))} --> ${stamp(o.optLong("endMs"))}\\n${o.optString("text")}"};toolSettings.put("text.srt",srt);saveDraft();AlertDialog.Builder(this).setTitle("SRT captions").setMessage(srt).setPositiveButton("Done",null).show()}
     private fun firstVideoDurationMs(): Int {
         val raw = intent.getStringArrayListExtra(EXTRA_MEDIA_URIS).orEmpty()
             .firstOrNull { contentResolver.getType(Uri.parse(it))?.startsWith("video/") == true }
@@ -641,7 +678,7 @@ class EditorActivity : Activity() {
             },FrameLayout.LayoutParams(dp(120),dp(120),Gravity.TOP or Gravity.END))
         }
         if(textOverlay.isNotBlank()) (canvasContainer ?: preview).addView(TextView(this).apply {
-            text=textOverlay;textSize=textSizeSp.toFloat();setTextColor(Color.WHITE);setShadowLayer(4f,1f,1f,Color.BLACK)
+            text=textOverlay;textSize=textSizeSp.toFloat();setTextColor(Color.WHITE);setShadowLayer(4f,1f,1f,Color.BLACK);setTextDirection(if(toolSettings.optString("text.direction","RTL")=="RTL")View.TEXT_DIRECTION_RTL else View.TEXT_DIRECTION_LTR)
             gravity=Gravity.CENTER;contentDescription="Text overlay: "+textOverlay
         },FrameLayout.LayoutParams(-1,dp(72),Gravity.BOTTOM or Gravity.CENTER_HORIZONTAL))
         val tint=when(filterPreset){"Warm"->0x22ff8800;"Cool"->0x220066ff;"Mono"->0x33000000;"Sepia"->0x33a56a32;else->Color.TRANSPARENT}
@@ -1029,6 +1066,8 @@ class EditorActivity : Activity() {
         }
     }
 
+    override fun onRequestPermissionsResult(requestCode:Int,permissions:Array<out String>,grantResults:IntArray){super.onRequestPermissionsResult(requestCode,permissions,grantResults);if(requestCode==8104 && grantResults.firstOrNull()==PackageManager.PERMISSION_GRANTED)startVoiceCountdown()else if(requestCode==8104)announce("Microphone permission is required for voice recording.")}
+
     override fun onActivityResult(requestCode:Int,resultCode:Int,data:Intent?) {
         super.onActivityResult(requestCode,resultCode,data)
         if(resultCode!=RESULT_OK)return
@@ -1101,7 +1140,8 @@ class EditorActivity : Activity() {
         return box
     }
     private fun refreshSheet(){ sheet=null; openSheet() }
-    private fun closeSheet(){ sheet?.let{root.removeView(it)};sheet=null;render();sheetTrigger?.requestFocus();sheetTrigger?.sendAccessibilityEvent(android.view.accessibility.AccessibilityEvent.TYPE_VIEW_FOCUSED);announce(activeToolName + " controls closed.") }
+    private fun closeSheet(){ sheet?.let{(it.parent as? ViewGroup)?.removeView(it)};sheet=null;render();findButtonByText(sheetTriggerLabel)?.requestFocus();findButtonByText(sheetTriggerLabel)?.sendAccessibilityEvent(android.view.accessibility.AccessibilityEvent.TYPE_VIEW_FOCUSED);announce(activeToolName + " controls closed.") }
+    private fun findButtonByText(value:String):Button? { fun walk(v:View):Button? { if(v is Button && v.text.toString().contains(value,true)) return v; if(v is ViewGroup) for(i in 0 until v.childCount) walk(v.getChildAt(i))?.let{return it}; return null };return walk(root) }
     private fun toggleFrame(){
         saveSnapshot()
         val index=frames.indexOfFirst{it.time==playhead}
@@ -1486,6 +1526,6 @@ class EditorActivity : Activity() {
     private fun clock(ms:Long)=String.format("%02d:%02d.%03d",ms/60000,(ms/1000)%60,ms%1000)
     private fun announce(s:String){root.announceForAccessibility(s)}
     override fun onPause(){previewPlaying=false;playbackHandler.removeCallbacks(playbackTicker);videoView?.pause();audioPlayer?.pause();voicePlayer?.pause();playButton?.text="▶";playButton?.contentDescription="Play preview";saveDraft();super.onPause()}
-    override fun onDestroy(){playbackHandler.removeCallbacks(playbackTicker);exportProgressHandler.removeCallbacks(exportProgressTask);activeTransformer?.cancel();videoView?.stopPlayback();videoView=null;audioPlayer?.release();audioPlayer=null;voicePlayer?.release();voicePlayer=null;super.onDestroy()}
+    override fun onDestroy(){playbackHandler.removeCallbacks(playbackTicker);exportProgressHandler.removeCallbacks(exportProgressTask);activeTransformer?.cancel();videoView?.stopPlayback();videoView=null;audioPlayer?.release();audioPlayer=null;voicePlayer?.release();voicePlayer=null;runCatching{voiceRecorder?.release()};voiceRecorder=null;speechRecognizer?.destroy();speechRecognizer=null;recordingHandler.removeCallbacksAndMessages(null);super.onDestroy()}
     override fun onBackPressed(){if(sheet!=null)closeSheet()else{saveDraft();super.onBackPressed()}}
 }
