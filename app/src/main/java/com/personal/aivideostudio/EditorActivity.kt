@@ -145,10 +145,10 @@ class EditorActivity : Activity() {
     private fun timeline() = LinearLayout(this).apply {
         orientation=LinearLayout.VERTICAL; setBackgroundColor(bg)
         addView(label("TIMELINE   −1s   −0.1s   +0.1s   +1s",11,Color.LTGRAY).apply { setPadding(dp(6),dp(5),0,dp(4)) },lp(-1,dp(28)))
-        val scroll=HorizontalScrollView(this@MainActivity).apply { isHorizontalScrollBarEnabled=true }
-        val rows=LinearLayout(this@MainActivity).apply { orientation=LinearLayout.VERTICAL }
+        val scroll=HorizontalScrollView(this@EditorActivity).apply { isHorizontalScrollBarEnabled=true }
+        val rows=LinearLayout(this@EditorActivity).apply { orientation=LinearLayout.VERTICAL }
         tracks.forEachIndexed { i, name ->
-            val row=LinearLayout(this@MainActivity).apply { gravity=Gravity.CENTER_VERTICAL; setPadding(dp(4),dp(2),dp(4),dp(2)); setBackgroundColor(if(i%2==0) tile else bg) }
+            val row=LinearLayout(this@EditorActivity).apply { gravity=Gravity.CENTER_VERTICAL; setPadding(dp(4),dp(2),dp(4),dp(2)); setBackgroundColor(if(i%2==0) tile else bg) }
             row.addView(label(name,10,Color.WHITE),lp(dp(112),dp(38)))
             val clip=button(if(i==0) "Video clip   ◆" else "Add clip","$name track clip") { saveSnapshot(); announce("$name selected.") }
             clip.background=shape(when(i){2->0xff3b4cca.toInt();3->0xff4c1d95.toInt();4,5->0xff0f766e.toInt();else->0xff303038.toInt()})
@@ -161,7 +161,7 @@ class EditorActivity : Activity() {
     }
     private fun toolbar() = HorizontalScrollView(this).apply {
         isHorizontalScrollBarEnabled=false
-        addView(LinearLayout(this@MainActivity).apply {
+        addView(LinearLayout(this@EditorActivity).apply {
             gravity=Gravity.CENTER_VERTICAL
             listOf("Edit","Split","Keyframe ◇","Audio","Text","Overlay","FX","Filter","Adjust","Ratio","Speed").forEach { name ->
                 addView(button(name,"$name tool") {
@@ -176,7 +176,7 @@ class EditorActivity : Activity() {
         val p=LinearLayout(this).apply { orientation=LinearLayout.VERTICAL; setPadding(dp(7),dp(5),dp(7),dp(5)); setBackgroundColor(tile) }
         p.addView(LinearLayout(this).apply {
             gravity=Gravity.CENTER_VERTICAL
-            addView(button("Reset","Reset values"){ saveSnapshot(); scale=100;xPos=0;yPos=0;this@MainActivity.rotation=0;opacity=100;refreshSheet() },LinearLayout.LayoutParams(0,dp(40),1f))
+            addView(button("Reset","Reset values"){ saveSnapshot(); scale=100;xPos=0;yPos=0;this@EditorActivity.rotation=0;opacity=100;refreshSheet() },LinearLayout.LayoutParams(0,dp(40),1f))
             addView(label("KEYFRAME",14,Color.WHITE).apply{gravity=Gravity.CENTER},LinearLayout.LayoutParams(0,dp(40),2f))
             addView(button("Done","Close keyframe panel"){ closeSheet() },LinearLayout.LayoutParams(0,dp(40),1f))
         },lp(-1,dp(42)))
