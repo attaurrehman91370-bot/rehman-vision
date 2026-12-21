@@ -209,7 +209,9 @@ class ExportService : Service() {
                     .setContentIntent(open)
                     .setAutoCancel(true)
                     .build()
-                manager.notify(NOTIFICATION_ID + 1, done)
+                val canNotify = Build.VERSION.SDK_INT < 33 ||
+                    context.checkSelfPermission(android.Manifest.permission.POST_NOTIFICATIONS) == android.content.pm.PackageManager.PERMISSION_GRANTED
+                if (canNotify) manager.notify(NOTIFICATION_ID + 1, done)
             } catch (failure: Throwable) {
                 try { ExportDiagnostics.write(context, "EXPORT COMPLETE NOTIFICATION", failure) } catch (_: Throwable) { }
             }
