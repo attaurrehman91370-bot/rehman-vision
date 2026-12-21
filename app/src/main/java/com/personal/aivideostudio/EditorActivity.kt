@@ -652,7 +652,21 @@ class EditorActivity : Activity() {
         group.addView(HorizontalScrollView(this).apply{isHorizontalScrollBarEnabled=false;addView(row)},lp(-1,dp(52)));return group
     }
     private fun toggleControl(title:String,key:String):View{val on=toolSettings.optBoolean(key,false);return button((if(on)"ON " else "OFF ")+title,"Toggle "+title){putSetting(key,!toolSettings.optBoolean(key,false));openTool(activeToolName);announce(title+" toggled")}.apply{minHeight=dp(48)}}
-    private fun resetToolSettings(tool:String){saveSnapshot();val prefix=tool.lowercase().replace(" ","_")+".";toolSettings.keys().asSequence().filter{it.startsWith(prefix)}.toList().forEach{toolSettings.remove(it)};saveDraft();announce(tool+" settings reset")}
+    private fun resetToolSettings(tool:String){
+        saveSnapshot();val prefix=tool.lowercase().replace(" ","_")+".";toolSettings.keys().asSequence().filter{it.startsWith(prefix)}.toList().forEach{toolSettings.remove(it)}
+        when(tool){
+            "Edit"->{scale=100;xPos=0;yPos=0;rotation=0;opacity=100;trimStartMs=0;trimEndMs=0;toolSettings.remove("edit.transform")}
+            "Audio"->{audioVolume=1f;voiceVolume=1f;audioMuted=false;applyTrackVolumes()}
+            "Text"->{textSizeSp=22;toolSettings.remove("text.captions");toolSettings.remove("text.srt")}
+            "Overlay"->opacity=100
+            "FX"->fxPreset="None"
+            "Filter"->filterPreset="Original"
+            "Adjust"->{brightness=0;contrast=100;saturation=100}
+            "Ratio"->aspectRatio="9:16"
+            "Speed"->{playbackSpeed=1f;runCatching{videoView?.playbackParams=PlaybackParams().setSpeed(1f)}}
+        }
+        saveDraft();updatePreviewOverlays();announce(tool+" settings reset")
+    }
     private fun addProControls(name:String,panel:LinearLayout){
         fun num(t:String,d:Int,lo:Int,hi:Int,u:String,steps:List<Int>){panel.addView(numericStepper(t,settingKey(name,t),d,lo,hi,u,steps))}
         fun pick(t:String,vararg values:String){panel.addView(choiceControl(t,settingKey(name,t),values.toList()))}
