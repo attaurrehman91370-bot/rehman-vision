@@ -7,6 +7,10 @@ import android.Manifest
 import android.content.pm.PackageManager
 import android.media.MediaRecorder
 import android.media.audiofx.NoiseSuppressor
+import android.media.audiofx.Equalizer
+import android.media.audiofx.BassBoost
+import android.media.audiofx.LoudnessEnhancer
+import android.media.audiofx.AudioEffect
 import android.media.MediaMuxer
 import android.media.MediaCodec
 import java.nio.ByteBuffer
@@ -186,6 +190,8 @@ class EditorActivity : Activity() {
     private var voiceVolume = 1f
     private var audioMuted = false
     private var audioNormalizationInProgress = false
+    private val musicAudioEffects = mutableListOf<AudioEffect>()
+    private val voiceAudioEffects = mutableListOf<AudioEffect>()
     private var aspectRatio = "9:16"
     private var exportResolution = "1080p"
     private var filterPreset = "Original"
@@ -589,6 +595,18 @@ class EditorActivity : Activity() {
                     val all = listOfNotNull(audioUri, voiceUri).distinct()
                     if (all.isEmpty()) announce("No audio clips are available to normalize.") else normalizeAudioTracks(all, "All audio clips")
                 }, lp(-1, dp(46)))
+                panel.addView(label("PRO AUDIO TONE & DYNAMICS",11,Color.LTGRAY),lp(-1,dp(28)))
+                listOf("Flat","Voice Clarity","Podcast","Music","Cinematic","Warm Bass").forEach { preset ->
+                    panel.addView(button(if(toolSettings.optString("audio.eq_preset","Flat")==preset) "✓ $preset" else preset,"Apply $preset audio profile") { applyAudioPreset(preset) },lp(-1,dp(42)))
+                }
+                panel.addView(numericStepper("Bass","audio.eq_bass",0,-12,12," dB",listOf(1,2,3)))
+                panel.addView(numericStepper("Midrange","audio.eq_mid",0,-12,12," dB",listOf(1,2,3)))
+                panel.addView(numericStepper("Treble","audio.eq_treble",0,-12,12," dB",listOf(1,2,3)))
+                panel.addView(numericStepper("Bass Boost","audio.bass_boost",0,0,100,"%",listOf(1,5,10)))
+                panel.addView(toggleControl("Audio Enhancer","audio.enhancer"),lp(-1,dp(48)))
+                panel.addView(label("Enhancer uses gentle dynamics control and a soft peak stage. EQ and enhancement are applied in preview and export.",11,Color.LTGRAY))
+                panel.addView(toggleControl("Noise Suppression for New Voice Recordings","audio.noise_reduction"),lp(-1,dp(48)))
+                panel.addView(label("Noise suppression uses the Android device audio input effect when supported. It applies to new voice recordings, not already-imported audio files.",11,Color.LTGRAY))
                 panel.addView(label("Adaptive loudness target: -18 dBFS RMS, peak ceiling: -1 dBFS. Source audio is not re-encoded; speed and pitch remain unchanged.",11,Color.LTGRAY))
                 panel.addView(label("Music and SFX/voiceover are separate timeline tracks. Both are mixed into the exported video.",11,Color.LTGRAY))
             }
@@ -637,6 +655,7 @@ class EditorActivity : Activity() {
             "audio.volume" -> { if(audioTargetTrack=="SFX/Voiceover") voiceVolume=(value as? Int ?: 100).coerceIn(0,200)/100f else audioVolume=(value as? Int ?: 100).coerceIn(0,200)/100f;applyTrackVolumes() }
             "audio.mute" -> { audioMuted = value as? Boolean ?: audioMuted;applyTrackVolumes() }
             "audio.auto_ducking" -> applyTrackVolumes()
+            "audio.eq_bass","audio.eq_mid","audio.eq_treble","audio.bass_boost","audio.enhancer","audio.noise_reduction" -> applyTrackVolumes()
             "audio.pitch" -> {val factor=Math.pow(2.0,(value as? Int ?: 0)/12.0).toFloat();runCatching{audioPlayer?.playbackParams=PlaybackParams().setPitch(factor)};runCatching{voicePlayer?.playbackParams=PlaybackParams().setPitch(factor)}}
             "adjust.brightness" -> brightness = value as? Int ?: brightness
             "adjust.contrast" -> contrast = value as? Int ?: contrast
@@ -702,6 +721,46 @@ class EditorActivity : Activity() {
         }.apply { name = "VCS-AudioNormalizer"; isDaemon = true }.start()
     }
 
+    private fun applyAudioPreset(preset:String) {
+        val values = when(preset) {
+            "Voice Clarity" -> listOf(-2,4,3)
+            "Podcast" -> listOf(-3,4,2)
+            "Music" -> listOf(3,0,3)
+            "Cinematic" -> listOf(3,1,3)
+            "Warm Bass" -> listOf(5,1,-1)
+            else -> listOf(0,0,0)
+        }
+        saveSnapshot()
+        toolSettings.put("audio.eq_preset",preset)
+        toolSettings.put("audio.eq_bass",values[0]);toolSettings.put("audio.eq_mid",values[1]);toolSettings.put("audio.eq_treble",values[2])
+        if(preset=="Warm Bass"||preset=="Music")toolSettings.put("audio.bass_boost",35) else if(preset=="Flat")toolSettings.put("audio.bass_boost",0)
+        applyTrackVolumes();saveDraft();announce("$preset audio profile applied.");openTool("Audio")
+    }
+
+    private fun releaseAudioEffects(isVoice:Boolean) {
+        val effects=if(isVoice)voiceAudioEffects else musicAudioEffects
+        effects.forEach { runCatching { it.release() } };effects.clear()
+    }
+
+    private fun applyRealtimeAudioEffects(player:MediaPlayer,isVoice:Boolean) {
+        releaseAudioEffects(isVoice)
+        val effects=if(isVoice)voiceAudioEffects else musicAudioEffects
+        val session=runCatching{player.audioSessionId}.getOrDefault(0)
+        if(session<=0)return
+        runCatching {
+            val eq=Equalizer(0,session)
+            val range=eq.bandLevelRange
+            for(band in 0 until eq.numberOfBands) {
+                val hz=eq.getCenterFreq(band.toShort())/1000
+                val db=when { hz<300 -> toolSettings.optInt("audio.eq_bass",0); hz<3500 -> toolSettings.optInt("audio.eq_mid",0); else -> toolSettings.optInt("audio.eq_treble",0) }
+                eq.setBandLevel(band.toShort(),(db*100).coerceIn(range[0].toInt(),range[1].toInt()).toShort())
+            }
+            eq.enabled=true;effects.add(eq)
+        }
+        runCatching { val bass=BassBoost(0,session);bass.setStrength((toolSettings.optInt("audio.bass_boost",0)*10).coerceIn(0,1000).toShort());bass.enabled=true;effects.add(bass) }
+        if(toolSettings.optBoolean("audio.enhancer",false)) runCatching { val loud=LoudnessEnhancer(session);loud.setTargetGain(180);loud.enabled=true;effects.add(loud) }
+    }
+
     private fun applyAudioEnvelope(){
         val duration=previewMediaUris.getOrNull(currentPreviewIndex)?.let{mediaDurationMs(it)}?.toLong()?:0L
         val fadeIn=(toolSettings.optInt("audio.fade_in",0)*1000L).coerceAtLeast(0)
@@ -742,7 +801,7 @@ class EditorActivity : Activity() {
         val duck=duckEnabled && if(captions!=null&&captions.length()>0) (0 until captions.length()).any { index -> captions.optJSONObject(index)?.let { playhead>=it.optLong("startMs")&&playhead<=it.optLong("endMs") } == true } else true
         val music=(if(audioMuted)0f else audioVolume*audioNormalizationGain(audioUri)*(if(duck)0.28f else 1f)).coerceIn(0f,2f)
         val voice=if(audioMuted)0f else (voiceVolume*audioNormalizationGain(voiceUri)).coerceIn(0f,2f)
-        audioPlayer?.setVolume(music.coerceIn(0f,1f),music.coerceIn(0f,1f));voicePlayer?.setVolume(voice.coerceIn(0f,1f),voice.coerceIn(0f,1f));videoView?.setOnPreparedListener{it.setVolume(if(audioMuted)0f else 1f,if(audioMuted)0f else 1f)}
+        audioPlayer?.setVolume(music.coerceIn(0f,1f),music.coerceIn(0f,1f));voicePlayer?.setVolume(voice.coerceIn(0f,1f),voice.coerceIn(0f,1f));audioPlayer?.let{applyRealtimeAudioEffects(it,false)};voicePlayer?.let{applyRealtimeAudioEffects(it,true)};videoView?.setOnPreparedListener{it.setVolume(if(audioMuted)0f else 1f,if(audioMuted)0f else 1f)}
         syncAudioPlayer(audioPlayer, audioStartMs, false)
         syncAudioPlayer(voicePlayer, voiceStartMs, true)
     }
@@ -958,7 +1017,7 @@ class EditorActivity : Activity() {
         saveSnapshot()
         voiceRecordingStartMs = playhead
         val file=projectMediaFile("voiceover","m4a")
-        runCatching{val r=MediaRecorder();r.setAudioSource(if(toolSettings.optBoolean("audio.noise_reduction",false))MediaRecorder.AudioSource.VOICE_RECOGNITION else MediaRecorder.AudioSource.MIC);r.setOutputFormat(MediaRecorder.OutputFormat.MPEG_4);r.setAudioEncoder(MediaRecorder.AudioEncoder.AAC);r.setAudioEncodingBitRate(128000);r.setAudioSamplingRate(44100);r.setOutputFile(file.absolutePath);r.prepare();r.start();voiceRecorder=r;voiceRecordingFile=file;isVoiceRecording=true;announce("Recording started");recordingMeterTask=object:Runnable{override fun run(){recordingMeter?.progress=runCatching{voiceRecorder?.maxAmplitude?:0}.getOrDefault(0).coerceIn(0,32767);if(isVoiceRecording)recordingHandler.postDelayed(this,120)}};recordingMeterTask?.run();openTool("Audio")}.onFailure{announce("Could not start voice recording: "+(it.message?:"unknown error"))}
+        runCatching{val r=MediaRecorder();r.setAudioSource(if(toolSettings.optBoolean("audio.noise_reduction",false))MediaRecorder.AudioSource.VOICE_RECOGNITION else MediaRecorder.AudioSource.MIC);r.setOutputFormat(MediaRecorder.OutputFormat.MPEG_4);r.setAudioEncoder(MediaRecorder.AudioEncoder.AAC);r.setAudioEncodingBitRate(128000);r.setAudioSamplingRate(44100);r.setOutputFile(file.absolutePath);r.prepare();r.start();voiceRecorder=r;voiceRecordingFile=file;isVoiceRecording=true;if(toolSettings.optBoolean("audio.noise_reduction",false)&&NoiseSuppressor.isAvailable())runCatching{recordingNoiseSuppressor=NoiseSuppressor.create(r.audioSessionId)?.apply{enabled=true}};announce("Recording started");recordingMeterTask=object:Runnable{override fun run(){recordingMeter?.progress=runCatching{voiceRecorder?.maxAmplitude?:0}.getOrDefault(0).coerceIn(0,32767);if(isVoiceRecording)recordingHandler.postDelayed(this,120)}};recordingMeterTask?.run();openTool("Audio")}.onFailure{announce("Could not start voice recording: "+(it.message?:"unknown error"))}
     }
     private fun stopVoiceRecording(refreshSheet:Boolean=true){
         val file=voiceRecordingFile;runCatching{voiceRecorder?.stop()}.onFailure{announce("Recording was too short or could not be saved.")};runCatching{recordingNoiseSuppressor?.release()};recordingNoiseSuppressor=null;runCatching{voiceRecorder?.release()};voiceRecorder=null;isVoiceRecording=false;recordingMeterTask?.let{recordingHandler.removeCallbacks(it)}
@@ -1028,6 +1087,7 @@ class EditorActivity : Activity() {
                     val normalizedGain = audioNormalizationGain(uri.toString())
                     val volume=if(audioMuted)0f else ((if(isVoice)voiceVolume else audioVolume)*normalizedGain*(if(duck)0.28f else 1f)).coerceIn(0f,1f)
                     mp.setVolume(volume,volume)
+                    applyRealtimeAudioEffects(mp,isVoice)
                     val pitch=toolSettings.optInt("audio.pitch",0);runCatching{mp.playbackParams=PlaybackParams().setPitch(Math.pow(2.0,pitch/12.0).toFloat())}
                     
                     val startOffset = if (isVoice) voiceStartMs else audioStartMs
@@ -1040,10 +1100,10 @@ class EditorActivity : Activity() {
                 prepareAsync()
             }
             if (isVoice) {
-                voicePlayer?.release()
+                releaseAudioEffects(true);voicePlayer?.release()
                 voicePlayer = player
             } else {
-                audioPlayer?.release()
+                releaseAudioEffects(false);audioPlayer?.release()
                 audioPlayer = player
             }
         }.onFailure {
@@ -1633,6 +1693,13 @@ class EditorActivity : Activity() {
             val normalizedGain = audioNormalizationGain(rawUri)
             val gain = if (audioMuted) 0f else if (rawUri == voiceUri) (voiceVolume * normalizedGain).coerceIn(0f, 2f) else (audioVolume * normalizedGain * (if(duckMusic)0.28f else 1f)).coerceIn(0f,2f)
             val processors = mutableListOf<androidx.media3.common.audio.AudioProcessor>()
+            val enhancer = toolSettings.optBoolean("audio.enhancer",false)
+            val bassDb = toolSettings.optInt("audio.eq_bass",0).coerceIn(-12,12).toFloat()
+            val midDb = toolSettings.optInt("audio.eq_mid",0).coerceIn(-12,12).toFloat()
+            val trebleDb = toolSettings.optInt("audio.eq_treble",0).coerceIn(-12,12).toFloat()
+            val bassBoost = toolSettings.optInt("audio.bass_boost",0).coerceIn(0,100)
+            val finalBass = (bassDb + bassBoost * 0.045f).coerceIn(-12f,12f)
+            if(finalBass!=0f || midDb!=0f || trebleDb!=0f || enhancer) processors.add(AudioToneProcessor(finalBass,midDb,trebleDb,if(enhancer)0.65f else 0f))
             val channelProcessor = ChannelMixingAudioProcessor().apply {
                 putChannelMixingMatrix(ChannelMixingMatrix.create(1, 1).scaleBy(gain))
                 putChannelMixingMatrix(ChannelMixingMatrix.create(2, 2).scaleBy(gain))
@@ -2398,6 +2465,6 @@ class EditorActivity : Activity() {
     private fun clock(ms:Long)=String.format("%02d:%02d.%03d",ms/60000,(ms/1000)%60,ms%1000)
     private fun announce(s:String){if(getSharedPreferences("vcs_settings",MODE_PRIVATE).getBoolean("accessibility.announcements",true))root.announceForAccessibility(s)}
     override fun onPause(){if(isVoiceRecording)stopVoiceRecording(false);previewPlaying=false;playbackHandler.removeCallbacks(playbackTicker);videoView?.pause();audioPlayer?.pause();voicePlayer?.pause();playButton?.text="▶";playButton?.contentDescription="Play preview";saveDraft();super.onPause()}
-    override fun onDestroy(){if(isVoiceRecording)stopVoiceRecording(false);shakeAnimator?.cancel();playbackHandler.removeCallbacks(playbackTicker);exportProgressHandler.removeCallbacks(exportProgressTask);videoView?.stopPlayback();videoView=null;audioPlayer?.release();audioPlayer=null;voicePlayer?.release();voicePlayer=null;runCatching{recordingNoiseSuppressor?.release()};recordingNoiseSuppressor=null;runCatching{voiceRecorder?.release()};voiceRecorder=null;speechRecognizer?.destroy();speechRecognizer=null;recordingHandler.removeCallbacksAndMessages(null);if(selfieSegmenterLazy.isInitialized())runCatching{selfieSegmenter.close()};backgroundRemovedBitmap?.recycle();super.onDestroy()}
+    override fun onDestroy(){if(isVoiceRecording)stopVoiceRecording(false);shakeAnimator?.cancel();playbackHandler.removeCallbacks(playbackTicker);exportProgressHandler.removeCallbacks(exportProgressTask);videoView?.stopPlayback();videoView=null;releaseAudioEffects(false);releaseAudioEffects(true);audioPlayer?.release();audioPlayer=null;voicePlayer?.release();voicePlayer=null;runCatching{recordingNoiseSuppressor?.release()};recordingNoiseSuppressor=null;runCatching{voiceRecorder?.release()};voiceRecorder=null;speechRecognizer?.destroy();speechRecognizer=null;recordingHandler.removeCallbacksAndMessages(null);if(selfieSegmenterLazy.isInitialized())runCatching{selfieSegmenter.close()};backgroundRemovedBitmap?.recycle();super.onDestroy()}
     override fun onBackPressed(){if(sheet!=null)closeSheet()else{saveDraft();super.onBackPressed()}}
 }
