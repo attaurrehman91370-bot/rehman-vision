@@ -374,12 +374,16 @@ class EditorActivity : Activity() {
                 panel.addView(toolSlider("Trim start", 0, duration, trimStartMs.coerceIn(0,duration), { clock(it.toLong()) }) {
                     trimStartMs = it.coerceAtMost((trimEndMs - 100).coerceAtLeast(0))
                     selectedUri?.let { key -> clipTrims[key] = ClipTrim(trimStartMs, trimEndMs) }
-                    if (playhead < currentClipTimelineStartMs + trimStartMs) { playhead = currentClipTimelineStartMs + trimStartMs; videoView?.seekTo(trimStartMs) }
+                    currentPreviewSourceStartMs = trimStartMs.toLong()
+                    if (playhead < currentClipTimelineStartMs) { playhead = currentClipTimelineStartMs }
+                    videoView?.seekTo(trimStartMs)
                     saveDraft()
                 })
                 panel.addView(toolSlider("Trim end", 1, duration, trimEndMs.coerceIn(1,duration), { clock(it.toLong()) }) {
                     trimEndMs = it.coerceAtLeast(trimStartMs + 100).coerceAtMost(duration)
                     selectedUri?.let { key -> clipTrims[key] = ClipTrim(trimStartMs, trimEndMs) }
+                    currentPreviewSourceEndMs = trimEndMs.toLong()
+                    if (videoView?.currentPosition ?: 0 >= trimEndMs) videoView?.seekTo((trimEndMs - 1).coerceAtLeast(trimStartMs))
                     saveDraft()
                 })
                 panel.addView(button("Reset Trim", "Reset selected clip trim points") {
@@ -387,6 +391,9 @@ class EditorActivity : Activity() {
                     trimStartMs = 0
                     trimEndMs = duration
                     selectedUri?.let { key -> clipTrims[key] = ClipTrim(0, duration) }
+                    currentPreviewSourceStartMs = 0L
+                    currentPreviewSourceEndMs = duration.toLong()
+                    videoView?.seekTo(0)
                     saveDraft();openTool("Edit")
                 }, lp(-1,dp(42)))
                 panel.addView(label("Trim is saved separately for each selected clip and applied during export.",11,Color.LTGRAY))
