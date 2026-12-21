@@ -589,8 +589,8 @@ class EditorActivity : Activity() {
             "adjust.contrast" -> contrast = value as? Int ?: contrast
             "adjust.saturation" -> saturation = value as? Int ?: saturation
             "adjust.exposure" -> brightness = ((value as? Int ?: 0)+toolSettings.optInt("adjust.brightness",0)).coerceIn(-100,100)
-            "adjust.vignette" -> if((value as? Int ?: 0)>0)fxPreset="Vignette"
-            "adjust.fade" -> if((value as? Int ?: 0)>0)fxPreset="Fade"
+            "adjust.vignette" -> { if((value as? Int ?: 0)>0)fxPreset="Vignette" else if(fxPreset=="Vignette")fxPreset="None" }
+            "adjust.fade" -> { if((value as? Int ?: 0)>0)fxPreset="Fade" else if(fxPreset=="Fade")fxPreset="None" }
             "edit.transform" -> applyClipTransform(value as? String ?: "None")
             "edit.trim_start" -> {trimStartMs=(value as? Int ?: trimStartMs).coerceIn(0,(trimEndMs-100).coerceAtLeast(0));previewMediaUris.getOrNull(currentPreviewIndex)?.toString()?.let{clipTrims[it]=ClipTrim(trimStartMs,trimEndMs)};currentPreviewSourceStartMs=trimStartMs.toLong();videoView?.seekTo(trimStartMs)}
             "edit.trim_end" -> {trimEndMs=(value as? Int ?: trimEndMs).coerceAtLeast(trimStartMs+100);previewMediaUris.getOrNull(currentPreviewIndex)?.toString()?.let{clipTrims[it]=ClipTrim(trimStartMs,trimEndMs)};currentPreviewSourceEndMs=trimEndMs.toLong();if((videoView?.currentPosition?:0)>=trimEndMs)videoView?.seekTo((trimEndMs-1).coerceAtLeast(trimStartMs))}
