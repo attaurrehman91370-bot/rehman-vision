@@ -570,6 +570,10 @@ class EditorActivity : Activity() {
 
 
     private fun openTool(name: String) {
+        sheet?.let { (it.parent as? ViewGroup)?.removeView(it) }
+        sheet = null
+        val editorFrame = root.getChildAt(0) as? FrameLayout
+        editorFrame?.getChildAt(0)?.importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_AUTO
         sheetTrigger = currentFocus
         activeToolName = name
         sheetTriggerLabel = name
