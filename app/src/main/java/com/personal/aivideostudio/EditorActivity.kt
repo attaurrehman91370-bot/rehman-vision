@@ -310,15 +310,13 @@ class EditorActivity : Activity() {
         }, lp(-1, dp(42)))
         when (name) {
             "Edit" -> {
-                val duration = (videoView?.duration ?: trimEndMs).coerceAtLeast(1)
-                panel.addView(label("Trim start: " + clock(trimStartMs.toLong()), 12, Color.WHITE))
-                panel.addView(toolSlider("Trim start", 0, duration, trimStartMs.coerceIn(0,duration)) {
+                val duration = (videoView?.duration?.takeIf { it > 0 } ?: firstVideoDurationMs()).coerceAtLeast(1)
+                panel.addView(toolSlider("Trim start", 0, duration, trimStartMs.coerceIn(0,duration), { clock(it.toLong()) }) {
                     trimStartMs = it.coerceAtMost((trimEndMs - 100).coerceAtLeast(0))
                     if (playhead < trimStartMs) { playhead = trimStartMs.toLong(); videoView?.seekTo(trimStartMs) }
                     saveDraft()
                 })
-                panel.addView(label("Trim end: " + clock(trimEndMs.toLong()), 12, Color.WHITE))
-                panel.addView(toolSlider("Trim end", 1, duration, trimEndMs.coerceIn(1,duration)) {
+                panel.addView(toolSlider("Trim end", 1, duration, trimEndMs.coerceIn(1,duration), { clock(it.toLong()) }) {
                     trimEndMs = it.coerceAtLeast(trimStartMs + 100).coerceAtMost(duration)
                     if (playhead > trimEndMs) { playhead = trimEndMs.toLong(); videoView?.seekTo(trimEndMs) }
                     saveDraft()
@@ -410,14 +408,29 @@ class EditorActivity : Activity() {
         render()
     }
 
-    private fun toolSlider(title:String,min:Int,max:Int,current:Int,change:(Int)->Unit):View {
+    private fun firstVideoDurationMs(): Int {
+        val raw = intent.getStringArrayListExtra(EXTRA_MEDIA_URIS).orEmpty()
+            .firstOrNull { contentResolver.getType(Uri.parse(it))?.startsWith("video/") == true }
+            ?: return 5000
+        return runCatching {
+            MediaMetadataRetriever().let { retriever ->
+                try {
+                    retriever.setDataSource(this, Uri.parse(raw))
+                    (retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_DURATION)?.toLongOrNull() ?: 5000L)
+                        .coerceIn(1L, Int.MAX_VALUE.toLong()).toInt()
+                } finally { retriever.release() }
+            }
+        }.getOrDefault(5000)
+    }
+
+    private fun toolSlider(title:String,min:Int,max:Int,current:Int,displayValue:(Int)->String = { it.toString() },change:(Int)->Unit):View {
         val box=LinearLayout(this).apply { orientation=LinearLayout.VERTICAL }
-        val readout=label(title+": "+current,11,Color.WHITE)
+        val readout=label(title+": "+displayValue(current),11,Color.WHITE)
         box.addView(readout,lp(-1,dp(22)))
         box.addView(SeekBar(this).apply {
             this.max=(max-min).coerceAtLeast(1);progress=(current-min).coerceIn(0,this.max);contentDescription=title+" slider"
             setOnSeekBarChangeListener(object:SeekBar.OnSeekBarChangeListener{
-                override fun onProgressChanged(seek:SeekBar?,value:Int,fromUser:Boolean){if(fromUser){val v=min+value;readout.text=title+": "+v;change(v)}}
+                override fun onProgressChanged(seek:SeekBar?,value:Int,fromUser:Boolean){if(fromUser){val v=min+value;readout.text=title+": "+displayValue(v);change(v)}}
                 override fun onStartTrackingTouch(seek:SeekBar?){saveSnapshot()}
                 override fun onStopTrackingTouch(seek:SeekBar?){saveDraft()}
             })
