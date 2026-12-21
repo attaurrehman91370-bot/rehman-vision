@@ -1037,8 +1037,8 @@ class EditorActivity : Activity() {
             imagePreviewBaseTime = playhead
             imagePreviewStartedAt = android.os.SystemClock.elapsedRealtime()
         }
-        audioPlayer?.let { runCatching { it.seekTo((playhead - lower).coerceAtLeast(0).toInt()) } }
-        voicePlayer?.let { runCatching { it.seekTo((playhead - lower).coerceAtLeast(0).toInt()) } }
+        audioPlayer?.let { runCatching { it.seekTo(playhead.coerceAtLeast(0).toInt()) } }
+        voicePlayer?.let { runCatching { it.seekTo(playhead.coerceAtLeast(0).toInt()) } }
         timeLabel?.text=clock(playhead);applyInterpolatedTransform();applyFadeEffect();saveDraft();announce("Playhead "+clock(playhead))
     }
     private fun mediaDurationMs(uri: Uri): Long {
@@ -1207,7 +1207,7 @@ class EditorActivity : Activity() {
         audioPlayer?.let {
             runCatching {
                 it.setVolume(if (audioMuted) 0f else audioVolume, if (audioMuted) 0f else audioVolume)
-                it.seekTo((playhead - currentClipTimelineStartMs).coerceAtLeast(0).toInt())
+                it.seekTo(playhead.coerceAtLeast(0).toInt())
                 it.start()
             }
         }
