@@ -780,7 +780,8 @@ class EditorActivity : Activity() {
             "fx.video_fx" -> fxPreset = value as? String ?: fxPreset
             "overlay.opacity" -> opacity = (value as? Int ?: opacity).coerceIn(0,100)
             "text.text_size" -> textSizeSp = (value as? Int ?: textSizeSp).coerceIn(8,120)
-            "text.direction","text.font","text.alignment","text.outline","text.shadow","text.glow","text.background_opacity","text.corner_radius" -> Unit
+            "text.font" -> toolSettings.put("text.direction", if ((value as? String) == "Noto Nastaliq Urdu") "RTL" else "LTR")
+            "text.direction","text.alignment","text.outline","text.shadow","text.glow","text.background_opacity","text.corner_radius" -> Unit
             "audio.volume" -> { audioVolume=(value as? Int ?: 100).coerceIn(0,200)/100f;applyTrackVolumes() }
             "audio.voiceover_volume" -> { voiceVolume=(value as? Int ?: 100).coerceIn(0,200)/100f;applyTrackVolumes() }
             "audio.sfx_volume" -> { sfxVolume=(value as? Int ?: 100).coerceIn(0,200)/100f;applyTrackVolumes() }
