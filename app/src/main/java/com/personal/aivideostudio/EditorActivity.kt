@@ -1889,6 +1889,7 @@ class EditorActivity : Activity() {
     }
 
     private fun exportProject() {
+        try {
         if (!exportMetadataReady) {
             if (exportMetadataPreparing) {
                 announce("Export preparation is already running.")
@@ -1957,7 +1958,6 @@ class EditorActivity : Activity() {
             }
             return
         }
-        try {
             exportProjectInternal()
         } catch (error: Throwable) {
             runCatching { ExportDiagnostics.write(this, "EXPORT PREPARATION", error) }
