@@ -53,6 +53,10 @@ import androidx.media3.transformer.ExportResult
 import androidx.media3.transformer.ProgressHolder
 import androidx.media3.transformer.Transformer
 import java.io.File
+import java.io.FileOutputStream
+import kotlin.math.PI
+import kotlin.math.sin
+import kotlin.math.exp
 import android.widget.EditText
 import android.widget.Toast
 import android.graphics.Color
@@ -558,7 +562,7 @@ class EditorActivity : Activity() {
     }
     private fun choiceControl(title:String,key:String,options:List<String>):View{
         val group=LinearLayout(this).apply{orientation=LinearLayout.VERTICAL};group.addView(label(title,12,Color.WHITE),lp(-1,dp(24)));val row=LinearLayout(this).apply{gravity=Gravity.CENTER_VERTICAL}
-        options.forEach{v->row.addView(button(if(toolSettings.optString(key,options.first())==v)"✓ "+v else v,"Choose "+title+" "+v){putSetting(key,v);announce(title+" "+v+" selected");openTool(activeToolName)},LinearLayout.LayoutParams(0,dp(48),1f))}
+        options.forEach{v->row.addView(button(if(toolSettings.optString(key,options.first())==v)"✓ "+v else v,"Choose "+title+" "+v){putSetting(key,v);if(key=="audio.quick_sfx")generateSfx(v);announce(title+" "+v+" selected");openTool(activeToolName)},LinearLayout.LayoutParams(0,dp(48),1f))}
         group.addView(HorizontalScrollView(this).apply{isHorizontalScrollBarEnabled=false;addView(row)},lp(-1,dp(52)));return group
     }
     private fun toggleControl(title:String,key:String):View{val on=toolSettings.optBoolean(key,false);return button((if(on)"ON " else "OFF ")+title,"Toggle "+title){putSetting(key,!toolSettings.optBoolean(key,false));openTool(activeToolName);announce(title+" toggled")}.apply{minHeight=dp(48)}}
@@ -580,6 +584,16 @@ class EditorActivity : Activity() {
         }
     }
 
+    private fun generateSfx(name:String){
+        val rate=44100;val seconds=when(name){"Ambient"->2.5;"Whoosh"->1.2;"Boom"->1.4;else->0.45};val count=(rate*seconds).toInt()
+        val file=File(cacheDir,"sfx-${name.lowercase()}-${System.currentTimeMillis()}.wav")
+        runCatching{FileOutputStream(file).use{out->
+            fun le16(v:Int){out.write(v and 255);out.write((v shr 8) and 255)}
+            fun le32(v:Int){le16(v and 65535);le16(v ushr 16)}
+            out.write("RIFF".toByteArray());le32(36+count*2);out.write("WAVEfmt ".toByteArray());le32(16);le16(1);le16(1);le32(rate);le32(rate*2);le16(2);le16(16);out.write("data".toByteArray());le32(count*2)
+            for(i in 0 until count){val t=i.toDouble()/rate;val p=t/seconds;val envelope=when(name){"Click"->if(p<0.12)exp(-p*45)else 0.0;"Pop"->exp(-p*13);"Boom"->exp(-p*4);"Whoosh"->sin(PI*p).coerceAtLeast(0.0)*0.8;else->0.18+0.08*sin(2*PI*0.7*t)};val freq=when(name){"Boom"->65+30*exp(-p*4);"Whoosh"->350+1500*p;"Ambient"->180;"Click"->1800;"Pop"->700+400*exp(-p*8);else->500};val sample=(sin(2*PI*freq*t)*envelope*22000).toInt().coerceIn(-32768,32767);le16(sample and 65535)}
+        };saveSnapshot();audioTargetTrack="SFX/Voiceover";voiceUri=FileProvider.getUriForFile(this,"${packageName}.fileprovider",file).toString();prepareAudioTrack(Uri.parse(voiceUri),true);saveDraft();announce(name+" sound effect added to SFX and Voiceover track.")}.onFailure{announce("Could not generate sound effect: "+(it.message?:"unknown error"))}
+    }
     private fun requestVoiceRecording(){if(checkSelfPermission(Manifest.permission.RECORD_AUDIO)!=PackageManager.PERMISSION_GRANTED){requestPermissions(arrayOf(Manifest.permission.RECORD_AUDIO),8104);return};startVoiceCountdown()}
     private fun startVoiceCountdown(){var count=3;val task=object:Runnable{override fun run(){if(count>0){announce(count.toString());count--;recordingHandler.postDelayed(this,1000)}else startVoiceRecorder()}};task.run()}
     private fun startVoiceRecorder(){
