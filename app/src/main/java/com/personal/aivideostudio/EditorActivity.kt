@@ -2051,14 +2051,24 @@ class EditorActivity : Activity() {
             Toast.makeText(applicationContext, "Video saved to Movies/VisionCraftStudio.", Toast.LENGTH_LONG).show()
             if (!isFinishing && !isDestroyed) {
                 announce("Export complete. Video saved.")
+                val savedUri = outputUri ?: throw IllegalStateException("Saved video URI is unavailable")
                 val previewPanel = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(dp(12), dp(8), dp(12), dp(8)); setBackgroundColor(0xff0c0c0f.toInt()) }
-                val videoPreview = VideoView(this).apply { setVideoURI(outputUri); contentDescription = "Preview of exported video"; setOnPreparedListener { player -> player.isLooping = true; player.setVolume(0f, 0f); start() } }
+                val videoPreview = VideoView(this).apply { setVideoURI(savedUri); contentDescription = "Preview of exported video"; setOnPreparedListener { player -> player.isLooping = true; player.setVolume(0f, 0f); start() } }
                 previewPanel.addView(videoPreview, LinearLayout.LayoutParams(-1, dp(220)))
                 val info = TextView(this).apply { setTextColor(Color.WHITE); textSize = 13f; text = "${exportedBytes / 1048576f} MB · ${exportResolution} · ${exportFrameRate}fps · ${exportedDurationMs / 1000L}s · MP4 H.264\\nSaved to Movies/VisionCraftStudio"; contentDescription = text }
                 previewPanel.addView(info, lp(-1, dp(56)))
+                val shareRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+                listOf("WhatsApp" to "com.whatsapp", "Instagram" to "com.instagram.android", "TikTok" to "com.zhiliaoapp.musically", "YouTube" to "com.google.android.youtube").forEach { (label, packageName) ->
+                    shareRow.addView(Button(this).apply {
+                        text = label; textSize = 9f; isAllCaps = false; minHeight = dp(48); setTextColor(Color.WHITE); setBackgroundColor(0xff17171c.toInt())
+                        contentDescription = "Share exported video to $label"
+                        setOnClickListener { runCatching { startActivity(Intent(Intent.ACTION_SEND).apply { type = "video/mp4"; putExtra(Intent.EXTRA_STREAM, savedUri); addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION); setPackage(packageName) }) }.onFailure { Toast.makeText(this@EditorActivity, "$label is not available for video sharing.", Toast.LENGTH_SHORT).show() } }
+                    }, LinearLayout.LayoutParams(0, dp(48), 1f))
+                }
+                previewPanel.addView(shareRow, lp(-1, dp(52)))
                 val dialog = AlertDialog.Builder(this).setTitle("Export complete").setView(previewPanel)
-                    .setPositiveButton("Share", null).setNegativeButton("Done", null).create()
-                dialog.setOnShowListener { dialog.getButton(AlertDialog.BUTTON_POSITIVE).apply { contentDescription = "Share exported video"; minHeight = dp(48); setOnClickListener { startActivity(Intent.createChooser(Intent(Intent.ACTION_SEND).apply { type = "video/mp4"; putExtra(Intent.EXTRA_STREAM, outputUri); addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION) }, "Share exported video")) } }; dialog.getButton(AlertDialog.BUTTON_NEGATIVE).contentDescription = "Done" }
+                    .setPositiveButton("System Share", null).setNegativeButton("Done", null).create()
+                dialog.setOnShowListener { dialog.getButton(AlertDialog.BUTTON_POSITIVE).apply { contentDescription = "Open system share options"; minHeight = dp(48); setOnClickListener { startActivity(Intent.createChooser(Intent(Intent.ACTION_SEND).apply { type = "video/mp4"; putExtra(Intent.EXTRA_STREAM, savedUri); addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION) }, "Share exported video")) } }; dialog.getButton(AlertDialog.BUTTON_NEGATIVE).contentDescription = "Done" }
                 dialog.setOnDismissListener { videoPreview.stopPlayback() }
                 dialog.show()
             } else {
