@@ -40,7 +40,7 @@ class LaunchSmokeTest {
             SystemClock.sleep(2300)
             scenario.onActivity { activity ->
                 val root = activity.findViewById<ViewGroup>(android.R.id.content).getChildAt(0) as ViewGroup
-                val settingsTab = findContentDescription(root, "Settings")
+                val settingsTab = findContentDescription(root, "Settings tab")
                 assertNotNull(settingsTab)
                 settingsTab!!.performClick()
                 assertNotNull(findText(root, "Check for App Updates"))
