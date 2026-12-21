@@ -15,6 +15,9 @@ import android.widget.LinearLayout
 import android.widget.SeekBar
 import android.widget.ScrollView
 import android.widget.TextView
+import android.widget.ImageView
+import android.widget.VideoView
+import android.net.Uri
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.ViewCompat
@@ -24,6 +27,8 @@ import org.json.JSONObject
 class EditorActivity : Activity() {
     private lateinit var root: LinearLayout
     private lateinit var preview: FrameLayout
+    private var videoView: VideoView? = null
+    private var playButton: Button? = null
     private var screen = "editor"
     private var playhead = 0L
     private var scale = 100
@@ -111,7 +116,7 @@ class EditorActivity : Activity() {
         preview = FrameLayout(this).apply {
             setBackgroundColor(Color.BLACK)
             contentDescription = "Video preview for "+(intent.getStringExtra(EXTRA_PROJECT_TITLE) ?: "new project")+". Media playback is not connected yet."
-            addView(label("VIDEO PREVIEW  •  9:16", 13, Color.LTGRAY).apply { gravity=Gravity.CENTER })
+            if (!attachMediaPreview()) addView(label("VIDEO PREVIEW  •  9:16", 13, Color.LTGRAY).apply { gravity=Gravity.CENTER })
         }
         root.addView(preview, LinearLayout.LayoutParams(-1, 0, 4f))
         root.addView(playback(), lp(-1, dp(48)))
@@ -131,7 +136,8 @@ class EditorActivity : Activity() {
         gravity=Gravity.CENTER_VERTICAL; setBackgroundColor(bg)
         addView(label(clock(playhead),12,Color.WHITE),LinearLayout.LayoutParams(0,-1,1f))
         addView(button("−1s","Move playhead back one second"){ move(-1000) },lp(dp(48),dp(42)))
-        addView(button("▶","Play preview"){ announce("Import a video to start preview playback.") },lp(dp(48),dp(42)))
+        playButton=button("▶","Play preview"){ togglePlayback() }
+        addView(playButton,lp(dp(48),dp(42)))
         addView(button("+1s","Move playhead forward one second"){ move(1000) },lp(dp(48),dp(42)))
         addView(button("↶","Undo"){ undoEdit() },lp(dp(42),dp(42)))
         addView(button("↷","Redo"){ redoEdit() },lp(dp(42),dp(42)))
@@ -236,7 +242,33 @@ class EditorActivity : Activity() {
         saveDraft();announce("$e interpolation selected")
     }
     private fun split(){ saveSnapshot(); announce("Split point marked at "+clock(playhead)+". Media clip splitting requires an imported source clip.") ; window.decorView.performHapticFeedback(HapticFeedbackConstants.LONG_PRESS) }
-    private fun move(delta:Long){ playhead=(playhead+delta).coerceAtLeast(0);saveDraft();announce("Playhead "+clock(playhead)) }
+    private fun move(delta:Long){ playhead=(playhead+delta).coerceAtLeast(0);videoView?.seekTo(playhead.toInt());saveDraft();announce("Playhead "+clock(playhead)) }
+    private fun attachMediaPreview(): Boolean {
+        val uris = intent.getStringArrayListExtra(EXTRA_MEDIA_URIS).orEmpty().map { Uri.parse(it) }
+        val video = uris.firstOrNull { contentResolver.getType(it)?.startsWith("video/") == true }
+        if (video != null) {
+            videoView = VideoView(this).apply {
+                setVideoURI(video)
+                setOnPreparedListener { it.isLooping = false; seekTo(playhead.toInt()) }
+                contentDescription = "Imported video preview"
+            }
+            preview.addView(videoView, FrameLayout.LayoutParams(-1, -1))
+            return true
+        }
+        val image = uris.firstOrNull { contentResolver.getType(it)?.startsWith("image/") == true } ?: return false
+        val bitmap = runCatching { contentResolver.openInputStream(image)?.use { android.graphics.BitmapFactory.decodeStream(it) } }.getOrNull() ?: return false
+        preview.addView(ImageView(this).apply { setImageBitmap(bitmap); scaleType = ImageView.ScaleType.FIT_CENTER; contentDescription = "Imported image preview" }, FrameLayout.LayoutParams(-1, -1))
+        return true
+    }
+
+    private fun togglePlayback() {
+        val video = videoView
+        if (video == null) { announce("No playable video was found in this project."); return }
+        if (video.isPlaying) video.pause() else video.start()
+        playButton?.text = if (video.isPlaying) "Ⅱ" else "▶"
+        playButton?.contentDescription = if (video.isPlaying) "Pause preview" else "Play preview"
+    }
+
     private fun applyTransform(){ if(::preview.isInitialized){preview.scaleX=scale/100f;preview.scaleY=scale/100f;preview.rotation=rotation.toFloat();preview.alpha=opacity/100f;preview.translationX=dp(xPos).toFloat();preview.translationY=dp(yPos).toFloat()} }
     private fun state()=State(scale,xPos,yPos,rotation,opacity,playhead,frames.toList())
     private fun saveSnapshot(){undo.addLast(state());if(undo.size>40)undo.removeFirst();redo.clear()}
@@ -250,7 +282,7 @@ class EditorActivity : Activity() {
     }
     private fun draftPreferences() = getSharedPreferences("vcs_editor_draft_"+(intent.getStringExtra(EXTRA_PROJECT_ID) ?: "unsaved"), MODE_PRIVATE)
     private fun loadDraft(){
-        val p=getSharedPreferences("vcs_editor_draft",MODE_PRIVATE)
+        val p=draftPreferences()
         playhead=p.getLong("playhead",0);scale=p.getInt("scale",100);xPos=p.getInt("x",0);yPos=p.getInt("y",0);rotation=p.getInt("rotation",0);opacity=p.getInt("opacity",100);selectedEasing=p.getString("selectedEasing","Linear") ?: "Linear"
         runCatching{val a=JSONArray(p.getString("keyframes","[]"));for(i in 0 until a.length()){val o=a.getJSONObject(i);frames.add(Frame(o.getLong("timeMs"),o.getInt("scale"),o.getInt("posX"),o.getInt("posY"),o.getInt("rotation"),o.getInt("opacity"),o.optString("easing","Linear")))}}
     }
@@ -264,6 +296,6 @@ class EditorActivity : Activity() {
     private fun dp(v:Int)=(v*resources.displayMetrics.density).toInt()
     private fun clock(ms:Long)=String.format("%02d:%02d.%03d",ms/60000,(ms/1000)%60,ms%1000)
     private fun announce(s:String){root.announceForAccessibility(s)}
-    override fun onPause(){saveDraft();super.onPause()}
+    override fun onPause(){videoView?.pause();saveDraft();super.onPause()}
     override fun onBackPressed(){if(sheet!=null)closeSheet()else{saveDraft();super.onBackPressed()}}
 }
