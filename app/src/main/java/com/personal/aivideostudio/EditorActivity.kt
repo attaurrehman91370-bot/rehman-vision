@@ -392,10 +392,10 @@ class EditorActivity : Activity() {
         gravity=Gravity.CENTER_VERTICAL; setBackgroundColor(bg)
         timeLabel=label(clock(playhead),12,Color.WHITE)
         addView(timeLabel,LinearLayout.LayoutParams(0,-1,1f))
-        addView(button("−1s","Move playhead back one second"){ move(-1000) },lp(dp(48),dp(42)))
+        addView(button("−5s","Rewind 5 seconds"){ move(-5000) },lp(dp(48),dp(42)))
         playButton=button(if(videoView?.isPlaying == true) "Ⅱ" else "▶",if(videoView?.isPlaying == true) "Pause preview" else "Play preview"){ togglePlayback() }
         addView(playButton,lp(dp(48),dp(42)))
-        addView(button("+1s","Move playhead forward one second"){ move(1000) },lp(dp(48),dp(42)))
+        addView(button("+5s","Forward 5 seconds"){ move(5000) },lp(dp(48),dp(42)))
         addView(button("↶","Undo"){ undoEdit() },lp(dp(42),dp(42)))
         addView(button("↷","Redo"){ redoEdit() },lp(dp(42),dp(42)))
     }
