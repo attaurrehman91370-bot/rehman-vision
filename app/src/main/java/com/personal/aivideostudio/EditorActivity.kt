@@ -972,7 +972,7 @@ class EditorActivity : Activity() {
     }
     private fun startVoiceRecorder(){
         if (isFinishing || isDestroyed || isVoiceRecording) return
-        window.addFlags(android.view.WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+        this@EditorActivity.window.addFlags(android.view.WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
         saveSnapshot()
         voiceRecordingStartMs = playhead
         val file = projectMediaFile("voiceover", "m4a")
@@ -1009,7 +1009,7 @@ class EditorActivity : Activity() {
         }
     }
     private fun stopVoiceRecording(refreshSheet:Boolean=true){
-        val file=voiceRecordingFile;runCatching{voiceRecorder?.stop()}.onFailure{announce("Recording was too short or could not be saved.")};runCatching{recordingNoiseSuppressor?.release()};recordingNoiseSuppressor=null;runCatching{voiceRecorder?.release()};voiceRecorder=null;isVoiceRecording=false;if(!isExporting)window.clearFlags(android.view.WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);recordingMeterTask?.let{recordingHandler.removeCallbacks(it)}
+        val file=voiceRecordingFile;runCatching{voiceRecorder?.stop()}.onFailure{announce("Recording was too short or could not be saved.")};runCatching{recordingNoiseSuppressor?.release()};recordingNoiseSuppressor=null;runCatching{voiceRecorder?.release()};voiceRecorder=null;isVoiceRecording=false;if(!isExporting)this@EditorActivity.window.clearFlags(android.view.WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);recordingMeterTask?.let{recordingHandler.removeCallbacks(it)}
         if(file!=null&&file.exists()&&file.length()>1024)runCatching{audioTargetTrack="Voiceover";voiceStartMs=voiceRecordingStartMs;voiceUri=FileProvider.getUriForFile(this,"${packageName}.fileprovider",file).toString();prepareAudioTrack(Uri.parse(voiceUri),true);saveDraft();announce("Voiceover saved to Voiceover track.")}.onFailure{announce("Voiceover could not be added to timeline.")}else announce("No usable recording was created.")
         if(refreshSheet)openTool("Audio")
     }
@@ -1932,7 +1932,7 @@ class EditorActivity : Activity() {
                 ExportService.finish(applicationContext)
                 exportProgressHandler.removeCallbacks(exportProgressTask)
                 output.delete(); processedFramesDirectory.deleteRecursively()
-                announce("Export cancelled"); performHapticFeedback(HapticFeedbackConstants.CONFIRM)
+                announce("Export cancelled"); root.performHapticFeedback(HapticFeedbackConstants.CONFIRM)
                 Toast.makeText(this@EditorActivity, "Export cancelled.", Toast.LENGTH_SHORT).show()
             }
             show()
