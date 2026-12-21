@@ -283,7 +283,7 @@ class EditorActivity : Activity() {
         }
         scroll.addView(rows)
         addView(scroll,LinearLayout.LayoutParams(-1,0,1f))
-        addView(label("◇  Keyframes: "+frames.size+"     Playhead: "+clock(playhead),11,Color.LTGRAY),lp(-1,dp(25)))
+        addView(label("◇  Keyframes: "+frames.size+"     ✂ Splits: "+splitMarkers.size+"     Playhead: "+clock(playhead),11,Color.LTGRAY),lp(-1,dp(25)))
     }
     private fun toolbar() = HorizontalScrollView(this).apply {
         isHorizontalScrollBarEnabled=false
@@ -629,6 +629,7 @@ class EditorActivity : Activity() {
         }
         val videoItems = mutableListOf<EditedMediaItem>()
         var videoTotalDurationMs = 0L
+        var sequenceOffsetMs = 0L
         mediaSources.forEachIndexed { mediaIndex, raw ->
             val uri = Uri.parse(raw)
             val isVideo = contentResolver.getType(uri)?.startsWith("video/") == true
@@ -644,6 +645,7 @@ class EditorActivity : Activity() {
             } else 5000L
             val clipStart = if (mediaIndex == mediaSources.indexOf(sourceVideo)) firstClipStart else 0L
             val clipEnd = if (mediaIndex == mediaSources.indexOf(sourceVideo)) firstClipEnd else duration.coerceAtLeast(1L)
+            val clipTimelineOffset = sequenceOffsetMs
             val splitPoints = if (mediaIndex == mediaSources.indexOf(sourceVideo) && isVideo) {
                 splitMarkers.filter { it > clipStart && it < clipEnd }.distinct().sorted()
             } else emptyList()
@@ -668,7 +670,7 @@ class EditorActivity : Activity() {
                 val segmentEffects = videoEffects.toMutableList()
                 segmentEffects.add(object : MatrixTransformation {
                     override fun getMatrix(presentationTimeUs: Long): Matrix {
-                        val values = transformAt(segmentStart + presentationTimeUs / 1000L)
+                        val values = transformAt(clipTimelineOffset + segmentStart + presentationTimeUs / 1000L)
                         return Matrix().apply {
                             setScale(values.zoom.coerceIn(10, 500) / 100f, values.zoom.coerceIn(10, 500) / 100f)
                             postRotate(values.rotation.toFloat())
@@ -718,6 +720,8 @@ class EditorActivity : Activity() {
                     .build()
                 videoItems.add(item)
             }
+        }
+            sequenceOffsetMs += ((clipEnd - clipStart) / playbackSpeed.coerceIn(0.25f, 4f)).toLong()
         }
         if (videoItems.isEmpty()) {
             Toast.makeText(this, "No valid clips are available for export.", Toast.LENGTH_LONG).show()
