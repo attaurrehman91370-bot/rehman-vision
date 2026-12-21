@@ -74,6 +74,7 @@ import org.json.JSONObject
 class EditorActivity : Activity() {
     private lateinit var root: LinearLayout
     private lateinit var preview: FrameLayout
+    private var canvasContainer: FrameLayout? = null
     private var videoView: VideoView? = null
     private var imagePreviewView: ImageView? = null
     private var videoPlayer: MediaPlayer? = null
@@ -212,7 +213,9 @@ class EditorActivity : Activity() {
         preview = FrameLayout(this).apply {
             setBackgroundColor(Color.BLACK)
             contentDescription = "Video preview for "+(intent.getStringExtra(EXTRA_PROJECT_TITLE) ?: "new project")+". Playback and editing preview."
-            if (!attachMediaPreview()) addView(label("VIDEO PREVIEW  •  9:16", 13, Color.LTGRAY).apply { gravity=Gravity.CENTER })
+            canvasContainer = FrameLayout(this@EditorActivity).apply { setBackgroundColor(Color.BLACK) }
+            addView(canvasContainer, FrameLayout.LayoutParams(-1, -1, Gravity.CENTER))
+            if (!attachMediaPreview()) canvasContainer?.addView(label("VIDEO PREVIEW  •  9:16", 13, Color.LTGRAY).apply { gravity=Gravity.CENTER })
             addPreviewOverlays()
             addOnLayoutChangeListener { _, _, _, _, _, _, _, _, _ -> applyAspectRatio() }
         }
@@ -414,20 +417,20 @@ class EditorActivity : Activity() {
     private fun addPreviewOverlays() {
         overlayUri?.let { raw ->
             val bitmap=runCatching { contentResolver.openInputStream(Uri.parse(raw))?.use { android.graphics.BitmapFactory.decodeStream(it,null,android.graphics.BitmapFactory.Options().apply{inSampleSize=4}) } }.getOrNull()
-            if(bitmap!=null) preview.addView(ImageView(this).apply {
+            if(bitmap!=null) (canvasContainer ?: preview).addView(ImageView(this).apply {
                 setImageBitmap(bitmap);alpha=.75f;scaleType=ImageView.ScaleType.FIT_CENTER;contentDescription="Overlay image"
             },FrameLayout.LayoutParams(dp(120),dp(120),Gravity.TOP or Gravity.END))
         }
-        if(textOverlay.isNotBlank()) preview.addView(TextView(this).apply {
+        if(textOverlay.isNotBlank()) (canvasContainer ?: preview).addView(TextView(this).apply {
             text=textOverlay;textSize=textSizeSp.toFloat();setTextColor(Color.WHITE);setShadowLayer(4f,1f,1f,Color.BLACK)
             gravity=Gravity.CENTER;contentDescription="Text overlay: "+textOverlay
         },FrameLayout.LayoutParams(-1,dp(72),Gravity.BOTTOM or Gravity.CENTER_HORIZONTAL))
         val tint=when(filterPreset){"Warm"->0x22ff8800;"Cool"->0x220066ff;"Mono"->0x33000000;"Sepia"->0x33a56a32;else->Color.TRANSPARENT}
-        preview.addView(View(this).apply { setBackgroundColor(tint);alpha=when(fxPreset){"Flash"->.18f;"Warm Glow"->.12f;else->1f};isClickable=false },FrameLayout.LayoutParams(-1,-1))
-        if(brightness!=0) preview.addView(View(this).apply {
+        (canvasContainer ?: preview).addView(View(this).apply { setBackgroundColor(tint);alpha=when(fxPreset){"Flash"->.18f;"Warm Glow"->.12f;else->1f};isClickable=false },FrameLayout.LayoutParams(-1,-1))
+        if(brightness!=0) (canvasContainer ?: preview).addView(View(this).apply {
             setBackgroundColor(if(brightness>0)Color.WHITE else Color.BLACK);alpha=kotlin.math.abs(brightness)/300f
         },FrameLayout.LayoutParams(-1,-1))
-        if (fxPreset == "Vignette") preview.addView(object : View(this) {
+        if (fxPreset == "Vignette") (canvasContainer ?: preview).addView(object : View(this) {
             private val paint = Paint(Paint.ANTI_ALIAS_FLAG)
             override fun onDraw(canvas: Canvas) {
                 val radius = maxOf(width, height) * 0.72f
@@ -458,22 +461,15 @@ class EditorActivity : Activity() {
             canvasW = availableW
             canvasH = (availableW / ratio).toInt()
         }
-        for (index in 0 until preview.childCount) {
-            val child = preview.getChildAt(index)
-            val params = child.layoutParams as? FrameLayout.LayoutParams
-                ?: FrameLayout.LayoutParams(canvasW, canvasH)
-            params.width = canvasW
-            params.height = canvasH
-            if (params.gravity == 0) params.gravity = Gravity.CENTER
-            child.layoutParams = params
-        }
+        canvasContainer?.layoutParams = FrameLayout.LayoutParams(canvasW, canvasH, Gravity.CENTER)
     }
 
     private fun updatePreviewOverlays() {
         if(!::preview.isInitialized)return
-        preview.removeAllViews()
-        videoView?.let { (it.parent as? ViewGroup)?.removeView(it);preview.addView(it,FrameLayout.LayoutParams(-1,-1)) }
-        if (videoView == null) imagePreviewView?.let { preview.addView(it, FrameLayout.LayoutParams(-1, -1)) }
+        val target = canvasContainer ?: preview
+        target.removeAllViews()
+        videoView?.let { (it.parent as? ViewGroup)?.removeView(it);target.addView(it,FrameLayout.LayoutParams(-1,-1)) }
+        if (videoView == null) imagePreviewView?.let { target.addView(it, FrameLayout.LayoutParams(-1, -1)) }
         addPreviewOverlays()
         applyAspectRatio()
         preview.contentDescription="Video preview. Ratio "+aspectRatio+". Filter "+filterPreset+". Effect "+fxPreset
@@ -912,7 +908,7 @@ class EditorActivity : Activity() {
         val existingVideo = videoView
         if (existingVideo != null) {
             (existingVideo.parent as? ViewGroup)?.removeView(existingVideo)
-            preview.addView(existingVideo, FrameLayout.LayoutParams(-1, -1))
+            (canvasContainer ?: preview).addView(existingVideo, FrameLayout.LayoutParams(-1, -1))
             return true
         }
         val uris = intent.getStringArrayListExtra(EXTRA_MEDIA_URIS).orEmpty().map { Uri.parse(it) }
@@ -924,13 +920,13 @@ class EditorActivity : Activity() {
                 setOnCompletionListener { playhead = duration.toLong(); audioPlayer?.pause(); voicePlayer?.pause(); timeLabel?.text = clock(playhead); playButton?.text = "▶"; playButton?.contentDescription = "Play preview"; playbackHandler.removeCallbacks(playbackTicker) }
                 contentDescription = "Imported video preview"
             }
-            preview.addView(videoView, FrameLayout.LayoutParams(-1, -1))
+            (canvasContainer ?: preview).addView(videoView, FrameLayout.LayoutParams(-1, -1))
             return true
         }
         val image = uris.firstOrNull { contentResolver.getType(it)?.startsWith("image/") == true } ?: return false
         val bitmap = runCatching { contentResolver.openInputStream(image)?.use { stream -> android.graphics.BitmapFactory.decodeStream(stream, null, android.graphics.BitmapFactory.Options().apply { inSampleSize = 4 }) } }.getOrNull() ?: return false
         imagePreviewView = ImageView(this).apply { setImageBitmap(bitmap); scaleType = ImageView.ScaleType.FIT_CENTER; contentDescription = "Imported image preview" }
-        preview.addView(imagePreviewView, FrameLayout.LayoutParams(-1, -1))
+        (canvasContainer ?: preview).addView(imagePreviewView, FrameLayout.LayoutParams(-1, -1))
         return true
     }
 
@@ -987,13 +983,13 @@ class EditorActivity : Activity() {
     private fun applyFadeEffect() {
         if (!::preview.isInitialized) return
         if (fxPreset != "Fade" || trimEndMs <= trimStartMs) {
-            preview.alpha = opacity / 100f
+            (canvasContainer ?: preview).alpha = opacity / 100f
             return
         }
         val fadeMs = 500f
         val fromStart = ((playhead - trimStartMs) / fadeMs).coerceIn(0f, 1f)
         val toEnd = ((trimEndMs - playhead) / fadeMs).coerceIn(0f, 1f)
-        preview.alpha = (opacity / 100f) * minOf(fromStart, toEnd)
+        (canvasContainer ?: preview).alpha = (opacity / 100f) * minOf(fromStart, toEnd)
     }
 
     private fun applyInterpolatedTransform() {
@@ -1026,7 +1022,7 @@ class EditorActivity : Activity() {
         applyTransform()
     }
 
-    private fun applyTransform(){ if(::preview.isInitialized){preview.scaleX=scale/100f;preview.scaleY=scale/100f;preview.rotation=rotation.toFloat();preview.alpha=opacity/100f;preview.translationX=dp(xPos).toFloat();preview.translationY=dp(yPos).toFloat()} }
+    private fun applyTransform(){ val target=canvasContainer; if(target!=null){target.scaleX=scale/100f;target.scaleY=scale/100f;target.rotation=rotation.toFloat();target.alpha=opacity/100f;target.translationX=dp(xPos).toFloat();target.translationY=dp(yPos).toFloat()} }
     private fun state()=State(scale,xPos,yPos,rotation,opacity,playhead,selectedEasing,frames.toList(),trimStartMs,trimEndMs,playbackSpeed,audioVolume,audioMuted,audioUri,overlayUri,textOverlay,textSizeSp,aspectRatio,filterPreset,fxPreset,brightness,contrast,saturation,splitMarkers.toList(),voiceUri)
     private fun saveSnapshot(){undo.addLast(state());if(undo.size>40)undo.removeFirst();redo.clear()}
     private fun restore(s:State){scale=s.zoom;xPos=s.x;yPos=s.y;rotation=s.rotation;opacity=s.opacity;playhead=s.time;selectedEasing=s.easing;frames.clear();frames.addAll(s.frames);trimStartMs=s.trimStart;trimEndMs=s.trimEnd;playbackSpeed=s.speed;audioVolume=s.volume;audioMuted=s.muted;audioUri=s.audio;voiceUri=s.voice;overlayUri=s.overlay;textOverlay=s.text;textSizeSp=s.textSize;aspectRatio=s.ratio;filterPreset=s.filter;fxPreset=s.fx;brightness=s.brightness;contrast=s.contrast;saturation=s.saturation;splitMarkers.clear();splitMarkers.addAll(s.splits);saveDraft();render()}
