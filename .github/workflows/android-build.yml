@@ -42,6 +42,12 @@ jobs:
         continue-on-error: true
         run: gradle --no-daemon :app:lintDebug
 
+      - name: Print Android Lint findings for CI review
+        if: always()
+        run: |
+          REPORT="app/build/intermediates/lint_intermediate_text_report/debug/lintReportDebug/lint-results-debug.txt"
+          if [ -f "$REPORT" ]; then cat "$REPORT"; else echo "Lint report file was not generated."; fi
+
       - name: Build debug and release APKs, run unit tests, and compile instrumentation tests
         run: gradle --no-daemon :app:assembleDebug :app:assembleRelease :app:testDebugUnitTest :app:compileDebugAndroidTestKotlin
 
