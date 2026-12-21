@@ -1783,12 +1783,12 @@ class EditorActivity : Activity() {
         val dialog = AlertDialog.Builder(this).setTitle(title).setView(panel).setNegativeButton("Close", null).create()
         panel.addView(button("Retry 1080p · 30fps · H.264 (8 Mbps)", "Retry export using 1080p, 30 frames per second and 8 megabits per second") {
             dialog.dismiss()
-            exportResolution = "1080p"; exportFrameRate = 30; exportQuality = "Standard"; exportBitrateOverride = 8_000_000
+            exportResolution = "1080p"; exportFrameRate = 30; exportQuality = "Standard"; exportCodec = "H.264 Compatible"; exportBitrateOverride = 8_000_000
             saveDraft(); exportProject()
         }, lp(-1, dp(52)))
         panel.addView(button("Retry Safe Mode · 720p · 4 Mbps", "Retry export using 720p, 30 frames per second and 4 megabits per second") {
             dialog.dismiss()
-            exportResolution = "720p"; exportFrameRate = 30; exportQuality = "Standard"; exportBitrateOverride = 4_000_000
+            exportResolution = "720p"; exportFrameRate = 30; exportQuality = "Standard"; exportCodec = "H.264 Compatible"; exportBitrateOverride = 4_000_000
             saveDraft(); exportProject()
         }, lp(-1, dp(52)))
         panel.addView(button("View Error Log", "View the full export diagnostic log") { showExportLog() }, lp(-1, dp(52)))
