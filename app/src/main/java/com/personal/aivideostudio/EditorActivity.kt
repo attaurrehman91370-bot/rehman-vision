@@ -65,6 +65,7 @@ class EditorActivity : Activity() {
                 if(trimEndMs>0 && playhead>=trimEndMs){video.pause();video.seekTo(trimEndMs);audioPlayer?.pause();playbackHandler.removeCallbacks(this);playButton?.text="▶";playButton?.contentDescription="Play preview"}
                 timeLabel?.text = clock(playhead)
                 applyInterpolatedTransform()
+                applyFadeEffect()
                 playbackHandler.postDelayed(this, 250L)
             }
         }
@@ -158,6 +159,7 @@ class EditorActivity : Activity() {
             contentDescription = "Video preview for "+(intent.getStringExtra(EXTRA_PROJECT_TITLE) ?: "new project")+". Media playback is not connected yet."
             if (!attachMediaPreview()) addView(label("VIDEO PREVIEW  •  9:16", 13, Color.LTGRAY).apply { gravity=Gravity.CENTER })
             addPreviewOverlays()
+            addOnLayoutChangeListener { _, _, _, _, _, _, _, _, _ -> applyAspectRatio() }
         }
         root.addView(preview, LinearLayout.LayoutParams(-1, 0, 4f))
         root.addView(playback(), lp(-1, dp(48)))
@@ -192,7 +194,23 @@ class EditorActivity : Activity() {
         tracks.forEachIndexed { i, name ->
             val row=LinearLayout(this@EditorActivity).apply { gravity=Gravity.CENTER_VERTICAL; setPadding(dp(4),dp(2),dp(4),dp(2)); setBackgroundColor(if(i%2==0) tile else bg) }
             row.addView(label(name,10,Color.WHITE),lp(dp(112),dp(38)))
-            val clip=button(if(i==0) "Video clip   ◆" else "Add clip","$name track clip") { saveSnapshot(); announce("$name selected.") }
+            val clipTitle = when (i) {
+                0 -> if (intent.getStringArrayListExtra(EXTRA_MEDIA_URIS).orEmpty().isNotEmpty()) "Source clip ◆" else "Add video"
+                1 -> if (overlayUri != null) "Overlay image ◆" else "Add overlay"
+                2 -> if (textOverlay.isNotBlank()) "Caption ◆" else "Add text"
+                3 -> if (fxPreset != "None" || filterPreset != "Original") "Effects ◆" else "Add FX"
+                4 -> if (audioUri != null) "Music ◆" else "Add music"
+                else -> "Add voice"
+            }
+            val clip=button(clipTitle,name+" track. "+clipTitle) {
+                when(i) {
+                    0 -> openTool("Edit")
+                    1 -> openTool("Overlay")
+                    2 -> openTool("Text")
+                    3 -> openTool("FX")
+                    4,5 -> openTool("Audio")
+                }
+            }
             clip.background=shape(when(i){2->0xff3b4cca.toInt();3->0xff4c1d95.toInt();4,5->0xff0f766e.toInt();else->0xff303038.toInt()})
             row.addView(clip,lp(dp(220),dp(34)))
             rows.addView(row,lp(-1,dp(42)))
@@ -347,6 +365,7 @@ class EditorActivity : Activity() {
         preview.removeAllViews()
         videoView?.let { (it.parent as? ViewGroup)?.removeView(it);preview.addView(it,FrameLayout.LayoutParams(-1,-1)) }
         addPreviewOverlays()
+        applyAspectRatio()
         preview.contentDescription="Video preview. Ratio "+aspectRatio+". Filter "+filterPreset+". Effect "+fxPreset
     }
 
@@ -493,6 +512,18 @@ class EditorActivity : Activity() {
         playButton?.text = if (video.isPlaying) "Ⅱ" else "▶"
         playButton?.contentDescription = if (video.isPlaying) "Pause preview" else "Play preview"
         announce(if (video.isPlaying) "Preview playing" else "Preview paused")
+    }
+
+    private fun applyFadeEffect() {
+        if (!::preview.isInitialized) return
+        if (fxPreset != "Fade" || trimEndMs <= trimStartMs) {
+            preview.alpha = opacity / 100f
+            return
+        }
+        val fadeMs = 500f
+        val fromStart = ((playhead - trimStartMs) / fadeMs).coerceIn(0f, 1f)
+        val toEnd = ((trimEndMs - playhead) / fadeMs).coerceIn(0f, 1f)
+        preview.alpha = (opacity / 100f) * minOf(fromStart, toEnd)
     }
 
     private fun applyInterpolatedTransform() {
