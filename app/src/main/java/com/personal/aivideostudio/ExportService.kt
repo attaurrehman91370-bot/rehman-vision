@@ -161,11 +161,17 @@ class ExportService : Service() {
     }
 
     override fun onDestroy() {
-        handler.removeCallbacks(progressTask)
-        super.onDestroy()
+        try { handler.removeCallbacks(progressTask) }
+        catch (failure: Throwable) { recordFailure("EXPORT SERVICE DESTROY", failure) }
+        try { super.onDestroy() }
+        catch (failure: Throwable) { recordFailure("EXPORT SERVICE SUPER DESTROY", failure) }
     }
 
-    override fun onBind(intent: Intent?): IBinder? = null
+    override fun onBind(intent: Intent?): IBinder? = try { null }
+    catch (failure: Throwable) {
+        recordFailure("EXPORT SERVICE BIND", failure)
+        null
+    }
 
     companion object {
         private const val CHANNEL_ID = "vcs_export"
