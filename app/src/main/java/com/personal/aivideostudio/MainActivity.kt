@@ -3,192 +3,224 @@ package com.personal.aivideostudio
 import android.app.Activity
 import android.graphics.Color
 import android.graphics.drawable.GradientDrawable
-import android.os.Build
 import android.os.Bundle
+import android.view.Gravity
 import android.view.HapticFeedbackConstants
 import android.view.View
 import android.view.ViewGroup
-import android.view.WindowManager
 import android.widget.Button
+import android.widget.FrameLayout
+import android.widget.HorizontalScrollView
 import android.widget.LinearLayout
+import android.widget.SeekBar
 import android.widget.TextView
-import androidx.core.view.ViewCompat
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
+import androidx.core.view.ViewCompat
+import org.json.JSONArray
+import org.json.JSONObject
 
 class MainActivity : Activity() {
-
-    private enum class Screen {
-        HOME,
-        EDITOR,
-        SETTINGS
-    }
-
-    private lateinit var screenContainer: LinearLayout
-    private var currentScreen = Screen.HOME
-
-    companion object {
-        private const val MIN_TOUCH_TARGET_DP = 48
-    }
+    private lateinit var root: LinearLayout
+    private lateinit var preview: FrameLayout
+    private var playhead = 0L
+    private var scale = 100
+    private var xPos = 0
+    private var yPos = 0
+    private var rotation = 0
+    private var opacity = 100
+    private var step = 1
+    private var sheet: LinearLayout? = null
+    private val frames = mutableListOf<Frame>()
+    private val undo = ArrayDeque<State>()
+    private val redo = ArrayDeque<State>()
+    private val tracks = listOf("Main Video", "Overlay / PiP", "Text / Captions", "FX", "Music", "SFX / Voiceover")
+    data class Frame(val time: Long, val zoom: Int, val x: Int, val y: Int, val rotation: Int, val opacity: Int, val easing: String)
+    data class State(val zoom: Int, val x: Int, val y: Int, val rotation: Int, val opacity: Int, val time: Long, val frames: List<Frame>)
+    private val bg = 0xff0c0c0f.toInt()
+    private val tile = 0xff17171c.toInt()
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-
         window.statusBarColor = Color.BLACK
         window.navigationBarColor = Color.BLACK
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-            window.isStatusBarContrastEnforced = false
-            window.isNavigationBarContrastEnforced = false
-        }
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
-            val attributes = window.attributes
-            attributes.layoutInDisplayCutoutMode =
-                WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES
-            window.attributes = attributes
-        }
-
         WindowCompat.setDecorFitsSystemWindows(window, false)
         WindowCompat.getInsetsController(window, window.decorView).apply {
             isAppearanceLightStatusBars = false
             isAppearanceLightNavigationBars = false
         }
-
-        screenContainer = LinearLayout(this).apply {
+        loadDraft()
+        root = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             setBackgroundColor(Color.BLACK)
-            setPadding(dp(24), dp(24), dp(24), dp(24))
-            contentDescription = getString(R.string.app_name)
+            setPadding(dp(8), dp(6), dp(8), dp(6))
         }
-
-        setContentView(screenContainer)
-
-        ViewCompat.setOnApplyWindowInsetsListener(screenContainer) { view, insets ->
-            val safeInsets = insets.getInsets(
-                WindowInsetsCompat.Type.systemBars() or
-                    WindowInsetsCompat.Type.displayCutout()
-            )
-            view.setPadding(
-                dp(24) + safeInsets.left,
-                dp(24) + safeInsets.top,
-                dp(24) + safeInsets.right,
-                dp(24) + safeInsets.bottom
-            )
-            insets
+        setContentView(root)
+        ViewCompat.setOnApplyWindowInsetsListener(root) { v, ins ->
+            val b = ins.getInsets(WindowInsetsCompat.Type.systemBars())
+            v.setPadding(dp(8)+b.left, dp(6)+b.top, dp(8)+b.right, dp(6)+b.bottom)
+            ins
         }
-
-        renderScreen()
+        render()
     }
 
-    private fun renderScreen() {
-        screenContainer.removeAllViews()
-
-        val titleText = when (currentScreen) {
-            Screen.HOME -> getString(R.string.home_title)
-            Screen.EDITOR -> getString(R.string.editor_title)
-            Screen.SETTINGS -> getString(R.string.settings_title)
+    private fun render() {
+        root.removeAllViews()
+        root.addView(topBar(), lp(-1, dp(46)))
+        preview = FrameLayout(this).apply {
+            setBackgroundColor(Color.BLACK)
+            contentDescription = "Video preview, portrait 9 by 16. No media loaded."
+            addView(label("VIDEO PREVIEW  •  9:16", 13, Color.LTGRAY).apply { gravity=Gravity.CENTER })
         }
+        root.addView(preview, LinearLayout.LayoutParams(-1, 0, 4f))
+        root.addView(playback(), lp(-1, dp(48)))
+        root.addView(timeline(), LinearLayout.LayoutParams(-1, 0, 3.2f))
+        root.addView(toolbar(), lp(-1, dp(52)))
+        sheet?.let { root.addView(it, LinearLayout.LayoutParams(-1, 0, 3f)) }
+        applyTransform()
+    }
 
-        val placeholderText = when (currentScreen) {
-            Screen.HOME -> getString(R.string.home_placeholder)
-            Screen.EDITOR -> getString(R.string.editor_placeholder)
-            Screen.SETTINGS -> getString(R.string.settings_placeholder)
+    private fun topBar() = LinearLayout(this).apply {
+        gravity=Gravity.CENTER_VERTICAL
+        addView(button("Export", "Export project") { announce("Export will be connected in the export stage.") }, LinearLayout.LayoutParams(0,dp(44),1f))
+        addView(label("1080p · 30fps ▾",13,Color.WHITE).apply { gravity=Gravity.CENTER }, LinearLayout.LayoutParams(0,-1,2f))
+        addView(button("✕","Close editor and save draft") { saveDraft(); announce("Draft saved.") }, LinearLayout.LayoutParams(0,dp(44),1f))
+    }
+    private fun playback() = LinearLayout(this).apply {
+        gravity=Gravity.CENTER_VERTICAL; setBackgroundColor(bg)
+        addView(label(clock(playhead),12,Color.WHITE),LinearLayout.LayoutParams(0,-1,1f))
+        addView(button("−1s","Move playhead back one second"){ move(-1000) },lp(dp(48),dp(42)))
+        addView(button("▶","Play preview"){ announce("Import a video to start preview playback.") },lp(dp(48),dp(42)))
+        addView(button("+1s","Move playhead forward one second"){ move(1000) },lp(dp(48),dp(42)))
+        addView(button("↶","Undo"){ undoEdit() },lp(dp(42),dp(42)))
+        addView(button("↷","Redo"){ redoEdit() },lp(dp(42),dp(42)))
+    }
+    private fun timeline() = LinearLayout(this).apply {
+        orientation=LinearLayout.VERTICAL; setBackgroundColor(bg)
+        addView(label("TIMELINE   −1s   −0.1s   +0.1s   +1s",11,Color.LTGRAY).apply { setPadding(dp(6),dp(5),0,dp(4)) },lp(-1,dp(28)))
+        val scroll=HorizontalScrollView(this@MainActivity).apply { isHorizontalScrollBarEnabled=true }
+        val rows=LinearLayout(this@MainActivity).apply { orientation=LinearLayout.VERTICAL }
+        tracks.forEachIndexed { i, name ->
+            val row=LinearLayout(this@MainActivity).apply { gravity=Gravity.CENTER_VERTICAL; setPadding(dp(4),dp(2),dp(4),dp(2)); setBackgroundColor(if(i%2==0) tile else bg) }
+            row.addView(label(name,10,Color.WHITE),lp(dp(112),dp(38)))
+            val clip=button(if(i==0) "Video clip   ◆" else "Add clip","$name track clip") { saveSnapshot(); announce("$name selected.") }
+            clip.background=shape(when(i){2->0xff3b4cca.toInt();3->0xff4c1d95.toInt();4,5->0xff0f766e.toInt();else->0xff303038.toInt()})
+            row.addView(clip,lp(dp(220),dp(34)))
+            rows.addView(row,lp(-1,dp(42)))
         }
-
-        val title = TextView(this).apply {
-            text = titleText
-            textSize = 24f
-            setTextColor(Color.WHITE)
-            contentDescription = titleText
-            importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_YES
-        }
-
-        val placeholder = TextView(this).apply {
-            text = placeholderText
-            textSize = 16f
-            setTextColor(Color.LTGRAY)
-            contentDescription = placeholderText
-            setPadding(0, dp(20), 0, dp(20))
-        }
-
-        screenContainer.addView(
-            title,
-            LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT,
-                ViewGroup.LayoutParams.WRAP_CONTENT
-            )
-        )
-        screenContainer.addView(
-            placeholder,
-            LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT,
-                ViewGroup.LayoutParams.WRAP_CONTENT
-            )
-        )
-
-        when (currentScreen) {
-            Screen.HOME -> {
-                addActionButton(R.string.open_editor, "Open Editor") {
-                    navigateTo(Screen.EDITOR)
-                }
-                addActionButton(R.string.open_settings, "Open Settings") {
-                    navigateTo(Screen.SETTINGS)
-                }
+        scroll.addView(rows)
+        addView(scroll,LinearLayout.LayoutParams(-1,0,1f))
+        addView(label("◇  Keyframes: "+frames.size+"     Playhead: "+clock(playhead),11,Color.LTGRAY),lp(-1,dp(25)))
+    }
+    private fun toolbar() = HorizontalScrollView(this).apply {
+        isHorizontalScrollBarEnabled=false
+        addView(LinearLayout(this@MainActivity).apply {
+            gravity=Gravity.CENTER_VERTICAL
+            listOf("Edit","Split","Keyframe ◇","Audio","Text","Overlay","FX","Filter","Adjust","Ratio","Speed").forEach { name ->
+                addView(button(name,"$name tool") {
+                    when(name) { "Split" -> split(); "Keyframe ◇" -> openSheet(); else -> announce("$name controls are staged for the next tool implementation.") }
+                },lp(dp(if(name=="Keyframe ◇") 100 else 72),dp(44)))
             }
-            Screen.EDITOR, Screen.SETTINGS -> {
-                addActionButton(R.string.back_to_home, "Back to Home") {
-                    navigateTo(Screen.HOME)
-                }
-            }
-        }
-
-        screenContainer.announceForAccessibility(titleText)
+        })
     }
 
-    private fun addActionButton(
-        labelResource: Int,
-        accessibilityLabel: String,
-        action: () -> Unit
-    ) {
-        val button = Button(this).apply {
-            text = getString(labelResource)
-            contentDescription = accessibilityLabel
-            isAllCaps = false
-            minHeight = dp(MIN_TOUCH_TARGET_DP)
-            minWidth = dp(MIN_TOUCH_TARGET_DP)
-            setTextColor(Color.WHITE)
-            background = GradientDrawable().apply {
-                setColor(Color.BLACK)
-                setStroke(dp(1), Color.DKGRAY)
-                cornerRadius = dp(8).toFloat()
-            }
-            setOnClickListener {
-                performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
-                action()
-            }
-        }
-
-        val params = LinearLayout.LayoutParams(
-            ViewGroup.LayoutParams.MATCH_PARENT,
-            dp(MIN_TOUCH_TARGET_DP)
-        )
-        params.topMargin = dp(12)
-        screenContainer.addView(button, params)
+    private fun openSheet() {
+        sheet?.let { root.removeView(it); sheet=null; render(); return }
+        val p=LinearLayout(this).apply { orientation=LinearLayout.VERTICAL; setPadding(dp(7),dp(5),dp(7),dp(5)); setBackgroundColor(tile) }
+        p.addView(LinearLayout(this).apply {
+            gravity=Gravity.CENTER_VERTICAL
+            addView(button("Reset","Reset values"){ saveSnapshot(); scale=100;xPos=0;yPos=0;rotation=0;opacity=100;refreshSheet() },LinearLayout.LayoutParams(0,dp(40),1f))
+            addView(label("KEYFRAME",14,Color.WHITE).apply{gravity=Gravity.CENTER},LinearLayout.LayoutParams(0,dp(40),2f))
+            addView(button("Done","Close keyframe panel"){ closeSheet() },LinearLayout.LayoutParams(0,dp(40),1f))
+        },lp(-1,dp(42)))
+        p.addView(LinearLayout(this).apply {
+            gravity=Gravity.CENTER
+            listOf(1,5,10).forEach { n -> addView(button("$n%","Set step to $n percent"){step=n;refreshSheet()},lp(dp(72),dp(38))) }
+        },lp(-1,dp(40)))
+        p.addView(control("Zoom",scale,"%",10,500){scale=it})
+        p.addView(control("X Position",xPos,"",-100,100){xPos=it})
+        p.addView(control("Y Position",yPos,"",-100,100){yPos=it})
+        p.addView(control("Rotation",rotation,"°",-180,180){rotation=it})
+        p.addView(control("Opacity",opacity,"%",0,100){opacity=it})
+        p.addView(LinearLayout(this).apply {
+            gravity=Gravity.CENTER
+            addView(button("Prev ◇","Previous keyframe"){seekFrame(-1)},lp(dp(82),dp(40)))
+            addView(button("Add / Remove","Toggle keyframe"){toggleFrame()},lp(dp(116),dp(40)))
+            addView(button("Next ◇","Next keyframe"){seekFrame(1)},lp(dp(82),dp(40)))
+        },lp(-1,dp(42)))
+        p.addView(LinearLayout(this).apply {
+            gravity=Gravity.CENTER
+            listOf("Linear","Ease In","Ease Out").forEach { e -> addView(button(e,"$e interpolation"){setEasing(e)},lp(dp(88),dp(38))) }
+        },lp(-1,dp(40)))
+        sheet=p
+        render()
     }
 
-    private fun navigateTo(screen: Screen) {
-        currentScreen = screen
-        renderScreen()
+    private fun control(name:String,value:Int,unit:String,min:Int,max:Int,change:(Int)->Unit):View {
+        val box=LinearLayout(this).apply { orientation=LinearLayout.VERTICAL; setPadding(dp(2),dp(1),dp(2),dp(1)) }
+        val readout=label("$name: $value$unit",11,Color.WHITE)
+        box.addView(readout,lp(-1,dp(19)))
+        box.addView(SeekBar(this).apply {
+            this.max=max-min; progress=value-min; contentDescription="$name slider"
+            setOnSeekBarChangeListener(object:SeekBar.OnSeekBarChangeListener {
+                override fun onProgressChanged(s:SeekBar?,v:Int,user:Boolean) { if(user){saveSnapshot();change(min+v);readout.text="$name: "+(min+v)+unit;applyTransform();announce("$name "+(min+v)+unit)} }
+                override fun onStartTrackingTouch(s:SeekBar?) {}
+                override fun onStopTrackingTouch(s:SeekBar?) { saveDraft() }
+            })
+        },lp(-1,dp(30)))
+        box.addView(LinearLayout(this).apply {
+            gravity=Gravity.CENTER
+            addView(button("−","Decrease $name"){saveSnapshot();change((value-step).coerceAtLeast(min));refreshSheet();applyTransform()},LinearLayout.LayoutParams(0,dp(38),1f))
+            addView(button("+","Increase $name"){saveSnapshot();change((value+step).coerceAtMost(max));refreshSheet();applyTransform()},LinearLayout.LayoutParams(0,dp(38),1f))
+        },lp(-1,dp(38)))
+        return box
     }
-
-    @Deprecated("Deprecated in Android API 33; retained for broad platform compatibility.")
-    override fun onBackPressed() {
-        if (currentScreen != Screen.HOME) {
-            navigateTo(Screen.HOME)
-        } else {
-            super.onBackPressed()
-        }
+    private fun refreshSheet(){ sheet=null; openSheet() }
+    private fun closeSheet(){ sheet?.let{root.removeView(it)};sheet=null;render();announce("Keyframe controls closed.") }
+    private fun toggleFrame(){
+        saveSnapshot()
+        val index=frames.indexOfFirst{it.time==playhead}
+        if(index>=0) frames.removeAt(index) else frames.add(Frame(playhead,scale,xPos,yPos,rotation,opacity,"Linear"))
+        frames.sortBy{it.time};saveDraft();announce(if(index>=0)"Keyframe removed" else "Keyframe added");refreshSheet()
     }
-
-    private fun dp(value: Int): Int =
-        (value * resources.displayMetrics.density).toInt()
+    private fun seekFrame(direction:Int){
+        val f=if(direction<0) frames.filter{it.time<playhead}.maxByOrNull{it.time} else frames.filter{it.time>playhead}.minByOrNull{it.time}
+        if(f==null){announce("No more keyframes");return}
+        playhead=f.time;scale=f.zoom;xPos=f.x;yPos=f.y;rotation=f.rotation;opacity=f.opacity;applyTransform();refreshSheet()
+    }
+    private fun setEasing(e:String){
+        val i=frames.indexOfFirst{it.time==playhead}
+        if(i>=0) frames[i]=frames[i].copy(easing=e)
+        saveDraft();announce("$e interpolation selected")
+    }
+    private fun split(){ saveSnapshot(); announce("Split point marked at "+clock(playhead)+". Media clip splitting requires an imported source clip.") ; performHapticFeedback(HapticFeedbackConstants.LONG_PRESS) }
+    private fun move(delta:Long){ playhead=(playhead+delta).coerceAtLeast(0);saveDraft();announce("Playhead "+clock(playhead)) }
+    private fun applyTransform(){ if(::preview.isInitialized){preview.scaleX=scale/100f;preview.scaleY=scale/100f;preview.rotation=rotation.toFloat();preview.alpha=opacity/100f;preview.translationX=dp(xPos).toFloat();preview.translationY=dp(yPos).toFloat()} }
+    private fun state()=State(scale,xPos,yPos,rotation,opacity,playhead,frames.toList())
+    private fun saveSnapshot(){undo.addLast(state());if(undo.size>40)undo.removeFirst();redo.clear()}
+    private fun restore(s:State){scale=s.zoom;xPos=s.x;yPos=s.y;rotation=s.rotation;opacity=s.opacity;playhead=s.time;frames.clear();frames.addAll(s.frames);saveDraft();render()}
+    private fun undoEdit(){if(undo.isNotEmpty()){redo.addLast(state());restore(undo.removeLast())}}
+    private fun redoEdit(){if(redo.isNotEmpty()){undo.addLast(state());restore(redo.removeLast())}}
+    private fun saveDraft(){
+        val a=JSONArray()
+        frames.forEach{a.put(JSONObject().put("timeMs",it.time).put("scale",it.zoom).put("posX",it.x).put("posY",it.y).put("rotation",it.rotation).put("opacity",it.opacity).put("easing",it.easing))}
+        getSharedPreferences("vcs_editor_draft",MODE_PRIVATE).edit().putString("keyframes",a.toString()).putLong("playhead",playhead).putInt("scale",scale).putInt("x",xPos).putInt("y",yPos).putInt("rotation",rotation).putInt("opacity",opacity).apply()
+    }
+    private fun loadDraft(){
+        val p=getSharedPreferences("vcs_editor_draft",MODE_PRIVATE)
+        playhead=p.getLong("playhead",0);scale=p.getInt("scale",100);xPos=p.getInt("x",0);yPos=p.getInt("y",0);rotation=p.getInt("rotation",0);opacity=p.getInt("opacity",100)
+        runCatching{val a=JSONArray(p.getString("keyframes","[]"));for(i in 0 until a.length()){val o=a.getJSONObject(i);frames.add(Frame(o.getLong("timeMs"),o.getInt("scale"),o.getInt("posX"),o.getInt("posY"),o.getInt("rotation"),o.getInt("opacity"),o.optString("easing","Linear")))}}
+    }
+    private fun button(text:String,desc:String,click:()->Unit)=Button(this).apply{
+        this.text=text;contentDescription=desc;isAllCaps=false;textSize=11f;minHeight=dp(38);minWidth=dp(48);setTextColor(Color.WHITE);background=shape(tile)
+        setOnClickListener{performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK);click()}
+    }
+    private fun label(text:String,size:Int,color:Int)=TextView(this).apply{this.text=text;textSize=size.toFloat();setTextColor(color);contentDescription=text}
+    private fun shape(color:Int)=GradientDrawable().apply{setColor(color);cornerRadius=dp(7).toFloat()}
+    private fun lp(w:Int,h:Int)=LinearLayout.LayoutParams(w,h)
+    private fun dp(v:Int)=(v*resources.displayMetrics.density).toInt()
+    private fun clock(ms:Long)=String.format("%02d:%02d.%03d",ms/60000,(ms/1000)%60,ms%1000)
+    private fun announce(s:String){root.announceForAccessibility(s)}
+    override fun onPause(){saveDraft();super.onPause()}
+    override fun onBackPressed(){if(sheet!=null)closeSheet()else{saveDraft();super.onBackPressed()}}
 }
