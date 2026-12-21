@@ -1,6 +1,8 @@
 package com.personal.aivideostudio
 
 import android.app.Activity
+import android.animation.ObjectAnimator
+import kotlin.random.Random
 import android.Manifest
 import android.content.pm.PackageManager
 import android.media.MediaRecorder
@@ -106,6 +108,7 @@ class EditorActivity : Activity() {
     private var audioUri: String? = null
     private var overlayUri: String? = null
     private var overlayVideoView: VideoView? = null
+    private var shakeAnimator: ObjectAnimator? = null
     private var textOverlay = ""
     private var textSizeSp = 22
     private var trimStartMs = 0
@@ -790,6 +793,8 @@ class EditorActivity : Activity() {
 
     private fun addPreviewOverlays() {
         flashOverlay = null
+        shakeAnimator?.cancel();shakeAnimator=null
+        if(fxPreset=="Shake"&&canvasContainer!=null){shakeAnimator=ObjectAnimator.ofFloat(canvasContainer,View.TRANSLATION_X,-dp(4).toFloat(),dp(4).toFloat()).apply{duration=90;repeatMode=android.animation.ValueAnimator.REVERSE;repeatCount=android.animation.ValueAnimator.INFINITE;start()}}
         if(Build.VERSION.SDK_INT>=31)canvasContainer?.setRenderEffect(if(fxPreset=="Blur")RenderEffect.createBlurEffect(7f,7f,Shader.TileMode.CLAMP) else null)
         overlayUri?.let { raw ->
             val overlayType=contentResolver.getType(Uri.parse(raw))?: ""
@@ -827,6 +832,7 @@ class EditorActivity : Activity() {
         val tint=when(filterPreset){"Warm"->Color.argb((34*intensity/100).coerceAtLeast(0),255,136,0);"Cool"->Color.argb(34*intensity/100,0,102,255);"Mono"->Color.argb(51*intensity/100,0,0,0);"Sepia"->Color.argb(51*intensity/100,165,106,50);else->Color.TRANSPARENT}
         (canvasContainer ?: preview).addView(View(this).apply { setBackgroundColor(tint);alpha=if(fxPreset=="Warm Glow") .12f else 1f;isClickable=false },FrameLayout.LayoutParams(-1,-1))
         if(fxPreset=="Light Leak")(canvasContainer?:preview).addView(View(this).apply{background=GradientDrawable(GradientDrawable.Orientation.TL_BR,intArrayOf(0x88ffb347.toInt(),0x00ff6b00,0x00000000));isClickable=false},FrameLayout.LayoutParams(-1,-1))
+        if(fxPreset=="Grain"){val noise=Bitmap.createBitmap(96,160,Bitmap.Config.ARGB_8888);val pixels=IntArray(96*160){val n=Random.nextInt(80,220);Color.argb(40,n,n,n)};noise.setPixels(pixels,0,96,0,0,96,160);(canvasContainer?:preview).addView(ImageView(this).apply{setImageBitmap(noise);alpha=.25f;scaleType=ImageView.ScaleType.FIT_XY;contentDescription="Film grain effect"},FrameLayout.LayoutParams(-1,-1))}
         if(fxPreset=="Glitch"){for(i in 0..3)(canvasContainer?:preview).addView(View(this).apply{setBackgroundColor(if(i%2==0)0x22ff0000 else 0x2200ffff);isClickable=false},FrameLayout.LayoutParams(-1,dp(3),Gravity.TOP or Gravity.START).apply{topMargin=dp(i*28+18)})}
         if (fxPreset == "Flash") {
             flashOverlay = View(this).apply { setBackgroundColor(Color.WHITE); alpha = 0f; isClickable = false }
@@ -920,6 +926,7 @@ class EditorActivity : Activity() {
         else { outputHeight = baseSize; outputWidth = (baseSize * ratio).toInt() }
         videoEffects.add(Presentation.createForWidthAndHeight(outputWidth, outputHeight, Presentation.LAYOUT_SCALE_TO_FIT))
         if (filterPreset == "Mono") videoEffects.add(RgbFilter.createGrayscaleFilter())
+        if (filterPreset == "Vivid") videoEffects.add(HslAdjustment.Builder().adjustSaturation(35f).build())
         if (contrast != 100 || saturation != 100 || brightness != 0) {
             videoEffects.add(HslAdjustment.Builder()
                 .adjustSaturation((saturation - 100).coerceIn(-100, 100).toFloat())
@@ -946,7 +953,7 @@ class EditorActivity : Activity() {
                     color = Color.WHITE
                     textSize = textSizeSp.coerceIn(12, 64) * 2.2f
                     typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
-                    setShadowLayer(8f, 2f, 2f, Color.BLACK)
+                    setShadowLayer(if(fxPreset=="Neon Glow")18f else 8f,2f,2f,if(fxPreset=="Neon Glow")Color.CYAN else Color.BLACK)
                     textAlign = Paint.Align.CENTER
                 }
                 val lines = textOverlay.lines().take(4)
@@ -956,10 +963,11 @@ class EditorActivity : Activity() {
             }
             overlays.add(BitmapOverlay.createStaticBitmapOverlay(textBitmap))
         }
+        val tintIntensity=toolSettings.optInt("filter.intensity",100).coerceIn(0,100)
         val tintColor = when (filterPreset) {
-            "Warm" -> 0x33ff8800
-            "Cool" -> 0x330066ff
-            "Sepia" -> 0x33a56a32
+            "Warm" -> Color.argb(51*tintIntensity/100,255,136,0)
+            "Cool" -> Color.argb(51*tintIntensity/100,0,102,255)
+            "Sepia" -> Color.argb(51*tintIntensity/100,165,106,50)
             else -> 0
         }
         if (tintColor != 0 || fxPreset == "Warm Glow") {
@@ -967,6 +975,9 @@ class EditorActivity : Activity() {
             Canvas(tintBitmap).drawColor(if (tintColor != 0) tintColor else 0x22ffbb55)
             overlays.add(BitmapOverlay.createStaticBitmapOverlay(tintBitmap))
         }
+        if(fxPreset=="Light Leak"){val leak=Bitmap.createBitmap(1080,1920,Bitmap.Config.ARGB_8888);val paint=Paint(Paint.ANTI_ALIAS_FLAG).apply{shader=android.graphics.LinearGradient(0f,0f,1080f,1920f,intArrayOf(0x77ffb347,0x22ff6b00,0x00000000),null,Shader.TileMode.CLAMP)};Canvas(leak).drawRect(0f,0f,1080f,1920f,paint);overlays.add(BitmapOverlay.createStaticBitmapOverlay(leak))}
+        if(fxPreset=="Glitch"){val glitch=Bitmap.createBitmap(1080,1920,Bitmap.Config.ARGB_8888);val c=Canvas(glitch);val p=Paint(Paint.ANTI_ALIAS_FLAG);for(y in 100..1800 step 170){p.color=0x33ff0000;c.drawRect(0f,y.toFloat(),1080f,(y+5).toFloat(),p);p.color=0x3300ffff;c.drawRect(40f,y+9f,1080f,y+13f,p)};overlays.add(BitmapOverlay.createStaticBitmapOverlay(glitch))}
+        if(fxPreset=="Grain"){val grain=Bitmap.createBitmap(270,480,Bitmap.Config.ARGB_8888);val noise=IntArray(270*480){val n=Random.nextInt(50,240);Color.argb(38,n,n,n)};grain.setPixels(noise,0,270,0,0,270,480);overlays.add(BitmapOverlay.createStaticBitmapOverlay(Bitmap.createScaledBitmap(grain,1080,1920,false)))}
         if (fxPreset == "Vignette") {
             val vignetteBitmap = Bitmap.createBitmap(1080, 1920, Bitmap.Config.ARGB_8888)
             val vignettePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
