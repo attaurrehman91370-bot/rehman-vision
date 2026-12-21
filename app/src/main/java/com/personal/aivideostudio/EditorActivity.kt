@@ -116,17 +116,34 @@ class EditorActivity : Activity() {
     private var playButton: Button? = null
     private var timeLabel: TextView? = null
     private val playbackHandler = Handler(Looper.getMainLooper())
+    private var previewMediaUris: List<Uri> = emptyList()
+    private var currentPreviewIndex = 0
+    private var previewPlaying = false
+    private var imagePreviewStartedAt = 0L
+    private var imagePreviewBaseTime = 0L
+    private var currentClipTimelineStartMs = 0L
+    private var currentPreviewSourceStartMs = 0L
+    private val imagePreviewDurationMs = 5000L
     private val playbackTicker = object : Runnable {
         override fun run() {
+            if (!previewPlaying) return
             val video = videoView
-            if (video != null && video.isPlaying) {
-                playhead = video.currentPosition.toLong()
-                if(trimEndMs>0 && playhead>=trimEndMs){video.pause();video.seekTo(trimEndMs);audioPlayer?.pause();playbackHandler.removeCallbacks(this);playButton?.text="▶";playButton?.contentDescription="Play preview"}
-                timeLabel?.text = clock(playhead)
-                applyInterpolatedTransform()
-                applyFadeEffect()
-                playbackHandler.postDelayed(this, 250L)
+            if (video?.isPlaying == true) {
+                playhead = currentClipTimelineStartMs + (video.currentPosition - currentPreviewSourceStartMs).coerceAtLeast(0)
+            } else if (imagePreviewView != null) {
+                playhead = imagePreviewBaseTime + (android.os.SystemClock.elapsedRealtime() - imagePreviewStartedAt)
+                if (playhead >= imagePreviewBaseTime + imagePreviewDurationMs) {
+                    advancePreviewMedia()
+                    return
+                }
+            } else {
+                previewPlaying = false
+                return
             }
+            timeLabel?.text = clock(playhead)
+            applyInterpolatedTransform()
+            applyFadeEffect()
+            playbackHandler.postDelayed(this, 200L)
         }
     }
     private var screen = "editor"
@@ -967,69 +984,158 @@ class EditorActivity : Activity() {
         val lower = trimStartMs.toLong().coerceAtLeast(0L)
         val upper = trimEndMs.takeIf { it > 0 }?.toLong() ?: Long.MAX_VALUE
         playhead = (playhead + delta).coerceIn(lower, upper)
-        videoView?.seekTo(playhead.toInt())
-        audioPlayer?.let { runCatching { it.seekTo((playhead - lower).coerceAtLeast(0).toInt()) } }
-        voicePlayer?.let { runCatching { it.seekTo((playhead - lower).coerceAtLeast(0).toInt()) } }
+        if (currentPreviewIndex == 0 && videoView != null) {
+            videoView?.seekTo((playhead + currentPreviewSourceStartMs).toInt())
+        } else if (imagePreviewView != null) {
+            imagePreviewBaseTime = playhead
+            imagePreviewStartedAt = android.os.SystemClock.elapsedRealtime()
+        }
+        audioPlayer?.let { runCatching { it.seekTo((playhead - currentClipTimelineStartMs).coerceAtLeast(0).toInt()) } }
+        voicePlayer?.let { runCatching { it.seekTo((playhead - currentClipTimelineStartMs).coerceAtLeast(0).toInt()) } }
         timeLabel?.text=clock(playhead);applyInterpolatedTransform();applyFadeEffect();saveDraft();announce("Playhead "+clock(playhead))
     }
     private fun attachMediaPreview(): Boolean {
-        val existingVideo = videoView
-        if (existingVideo != null) {
-            (existingVideo.parent as? ViewGroup)?.removeView(existingVideo)
-            (canvasContainer ?: preview).addView(existingVideo, FrameLayout.LayoutParams(-1, -1))
-            return true
-        }
-        val uris = intent.getStringArrayListExtra(EXTRA_MEDIA_URIS).orEmpty().map { Uri.parse(it) }
-        val firstMedia = uris.firstOrNull() ?: return false
-        val firstType = contentResolver.getType(firstMedia) ?: ""
-        if (firstType.startsWith("video/")) {
-            videoView = VideoView(this).apply {
-                setVideoURI(firstMedia)
-                setOnPreparedListener { mp ->
-                    mp.isLooping = false
-                    videoPlayer = mp
-                    mp.setVolume(if (audioMuted) 0f else 1f, if (audioMuted) 0f else 1f)
-                    val d = mp.duration.coerceAtLeast(0)
-                    if (trimEndMs <= 0 || trimEndMs > d) trimEndMs = d
-                    this@EditorActivity.videoView?.seekTo(playhead.coerceIn(trimStartMs.toLong(), trimEndMs.toLong()).toInt())
-                    runCatching { mp.playbackParams = PlaybackParams().setSpeed(playbackSpeed) }
-                }
-                setOnCompletionListener { playhead = duration.toLong(); audioPlayer?.pause(); voicePlayer?.pause(); timeLabel?.text = clock(playhead); playButton?.text = "▶"; playButton?.contentDescription = "Play preview"; playbackHandler.removeCallbacks(playbackTicker) }
-                contentDescription = "Imported video preview"
+        previewMediaUris = intent.getStringArrayListExtra(EXTRA_MEDIA_URIS).orEmpty()
+            .map { Uri.parse(it) }
+            .filter { uri ->
+                val type = contentResolver.getType(uri) ?: ""
+                type.startsWith("video/") || type.startsWith("image/")
             }
-            (canvasContainer ?: preview).addView(videoView, FrameLayout.LayoutParams(-1, -1))
-            return true
+        if (previewMediaUris.isEmpty()) return false
+        currentPreviewIndex = currentPreviewIndex.coerceIn(0, previewMediaUris.lastIndex)
+        return displayPreviewMedia(currentPreviewIndex, false, false)
+    }
+
+    private fun displayPreviewMedia(index: Int, autoplay: Boolean, refreshOverlays: Boolean = true): Boolean {
+        if (index !in previewMediaUris.indices) return false
+        val uri = previewMediaUris[index]
+        val type = contentResolver.getType(uri) ?: return false
+        val target = canvasContainer ?: preview
+        videoView?.pause()
+        target.removeAllViews()
+        imagePreviewView = null
+        if (type.startsWith("video/")) {
+            val playerView = videoView ?: VideoView(this).also { videoView = it }
+            (playerView.parent as? ViewGroup)?.removeView(playerView)
+            playerView.setVideoURI(uri)
+            playerView.setOnPreparedListener { mp ->
+                mp.isLooping = false
+                videoPlayer = mp
+                mp.setVolume(if (audioMuted) 0f else 1f, if (audioMuted) 0f else 1f)
+                val duration = mp.duration.coerceAtLeast(1)
+                val firstVideo = previewMediaUris.take(index).none { contentResolver.getType(it)?.startsWith("video/") == true }
+                currentPreviewSourceStartMs = if (index == 0 && firstVideo) trimStartMs.toLong() else 0L
+                if (index == 0 && trimEndMs <= 0) trimEndMs = duration
+                val startAt = if (index == 0) trimStartMs else 0
+                playerView.seekTo(startAt.coerceIn(0, duration - 1))
+                runCatching { mp.playbackParams = PlaybackParams().setSpeed(playbackSpeed) }
+                if (autoplay && previewPlaying) {
+                    playerView.start()
+                    startPreviewAudio()
+                }
+            }
+            playerView.setOnCompletionListener { advancePreviewMedia() }
+            playerView.contentDescription = "Video clip ${index + 1} of ${previewMediaUris.size}"
+            target.addView(playerView, FrameLayout.LayoutParams(-1, -1))
+        } else if (type.startsWith("image/")) {
+            videoView?.stopPlayback()
+            val bitmap = runCatching {
+                contentResolver.openInputStream(uri)?.use { stream ->
+                    android.graphics.BitmapFactory.decodeStream(stream, null, android.graphics.BitmapFactory.Options().apply { inSampleSize = 4 })
+                }
+            }.getOrNull() ?: return false
+            imagePreviewView = ImageView(this).apply {
+                setImageBitmap(bitmap)
+                scaleType = ImageView.ScaleType.FIT_CENTER
+                contentDescription = "Image clip ${index + 1} of ${previewMediaUris.size}"
+            }
+            target.addView(imagePreviewView, FrameLayout.LayoutParams(-1, -1))
+            currentPreviewSourceStartMs = 0L
+            if (autoplay && previewPlaying) {
+                imagePreviewBaseTime = playhead
+                imagePreviewStartedAt = android.os.SystemClock.elapsedRealtime()
+            }
+        } else return false
+        if (refreshOverlays) {
+            addPreviewOverlays()
+            applyAspectRatio()
+            applyTransform()
         }
-        if (!firstType.startsWith("image/")) return false
-        val image = firstMedia
-        val bitmap = runCatching { contentResolver.openInputStream(image)?.use { stream -> android.graphics.BitmapFactory.decodeStream(stream, null, android.graphics.BitmapFactory.Options().apply { inSampleSize = 4 }) } }.getOrNull() ?: return false
-        imagePreviewView = ImageView(this).apply { setImageBitmap(bitmap); scaleType = ImageView.ScaleType.FIT_CENTER; contentDescription = "Imported image preview" }
-        (canvasContainer ?: preview).addView(imagePreviewView, FrameLayout.LayoutParams(-1, -1))
+        if (autoplay && previewPlaying) playbackHandler.post(playbackTicker)
         return true
     }
 
-    private fun togglePlayback() {
-        val video = videoView
-        if (video == null) { announce("No playable video was found in this project."); return }
-        if (video.isPlaying) {
-            video.pause(); audioPlayer?.pause(); voicePlayer?.pause(); playbackHandler.removeCallbacks(playbackTicker)
+    private fun advancePreviewMedia() {
+        playbackHandler.removeCallbacks(playbackTicker)
+        val next = currentPreviewIndex + 1
+        if (next >= previewMediaUris.size) {
+            previewPlaying = false
+            audioPlayer?.pause()
+            voicePlayer?.pause()
+            playButton?.text = "▶"
+            playButton?.contentDescription = "Play preview"
+            announce("Preview finished.")
+            return
+        }
+        val completedDuration = if (imagePreviewView != null) {
+            imagePreviewDurationMs
         } else {
-            if(video.currentPosition < trimStartMs || (trimEndMs>0 && video.currentPosition>=trimEndMs)) video.seekTo(trimStartMs)
-            runCatching { videoPlayer?.playbackParams=PlaybackParams().setSpeed(playbackSpeed) }
-            video.start()
-            audioPlayer?.let {
-                runCatching {
-                    it.setVolume(if (audioMuted) 0f else audioVolume, if (audioMuted) 0f else audioVolume)
-                    it.seekTo((video.currentPosition - trimStartMs).coerceAtLeast(0))
-                    it.start()
+            val videoDuration = videoView?.duration?.takeIf { it > 0 }?.toLong() ?: 0L
+            if (currentPreviewIndex == 0 && trimEndMs > trimStartMs) (trimEndMs - trimStartMs).toLong() else videoDuration
+        }
+        currentClipTimelineStartMs += (completedDuration / playbackSpeed.coerceIn(0.25f, 4f)).toLong()
+        playhead = currentClipTimelineStartMs
+        currentPreviewIndex = next
+        displayPreviewMedia(currentPreviewIndex, true)
+    }
+
+    private fun startPreviewAudio() {
+        audioPlayer?.let {
+            runCatching {
+                it.setVolume(if (audioMuted) 0f else audioVolume, if (audioMuted) 0f else audioVolume)
+                it.seekTo((playhead - currentClipTimelineStartMs).coerceAtLeast(0).toInt())
+                it.start()
+            }
+        }
+        voicePlayer?.let {
+            runCatching {
+                it.setVolume(if (audioMuted) 0f else voiceVolume, if (audioMuted) 0f else voiceVolume)
+                it.seekTo((playhead - currentClipTimelineStartMs).coerceAtLeast(0).toInt())
+                it.start()
+            }
+        }
+    }
+
+    private fun togglePlayback() {
+        if (previewMediaUris.isEmpty()) {
+            announce("No playable media was found in this project.")
+            return
+        }
+        if (previewPlaying) {
+            previewPlaying = false
+            videoView?.pause()
+            audioPlayer?.pause()
+            voicePlayer?.pause()
+            playbackHandler.removeCallbacks(playbackTicker)
+        } else {
+            previewPlaying = true
+            if (imagePreviewView != null) {
+                imagePreviewBaseTime = playhead
+                imagePreviewStartedAt = android.os.SystemClock.elapsedRealtime()
+                startPreviewAudio()
+            } else if (videoView?.isPlaying != true) {
+                if (videoView != null) {
+                    videoView?.start()
+                    startPreviewAudio()
+                } else {
+                    displayPreviewMedia(currentPreviewIndex, true)
                 }
             }
-            voicePlayer?.let { runCatching { it.seekTo((video.currentPosition - trimStartMs).coerceAtLeast(0)); it.start() } }
             playbackHandler.post(playbackTicker)
         }
-        playButton?.text = if (video.isPlaying) "Ⅱ" else "▶"
-        playButton?.contentDescription = if (video.isPlaying) "Pause preview" else "Play preview"
-        announce(if (video.isPlaying) "Preview playing" else "Preview paused")
+        playButton?.text = if (previewPlaying) "Ⅱ" else "▶"
+        playButton?.contentDescription = if (previewPlaying) "Pause preview" else "Play preview"
+        announce(if (previewPlaying) "Preview playing" else "Preview paused")
     }
 
     private fun transformAt(timeMs: Long): Frame {
