@@ -40,6 +40,8 @@ import android.graphics.RadialGradient
 import android.graphics.Shader
 import android.graphics.Canvas
 import android.graphics.Paint
+import android.graphics.PorterDuff
+import android.graphics.PorterDuffXfermode
 import android.graphics.Typeface
 import android.content.ContentValues
 import android.os.Environment
@@ -1327,6 +1329,88 @@ class EditorActivity : Activity() {
             }
         }
         return file
+    }
+
+    private fun appendProcessedVideoFrames(
+        uri: Uri,
+        startMs: Long,
+        endMs: Long,
+        reverse: Boolean,
+        blendMode: String,
+        overlay: Bitmap?,
+        overlayOpacity: Int,
+        frameEffects: List<Effect>,
+        playbackSpeed: Float,
+        output: MutableList<EditedMediaItem>
+    ) {
+        val retriever = MediaMetadataRetriever()
+        val frameDirectory = File(cacheDir, "processed_export_frames").apply {
+            if (exists()) deleteRecursively()
+            mkdirs()
+        }
+        try {
+            retriever.setDataSource(this, uri)
+            val stepMs = 100L
+            val frameTimes = mutableListOf<Long>()
+            var time = startMs
+            while (time < endMs) {
+                frameTimes.add(time)
+                time += stepMs
+            }
+            if (frameTimes.isEmpty()) frameTimes.add(startMs)
+            if (reverse) frameTimes.reverse()
+            val blend = when (blendMode) {
+                "Screen" -> PorterDuff.Mode.SCREEN
+                "Overlay" -> PorterDuff.Mode.OVERLAY
+                "Multiply" -> PorterDuff.Mode.MULTIPLY
+                else -> null
+            }
+            frameTimes.forEachIndexed { index, timestamp ->
+                val frame = retriever.getFrameAtTime(timestamp * 1000L, MediaMetadataRetriever.OPTION_CLOSEST)
+                    ?: throw IllegalStateException("Could not decode a video frame for reverse/blend export.")
+                try {
+                    if (overlay != null && blend != null) {
+                        val targetWidth = (frame.width * 0.45f).toInt().coerceAtLeast(1)
+                        val targetHeight = (frame.height * 0.45f).toInt().coerceAtLeast(1)
+                        val overlayBitmap = Bitmap.createScaledBitmap(overlay, targetWidth, targetHeight, true)
+                        try {
+                            val centerX = frame.width * 0.65f
+                            val centerY = frame.height * 0.65f
+                            val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                                alpha = overlayOpacity.coerceIn(0, 100) * 255 / 100
+                                xfermode = PorterDuffXfermode(blend)
+                            }
+                            Canvas(frame).drawBitmap(overlayBitmap, centerX - targetWidth / 2f, centerY - targetHeight / 2f, paint)
+                            paint.xfermode = null
+                        } finally {
+                            if (overlayBitmap !== overlay) overlayBitmap.recycle()
+                        }
+                    }
+                    val frameFile = File(frameDirectory, "frame_${index.toString().padStart(6, '0')}.jpg")
+                    FileOutputStream(frameFile).use { stream ->
+                        if (!frame.compress(Bitmap.CompressFormat.JPEG, 88, stream)) {
+                            throw IllegalStateException("Could not write a processed video frame.")
+                        }
+                    }
+                    val frameDurationMs = (stepMs / playbackSpeed.coerceIn(0.2f, 8f)).toLong().coerceAtLeast(1L)
+                    val imageItem = MediaItem.Builder()
+                        .setUri(Uri.fromFile(frameFile))
+                        .setImageDurationMs(frameDurationMs)
+                        .build()
+                    output.add(
+                        EditedMediaItem.Builder(imageItem)
+                            .setFrameRate(30)
+                            .setRemoveAudio(true)
+                            .setEffects(Effects(emptyList(), frameEffects))
+                            .build()
+                    )
+                } finally {
+                    frame.recycle()
+                }
+            }
+        } finally {
+            retriever.release()
+        }
     }
 
     private fun exportProject() {
