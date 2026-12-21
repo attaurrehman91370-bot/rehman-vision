@@ -2597,8 +2597,9 @@ class EditorActivity : Activity() {
                         val softwareEncoders = encoders.filterNot {
                             androidx.media3.transformer.EncoderUtil.isHardwareAccelerated(it, mimeType)
                         }
-                        if (softwareEncoders.isNotEmpty()) com.google.common.collect.ImmutableList.copyOf(softwareEncoders)
-                        else androidx.media3.transformer.EncoderSelector.DEFAULT.selectEncoderInfos(mimeType)
+                        val defaultEncoders = androidx.media3.transformer.EncoderSelector.DEFAULT.selectEncoderInfos(mimeType)
+                        val orderedEncoders = if (softwareEncoders.isNotEmpty()) softwareEncoders + defaultEncoders else defaultEncoders
+                        com.google.common.collect.ImmutableList.copyOf(orderedEncoders.distinct())
                     }.getOrElse { androidx.media3.transformer.EncoderSelector.DEFAULT.selectEncoderInfos(mimeType) }
                 })
             }
