@@ -5,6 +5,8 @@ import android.graphics.Color
 import android.graphics.drawable.ColorDrawable
 import android.view.View
 import android.view.ViewGroup
+import android.os.SystemClock
+import android.widget.TextView
 import android.widget.FrameLayout
 import androidx.test.core.app.ActivityScenario
 import androidx.test.ext.junit.runners.AndroidJUnit4
@@ -30,5 +32,43 @@ class LaunchSmokeTest {
                 assertEquals(View.VISIBLE, root.visibility)
             }
         }
+    }
+
+    @Test
+    fun settingsScreenOpensAndReturnsToProjects() {
+        ActivityScenario.launch(MainActivity::class.java).use { scenario ->
+            SystemClock.sleep(2300)
+            scenario.onActivity { activity ->
+                val root = activity.findViewById<ViewGroup>(android.R.id.content).getChildAt(0) as ViewGroup
+                val settingsTab = findContentDescription(root, "Settings")
+                assertNotNull(settingsTab)
+                settingsTab!!.performClick()
+                assertNotNull(findText(root, "Check for App Updates"))
+                val back = findText(root, "Back")
+                assertNotNull(back)
+                back!!.performClick()
+                assertTrue(root.getChildAt(1).visibility == View.VISIBLE)
+            }
+        }
+    }
+
+    private fun findContentDescription(view: View, expected: String): View? {
+        if (view.contentDescription?.toString() == expected) return view
+        if (view is ViewGroup) {
+            for (index in 0 until view.childCount) {
+                findContentDescription(view.getChildAt(index), expected)?.let { return it }
+            }
+        }
+        return null
+    }
+
+    private fun findText(view: View, expected: String): TextView? {
+        if (view is TextView && view.text.toString().contains(expected, ignoreCase = true)) return view
+        if (view is ViewGroup) {
+            for (index in 0 until view.childCount) {
+                findText(view.getChildAt(index), expected)?.let { return it }
+            }
+        }
+        return null
     }
 }
