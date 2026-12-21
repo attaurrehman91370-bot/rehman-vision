@@ -358,6 +358,15 @@ class EditorActivity : Activity() {
                     videoPlayer?.setVolume(if(audioMuted)0f else 1f,if(audioMuted)0f else 1f)
                     saveDraft();openTool("Audio")
                 },lp(-1,dp(42)))
+                panel.addView(button("Remove This Audio Track","Remove selected music or voiceover track") {
+                    saveSnapshot()
+                    if (isVoice) {
+                        voiceUri=null;voicePlayer?.release();voicePlayer=null
+                    } else {
+                        audioUri=null;audioPlayer?.release();audioPlayer=null
+                    }
+                    saveDraft();openTool("Audio")
+                },lp(-1,dp(42)))
                 panel.addView(label("Music and SFX/voiceover are separate timeline tracks. Both are mixed into the exported video.",11,Color.LTGRAY))
             }
             "Text" -> {
