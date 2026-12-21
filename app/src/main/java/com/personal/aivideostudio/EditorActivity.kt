@@ -1162,12 +1162,13 @@ class EditorActivity : Activity() {
         } else incomingMedia
         savedMediaOrder = previewMediaUris.map { it.toString() }
         val firstVideoUri = previewMediaUris.firstOrNull { contentResolver.getType(it)?.startsWith("video/") == true }
-        firstVideoUri?.let { uri ->
+        previewMediaUris.forEach { uri ->
             val key = uri.toString()
             if (!clipTrims.containsKey(key)) {
                 val duration = mediaDurationMs(uri).coerceIn(1L, Int.MAX_VALUE.toLong()).toInt()
-                val start = trimStartMs.coerceIn(0, duration - 1)
-                val end = trimEndMs.takeIf { it > start }?.coerceAtMost(duration) ?: duration
+                val isFirstVideo = uri == firstVideoUri
+                val start = if (isFirstVideo) trimStartMs.coerceIn(0, duration - 1) else 0
+                val end = if (isFirstVideo) trimEndMs.takeIf { it > start }?.coerceAtMost(duration) ?: duration else duration
                 clipTrims[key] = ClipTrim(start, end)
             }
         }
