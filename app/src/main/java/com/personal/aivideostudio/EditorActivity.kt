@@ -85,7 +85,7 @@ class EditorActivity : Activity() {
     private val tracks = listOf("Main Video", "Overlay / PiP", "Text / Captions", "FX", "Music", "SFX / Voiceover")
     data class Frame(val time: Long, val zoom: Int, val x: Int, val y: Int, val rotation: Int, val opacity: Int, val easing: String)
     data class State(val zoom: Int, val x: Int, val y: Int, val rotation: Int, val opacity: Int, val time: Long, val easing: String, val frames: List<Frame>)
-    companion object { const val EXTRA_PROJECT_ID = "project_id"; const val EXTRA_PROJECT_TITLE = "project_title"; const val EXTRA_MEDIA_URIS = "media_uris" }
+    companion object { const val EXTRA_PROJECT_ID = "project_id"; const val EXTRA_PROJECT_TITLE = "project_title"; const val EXTRA_MEDIA_URIS = "media_uris"; private const val REQUEST_AUDIO = 4101; private const val REQUEST_OVERLAY = 4102 }
     private val bg = 0xff0c0c0f.toInt()
     private val tile = 0xff17171c.toInt()
 
@@ -557,5 +557,4 @@ class EditorActivity : Activity() {
     override fun onPause(){playbackHandler.removeCallbacks(playbackTicker);videoView?.pause();audioPlayer?.pause();saveDraft();super.onPause()}
     override fun onDestroy(){playbackHandler.removeCallbacks(playbackTicker);videoView?.stopPlayback();videoView=null;audioPlayer?.release();audioPlayer=null;super.onDestroy()}
     override fun onBackPressed(){if(sheet!=null)closeSheet()else{saveDraft();super.onBackPressed()}}
-    companion object { private const val REQUEST_AUDIO=4101; private const val REQUEST_OVERLAY=4102 }
 }
