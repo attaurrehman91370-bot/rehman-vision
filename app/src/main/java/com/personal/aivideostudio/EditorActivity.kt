@@ -2032,7 +2032,7 @@ class EditorActivity : Activity() {
             AlertDialog.Builder(this).setTitle("Low storage space").setMessage("Available: ${availableBytes / 1048576L} MB. Estimated export: ${estimatedBytes / 1048576L} MB. Free space below 2x the estimate may cause export failure.").setNegativeButton("Cancel", null).setPositiveButton("Continue") { _, _ -> storageWarningConfirmed = true; exportProject() }.show()
             return
         }
-        if (!ExportCoordinator.tryBegin()) { announce("An export is already running."); return }
+        if (!ExportCoordinator.tryBegin()) { dismissExportPreparationDialog(); announce("An export is already running."); return }
         exportMetadataReady = false
         ExportDiagnostics.setExportContext(
             "Export settings: resolution=$exportResolution, fps=$exportFrameRate, quality=$exportQuality, codec=$exportCodec, bitrate=${exportBitrate()}, softwareEncoderPreferred=$preferSoftwareEncoder, clips=${mediaSources.size}, estimatedDurationMs=$estimatedDurationMs, estimatedOutputBytes=$estimatedBytes"
