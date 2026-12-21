@@ -115,7 +115,7 @@ class MediaImportActivity : ComponentActivity() {
             setHintTextColor(0xff888888.toInt())
             setTextColor(Color.WHITE)
             textSize = 14f
-            singleLine = true
+            isSingleLine = true
             contentDescription = "Search media by filename or date"
             setPadding(dp(12), 0, dp(12), 0)
             setBackgroundColor(0xff202027.toInt())
