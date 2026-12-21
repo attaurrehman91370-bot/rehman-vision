@@ -44,6 +44,8 @@ import androidx.media3.common.MediaItem
 import androidx.media3.common.audio.SpeedProvider
 import androidx.media3.common.audio.ChannelMixingAudioProcessor
 import androidx.media3.common.audio.ChannelMixingMatrix
+import androidx.media3.common.audio.GainProcessor
+import androidx.media3.common.audio.SonicAudioProcessor
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.effect.BitmapOverlay
 import androidx.media3.effect.Contrast
@@ -1153,7 +1155,7 @@ class EditorActivity : Activity() {
                         }
                     })))
                 }
-                val speedPair = if (isVideo && playbackSpeed != 1f && !audioMuted && hasSourceAudio) {
+                val speedPair = if (isVideo && (playbackSpeed != 1f || toolSettings.optString("speed.speed_curve", "None") != "None") && !audioMuted && hasSourceAudio) {
                     Effects.createExperimentalSpeedChangingEffect(object : SpeedProvider {
                         override fun getSpeed(timeUs: Long):Float {
                             val base=playbackSpeed.coerceIn(0.2f,8f)
@@ -1196,13 +1198,37 @@ class EditorActivity : Activity() {
             }
             val duckMusic=rawUri!=voiceUri&&toolSettings.optBoolean("audio.auto_ducking",false)&&!voiceUri.isNullOrBlank()
             val gain = if (audioMuted) 0f else if (rawUri == voiceUri) voiceVolume.coerceIn(0f, 2f) else (audioVolume*(if(duckMusic)0.28f else 1f)).coerceIn(0f,2f)
-            val processor = ChannelMixingAudioProcessor().apply {
+            val processors = mutableListOf<androidx.media3.common.audio.AudioProcessor>()
+            val channelProcessor = ChannelMixingAudioProcessor().apply {
                 putChannelMixingMatrix(ChannelMixingMatrix.create(1, 1).scaleBy(gain))
                 putChannelMixingMatrix(ChannelMixingMatrix.create(2, 2).scaleBy(gain))
             }
+            processors.add(channelProcessor)
+            val fadeInMs = (toolSettings.optInt("audio.fade_in", 0) * 1000L).coerceAtLeast(0L)
+            val fadeOutMs = (toolSettings.optInt("audio.fade_out", 0) * 1000L).coerceAtLeast(0L)
+            if (fadeInMs > 0L || fadeOutMs > 0L) {
+                processors.add(GainProcessor(object : GainProcessor.GainProvider {
+                    override fun getGainFactorAtSamplePosition(samplePosition: Long, sampleRate: Int): Float {
+                        val timeMs = samplePosition * 1000L / sampleRate.coerceAtLeast(1)
+                        var envelope = 1f
+                        if (fadeInMs > 0L && timeMs < fadeInMs) envelope = (timeMs.toFloat() / fadeInMs).coerceIn(0f, 1f)
+                        if (fadeOutMs > 0L && videoTotalDurationMs > 0L && timeMs > videoTotalDurationMs - fadeOutMs) {
+                            envelope = minOf(envelope, ((videoTotalDurationMs - timeMs).toFloat() / fadeOutMs).coerceIn(0f, 1f))
+                        }
+                        return envelope
+                    }
+                    override fun isUnityUntil(samplePosition: Long, sampleRate: Int): Long = C.TIME_UNSET
+                }))
+            }
+            val pitchSemitones = toolSettings.optInt("audio.pitch", 0).coerceIn(-12, 12)
+            if (pitchSemitones != 0) {
+                val pitchProcessor = SonicAudioProcessor()
+                pitchProcessor.setPitch(Math.pow(2.0, pitchSemitones / 12.0).toFloat())
+                processors.add(pitchProcessor)
+            }
             val audioItem = EditedMediaItem.Builder(audioMediaBuilder.build())
                 .setRemoveVideo(true)
-                .setEffects(Effects(listOf(processor), emptyList()))
+                .setEffects(Effects(processors, emptyList()))
                 .build()
             return EditedMediaItemSequence.Builder(audioItem).setIsLooping(looping).build()
         }
