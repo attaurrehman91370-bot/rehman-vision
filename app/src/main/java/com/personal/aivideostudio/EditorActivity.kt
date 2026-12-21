@@ -5,6 +5,7 @@ import android.Manifest
 import android.content.pm.PackageManager
 import android.media.MediaRecorder
 import android.media.MediaMuxer
+import android.media.MediaCodec
 import java.nio.ByteBuffer
 import android.speech.SpeechRecognizer
 import android.speech.RecognizerIntent
@@ -199,7 +200,7 @@ class EditorActivity : Activity() {
     data class Frame(val time: Long, val zoom: Int, val x: Int, val y: Int, val rotation: Int, val opacity: Int, val easing: String)
     data class ClipTrim(val startMs: Int, val endMs: Int)
     data class State(val zoom: Int, val x: Int, val y: Int, val rotation: Int, val opacity: Int, val time: Long, val easing: String, val frames: List<Frame>, val trimStart: Int, val trimEnd: Int, val speed: Float, val volume: Float, val muted: Boolean, val audio: String?, val overlay: String?, val text: String, val textSize: Int, val ratio: String, val filter: String, val fx: String, val brightness: Int, val contrast: Int, val saturation: Int, val splits: List<Long>, val voice: String?, val resolution: String, val voiceVol: Float, val clipTrims: Map<String, ClipTrim>, val clipSplits: Map<String, List<Long>>, val settingsJson: String)
-    companion object { const val EXTRA_PROJECT_ID = "project_id"; const val EXTRA_PROJECT_TITLE = "project_title"; const val EXTRA_MEDIA_URIS = "media_uris"; private const val REQUEST_AUDIO = 4101; private const val REQUEST_OVERLAY = 4102; private const val REQUEST_VOICE = 4103; private const val REQUEST_REPLACE = 4105 }
+    companion object { const val EXTRA_PROJECT_ID = "project_id"; const val EXTRA_PROJECT_TITLE = "project_title"; const val EXTRA_MEDIA_URIS = "media_uris"; private const val REQUEST_AUDIO = 4101; private const val REQUEST_OVERLAY = 4102; private const val REQUEST_VOICE = 4103; private const val REQUEST_REPLACE = 4105; private const val REQUEST_CANVAS = 4106 }
     private val bg = 0xff0c0c0f.toInt()
     private val tile = 0xff17171c.toInt()
 
@@ -571,10 +572,25 @@ class EditorActivity : Activity() {
         when(value){"Rotate 90°"->rotation=(rotation+90)%360;"Rotate 180°"->rotation=(rotation+180)%360;"Flip H","Mirror"->canvasContainer?.scaleX=-(scale/100f);"Flip V"->canvasContainer?.scaleY=-(scale/100f);"None"->{rotation=0;canvasContainer?.scaleX=scale/100f;canvasContainer?.scaleY=scale/100f}}
         applyTransform()
     }
+    private fun applyGreenScreenKey(source:Bitmap):Bitmap{
+        val result=source.copy(Bitmap.Config.ARGB_8888,true);val pixels=IntArray(result.width*result.height);result.getPixels(pixels,0,result.width,0,0,result.width,result.height)
+        for(i in pixels.indices){val c=pixels[i];val r=Color.red(c);val g=Color.green(c);val b=Color.blue(c);if(g>90&&g>r*1.22&&g>b*1.16)pixels[i]=Color.TRANSPARENT}
+        result.setPixels(pixels,0,result.width,0,0,result.width,result.height);return result
+    }
     private fun applyCanvasBackground(){
         val v=toolSettings.optString("ratio.canvas_background","Black")
-        val color=when(v){"White"->Color.WHITE;"Gradient 1"->0xff172554.toInt();"Gradient 2"->0xff3b0764.toInt();else->Color.BLACK}
-        canvasContainer?.setBackgroundColor(color)
+        val target=canvasContainer?:return
+        when(v){
+            "White"->target.backgroundColor=Color.WHITE
+            "Gradient 1"->target.background=GradientDrawable(GradientDrawable.Orientation.TL_BR,intArrayOf(0xff172554.toInt(),0xff0f766e.toInt()))
+            "Gradient 2"->target.background=GradientDrawable(GradientDrawable.Orientation.TL_BR,intArrayOf(0xff3b0764.toInt(),0xffbe185d.toInt()))
+            "Navy"->target.setBackgroundColor(0xff0b1b35.toInt())
+            "Purple"->target.setBackgroundColor(0xff4c1d95.toInt())
+            "Gray"->target.setBackgroundColor(0xff52525b.toInt())
+            "Green"->target.setBackgroundColor(0xff14532d.toInt())
+            "Custom Image"->{val raw=toolSettings.optString("ratio.custom_background","");if(raw.isNotBlank()){val bitmap=runCatching{contentResolver.openInputStream(Uri.parse(raw))?.use{android.graphics.BitmapFactory.decodeStream(it)}}.getOrNull();if(bitmap!=null)target.background=android.graphics.drawable.BitmapDrawable(resources,bitmap)}}
+            else->target.setBackgroundColor(Color.BLACK)
+        }
     }
     private fun numericStepper(title:String,key:String,initial:Int,min:Int,max:Int,unit:String,pills:List<Int>):View{
         val box=LinearLayout(this).apply{orientation=LinearLayout.VERTICAL;setPadding(0,dp(4),0,dp(4))}
@@ -603,14 +619,14 @@ class EditorActivity : Activity() {
         fun pick(t:String,vararg values:String){panel.addView(choiceControl(t,settingKey(name,t),values.toList()))}
         fun toggle(t:String){panel.addView(toggleControl(t,settingKey(name,t)))}
         when(name){
-            "Edit"->{pick("Animation","None","Fade","Slide","Zoom","Pop","Typewriter");num("Animation Duration",500,0,5000,"ms",listOf(100,250,500));pick("Transform","None","Rotate 90°","Rotate 180°","Flip H","Flip V","Mirror");panel.addView(button("Move Clip Left","Move clip earlier"){movePreviewClip(currentPreviewIndex,-1)},lp(-1,dp(48)));panel.addView(button("Move Clip Right","Move clip later"){movePreviewClip(currentPreviewIndex,1)},lp(-1,dp(48)));panel.addView(button("Replace Clip","Replace selected timeline clip"){chooseFile("video/*,image/*",REQUEST_REPLACE)},lp(-1,dp(48)));panel.addView(button("Duplicate Clip","Duplicate selected clip"){if(previewMediaUris.isNotEmpty()){saveSnapshot();val a=previewMediaUris.toMutableList();a.add(currentPreviewIndex+1,a[currentPreviewIndex]);previewMediaUris=a;savedMediaOrder=a.map{it.toString()};currentPreviewIndex++;saveDraft();render();announce("Clip duplicated.")}},lp(-1,dp(48)));panel.addView(button("Freeze Frame","Create a still image from current video frame"){freezeCurrentFrame()},lp(-1,dp(48)));panel.addView(button("Extract Audio","Extract selected video audio to SFX track"){extractSelectedAudio()},lp(-1,dp(48)));panel.addView(button("Delete Clip","Delete selected timeline clip"){deleteSelectedClip()},lp(-1,dp(48)));pick("Crop","Fit","Fill","Center")}
+            "Edit"->{pick("Animation","None","Fade","Slide","Zoom","Pop","Typewriter");num("Animation Duration",500,0,5000,"ms",listOf(100,250,500));pick("Transform","None","Rotate 90°","Rotate 180°","Flip H","Flip V","Mirror");panel.addView(button("Move Clip Left","Move clip earlier"){movePreviewClip(currentPreviewIndex,-1)},lp(-1,dp(48)));panel.addView(button("Move Clip Right","Move clip later"){movePreviewClip(currentPreviewIndex,1)},lp(-1,dp(48)));panel.addView(button("Replace Clip","Replace selected timeline clip"){chooseFile("*/*",REQUEST_REPLACE)},lp(-1,dp(48)));panel.addView(button("Duplicate Clip","Duplicate selected clip"){if(previewMediaUris.isNotEmpty()){saveSnapshot();val a=previewMediaUris.toMutableList();a.add(currentPreviewIndex+1,a[currentPreviewIndex]);previewMediaUris=a;savedMediaOrder=a.map{it.toString()};currentPreviewIndex++;saveDraft();render();announce("Clip duplicated.")}},lp(-1,dp(48)));panel.addView(button("Freeze Frame","Create a still image from current video frame"){freezeCurrentFrame()},lp(-1,dp(48)));panel.addView(button("Extract Audio","Extract selected video audio to SFX track"){extractSelectedAudio()},lp(-1,dp(48)));panel.addView(button("Delete Clip","Delete selected timeline clip"){deleteSelectedClip()},lp(-1,dp(48)));pick("Crop","Fit","Fill","Center")}
             "Audio"->{num("Volume",100,0,200,"%",listOf(1,5,10));num("Fade In",0,0,30,"s",listOf(1,5,10));num("Fade Out",0,0,30,"s",listOf(1,5,10));num("Pitch",0,-12,12,"st",listOf(1,2,4));toggle("Mute");toggle("Auto Ducking");toggle("Noise Reduction");panel.addView(button(if(isVoiceRecording) "Stop and Save Voiceover" else "Record Voiceover","Record voiceover with countdown and microphone level meter"){if(isVoiceRecording)stopVoiceRecording() else requestVoiceRecording()},lp(-1,dp(48)));panel.addView(ProgressBar(this,null,android.R.attr.progressBarStyleHorizontal).also{recordingMeter=it;it.max=32767;it.progress=0},lp(-1,dp(18)));panel.addView(label(if(isVoiceRecording)"Recording voiceover…" else "Microphone level appears while recording",11,Color.LTGRAY));pick("Quick SFX","Whoosh","Pop","Boom","Click","Ambient")}
             "Text"->{num("Text Size",22,8,120,"sp",listOf(1,5,10));num("Letter Spacing",0,-20,100,"",listOf(1,5,10));num("Line Spacing",100,50,300,"%",listOf(1,5,10));num("Outline",0,0,20,"px",listOf(1,2,5));num("Shadow",0,0,30,"px",listOf(1,2,5));num("Glow",0,0,30,"px",listOf(1,2,5));num("Background Opacity",0,0,100,"%",listOf(1,5,10));num("Corner Radius",0,0,60,"dp",listOf(1,5,10));pick("Font","Noto Sans","Noto Nastaliq Urdu","System");pick("Direction","RTL","LTR");pick("Alignment","Start","Center","End");pick("Text Animation","None","Fade","Slide","Typewriter","Pop");panel.addView(button("Auto Captions (Urdu)","Recognize Urdu speech and add editable captions"){startAutoCaptions()},lp(-1,dp(48)));panel.addView(button("Edit Caption Text","Edit current caption text"){editCaptionText()},lp(-1,dp(48)));panel.addView(button("Export Captions as SRT","Show SRT captions"){saveCaptionsAsSrt()},lp(-1,dp(48)))}
             "Overlay"->{num("Opacity",100,0,100,"%",listOf(1,5,10));num("Mask Feather",0,0,100,"px",listOf(1,5,10));pick("Blend Mode","Normal","Screen","Overlay","Multiply");pick("Mask","None","Circle","Rectangle","Linear");toggle("Remove Background");toggle("Chroma Key");pick("Sticker","None","Star","Heart","Fire","Sparkle")}
             "FX"->{pick("Video FX","None","Neon Glow","Blur","Glitch","Shake","Grain","Light Leak","Fade","Flash","Vignette");pick("Transition","None","Fade","Dissolve","Slide","Zoom","Flash");num("Transition Duration",5,1,30,"×0.1s",listOf(1,2,5))}
             "Filter"->{pick("Filter","None","Cinematic","Warm","Cool","Vintage","Teal & Orange","B&W","Vivid");num("Intensity",100,0,100,"%",listOf(1,5,10))}
             "Adjust"->{listOf("Brightness","Contrast","Saturation","Exposure","Temperature","Tint","Highlights","Shadows","Sharpen","Vignette","Fade").forEach{num(it,if(it=="Contrast"||it=="Saturation")100 else 0,-100,200,"",listOf(1,5,10))}}
-            "Ratio"->{pick("Aspect Ratio","9:16","16:9","1:1","4:5","4:3","21:9");pick("Canvas Background","Blur Low","Blur Medium","Blur High","Black","White","Gradient 1","Gradient 2","Custom Image");panel.addView(button("Choose Background Image","Choose canvas image"){chooseFile("image/*",REQUEST_OVERLAY)},lp(-1,dp(48)))}
+            "Ratio"->{pick("Aspect Ratio","9:16","16:9","1:1","4:5","4:3","21:9");pick("Canvas Background","Blur Low","Blur Medium","Blur High","Black","White","Navy","Purple","Gray","Green","Gradient 1","Gradient 2","Custom Image");panel.addView(button("Choose Background Image","Choose canvas image"){chooseFile("image/*",REQUEST_CANVAS)},lp(-1,dp(48)))}
             "Speed"->{pick("Speed Preset","0.25x","0.5x","1x","1.5x","2x","4x");num("Speed",100,20,800,"%",listOf(1,5,10));pick("Speed Curve","None","Montage","Hero","Jump Cut")}
         }
     }
@@ -641,7 +657,7 @@ class EditorActivity : Activity() {
             val index=(0 until ex.trackCount).firstOrNull{ex.getTrackFormat(it).getString(MediaFormat.KEY_MIME)?.startsWith("audio/")==true}?:throw IllegalStateException("Selected clip has no audio track")
             ex.selectTrack(index);muxer=MediaMuxer(file.absolutePath,MediaMuxer.OutputFormat.MUXER_OUTPUT_MPEG_4)
             val track=muxer!!.addTrack(ex.getTrackFormat(index));muxer!!.start()
-            val buffer=ByteBuffer.allocate(1024*1024);val info=MediaMuxer.BufferInfo()
+            val buffer=ByteBuffer.allocate(1024*1024);val info=MediaCodec.BufferInfo()
             while(true){buffer.clear();val size=ex.readSampleData(buffer,0);if(size<0)break;info.offset=0;info.size=size;info.presentationTimeUs=ex.sampleTime;info.flags=ex.sampleFlags;muxer!!.writeSampleData(track,buffer,info);ex.advance()}
             muxer!!.stop();saveSnapshot();audioTargetTrack="SFX/Voiceover";voiceUri=FileProvider.getUriForFile(this,"${packageName}.fileprovider",file).toString();prepareAudioTrack(Uri.parse(voiceUri),true);saveDraft();announce("Audio extracted to SFX and Voiceover track.")
         }.onFailure{announce("Audio extraction failed: "+(it.message?:"unknown error"))}
@@ -751,8 +767,13 @@ class EditorActivity : Activity() {
         overlayUri?.let { raw ->
             val bitmap=runCatching { contentResolver.openInputStream(Uri.parse(raw))?.use { android.graphics.BitmapFactory.decodeStream(it,null,android.graphics.BitmapFactory.Options().apply{inSampleSize=4}) } }.getOrNull()
             if(bitmap!=null) (canvasContainer ?: preview).addView(ImageView(this).apply {
-                setImageBitmap(bitmap);alpha=.75f;scaleType=ImageView.ScaleType.FIT_CENTER;contentDescription="Overlay image"
-            },FrameLayout.LayoutParams(dp(120),dp(120),Gravity.TOP or Gravity.END))
+                setImageBitmap(if(toolSettings.optBoolean("overlay.chroma_key",false)||toolSettings.optBoolean("overlay.remove_background",false))applyGreenScreenKey(bitmap) else bitmap)
+                alpha=toolSettings.optInt("overlay.opacity",opacity).coerceIn(0,100)/100f
+                scaleType=ImageView.ScaleType.FIT_CENTER;contentDescription="Overlay image"
+                val mask=toolSettings.optString("overlay.mask","None")
+                if(mask=="Circle"){outlineProvider=object:android.view.ViewOutlineProvider(){override fun getOutline(view:View,outline:android.graphics.Outline){outline.setOval(0,0,view.width,view.height)}};clipToOutline=true}
+                else if(mask=="Rectangle"){outlineProvider=android.view.ViewOutlineProvider.BACKGROUND;clipToOutline=true}
+            },FrameLayout.LayoutParams(dp(140),dp(140),Gravity.TOP or Gravity.END))
         }
         if(textOverlay.isNotBlank()) (canvasContainer ?: preview).addView(TextView(this).apply {
             text=textOverlay;textSize=textSizeSp.toFloat();setTextColor(Color.WHITE)
@@ -767,6 +788,9 @@ class EditorActivity : Activity() {
         },FrameLayout.LayoutParams(-1,dp(88),Gravity.BOTTOM or Gravity.CENTER_HORIZONTAL))
         applyCanvasBackground()
         val intensity=toolSettings.optInt("filter.intensity",100).coerceIn(0,100)
+        val sticker=toolSettings.optString("overlay.sticker","None")
+        val emoji=when(sticker){"Star"->"⭐";"Heart"->"❤️";"Fire"->"🔥";"Sparkle"->"✨";else->""}
+        if(emoji.isNotEmpty())(canvasContainer?:preview).addView(TextView(this).apply{text=emoji;textSize=34f;contentDescription="Sticker "+sticker},FrameLayout.LayoutParams(dp(64),dp(64),Gravity.TOP or Gravity.START))
         val tint=when(filterPreset){"Warm"->Color.argb((34*intensity/100).coerceAtLeast(0),255,136,0);"Cool"->Color.argb(34*intensity/100,0,102,255);"Mono"->Color.argb(51*intensity/100,0,0,0);"Sepia"->Color.argb(51*intensity/100,165,106,50);else->Color.TRANSPARENT}
         (canvasContainer ?: preview).addView(View(this).apply { setBackgroundColor(tint);alpha=if(fxPreset=="Warm Glow") .12f else 1f;isClickable=false },FrameLayout.LayoutParams(-1,-1))
         if (fxPreset == "Flash") {
@@ -1172,6 +1196,7 @@ class EditorActivity : Activity() {
             }
             REQUEST_OVERLAY -> { overlayUri=uri.toString();saveDraft();updatePreviewOverlays();openTool("Overlay") }
             REQUEST_REPLACE -> { if(previewMediaUris.isNotEmpty()){saveSnapshot();val items=previewMediaUris.toMutableList();items[currentPreviewIndex]=uri;previewMediaUris=items;savedMediaOrder=items.map{it.toString()};saveDraft();render();announce("Selected clip replaced.")} }
+            REQUEST_CANVAS -> { saveSnapshot();toolSettings.put("ratio.custom_background",uri.toString());saveDraft();updatePreviewOverlays();openTool("Ratio") }
         }
     }
 
