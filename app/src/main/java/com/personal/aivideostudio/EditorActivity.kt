@@ -1069,13 +1069,30 @@ class EditorActivity : Activity() {
                 }
                 videoTotalDurationMs += if (isVideo) ((segmentEnd - segmentStart) / playbackSpeed.coerceIn(0.25f, 4f)).toLong() else ((segmentEnd - segmentStart) / playbackSpeed.coerceIn(0.25f, 4f)).toLong()
                 val segmentEffects = videoEffects.toMutableList()
+                val clipAnimationDuration=toolSettings.optInt("edit.animation_duration",500).toLong().coerceAtLeast(100L)
+                val clipDurationMs=(segmentEnd-segmentStart).coerceAtLeast(1L)
+                val animationIn=toolSettings.optString("edit.animation_in","None")
+                val animationOut=toolSettings.optString("edit.animation_out","None")
+                val animationCombo=toolSettings.optString("edit.animation_combo","None")
                 segmentEffects.add(object : MatrixTransformation {
                     override fun getMatrix(presentationTimeUs: Long): Matrix {
-                        val values = transformAt(clipTimelineOffset + segmentStart + presentationTimeUs / 1000L)
+                        val localMs=presentationTimeUs/1000L
+                        val values = transformAt(clipTimelineOffset + segmentStart + localMs)
+                        val inProgress=(localMs.toFloat()/clipAnimationDuration).coerceIn(0f,1f)
+                        val outProgress=((clipDurationMs-localMs).toFloat()/clipAnimationDuration).coerceIn(0f,1f)
+                        val comboZoom=animationCombo.contains("Zoom")||animationCombo.contains("Pop")
+                        val comboSlide=animationCombo.contains("Slide")
+                        val zoomIn=animationIn=="Zoom"||animationIn=="Pop"||comboZoom
+                        val zoomOut=animationOut=="Zoom"||animationOut=="Pop"
+                        val slideIn=animationIn=="Slide"||comboSlide
+                        val slideOut=animationOut=="Slide"
+                        val zoomFactor=when{zoomIn&&localMs<clipAnimationDuration->0.55f+0.45f*inProgress;zoomOut&&localMs>clipDurationMs-clipAnimationDuration->0.55f+0.45f*outProgress;else->1f}
+                        val slideOffset=when{slideIn&&localMs<clipAnimationDuration->(1f-inProgress)*0.35f;slideOut&&localMs>clipDurationMs-clipAnimationDuration->-(1f-outProgress)*0.35f;else->0f}
+                        val transform=toolSettings.optString("edit.transform","None")
                         return Matrix().apply {
-                            setScale(values.zoom.coerceIn(10, 500) / 100f * (if(toolSettings.optString("edit.transform")=="Flip H"||toolSettings.optString("edit.transform")=="Mirror")-1f else 1f), values.zoom.coerceIn(10, 500) / 100f * (if(toolSettings.optString("edit.transform")=="Flip V")-1f else 1f))
+                            setScale(values.zoom.coerceIn(10,500)/100f*zoomFactor*(if(transform=="Flip H"||transform=="Mirror")-1f else 1f),values.zoom.coerceIn(10,500)/100f*zoomFactor*(if(transform=="Flip V")-1f else 1f))
                             postRotate(values.rotation.toFloat())
-                            postTranslate(values.x / 100f, -values.y / 100f)
+                            postTranslate(values.x/100f+slideOffset,-values.y/100f)
                         }
                     }
                 })
@@ -1084,7 +1101,14 @@ class EditorActivity : Activity() {
                     override fun getBitmap(presentationTimeUs: Long) = opacityBitmap
                     override fun getOverlaySettings(presentationTimeUs: Long): OverlaySettings {
                         val values = transformAt(clipTimelineOffset + segmentStart + presentationTimeUs / 1000L)
-                        return OverlaySettings.Builder().setAlphaScale(1f - values.opacity.coerceIn(0, 100) / 100f).build()
+                        val localMs=presentationTimeUs/1000L
+                        val fadeIn=animationIn=="Fade"||animationCombo.contains("Fade")
+                        val fadeOut=animationOut=="Fade"||animationCombo.contains("Fade")
+                        val inAlpha=if(fadeIn)(localMs.toFloat()/clipAnimationDuration).coerceIn(0f,1f)else 1f
+                        val outAlpha=if(fadeOut)((clipDurationMs-localMs).toFloat()/clipAnimationDuration).coerceIn(0f,1f)else 1f
+                        val animationAlpha=minOf(inAlpha,outAlpha)
+                        val baseAlpha=1f-values.opacity.coerceIn(0,100)/100f
+                        return OverlaySettings.Builder().setAlphaScale(maxOf(baseAlpha,1f-animationAlpha)).build()
                     }
                 })))
                 if (fxPreset == "Fade" || fxPreset == "Flash") {
