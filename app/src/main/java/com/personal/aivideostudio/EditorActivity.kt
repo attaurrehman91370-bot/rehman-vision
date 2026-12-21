@@ -126,7 +126,7 @@ class EditorActivity : Activity() {
     private var currentPreviewSourceStartMs = 0L
     private var currentPreviewSourceEndMs = 0L
     private val clipTrims = mutableMapOf<String, ClipTrim>()
-    private val clipSplits = mutableMapOf<String, MutableList<Long>()>
+    private val clipSplits = mutableMapOf<String, MutableList<Long>>()
     private val imagePreviewDurationMs = 5000L
     private val playbackTicker = object : Runnable {
         override fun run() {
