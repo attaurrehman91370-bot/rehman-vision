@@ -231,6 +231,7 @@ class MediaImportActivity : ComponentActivity() {
     }
 
     private fun showAlbumGrid(albums: List<String>) {
+        lateinit var dialog: android.app.AlertDialog
         val albumGrid = GridView(this).apply {
             numColumns = 2
             horizontalSpacing = dp(8)
@@ -246,13 +247,14 @@ class MediaImportActivity : ComponentActivity() {
                     return button("$album  ($count)", "Choose album $album, $count items") {
                         activeAlbum = album
                         refreshGrid()
-                        (parent.parent as? android.app.Dialog)?.dismiss()
+                        dialog.dismiss()
                     }.apply { minHeight = dp(68) }
                 }
             }
         }
-        android.app.AlertDialog.Builder(this).setTitle("Choose Album").setView(albumGrid)
-            .setNegativeButton("Close", null).show()
+        dialog = android.app.AlertDialog.Builder(this).setTitle("Choose Album").setView(albumGrid)
+            .setNegativeButton("Close", null).create()
+        dialog.show()
     }
 
     private fun visibleItems(): List<ImportMediaItem> = allItems.filter { item ->
