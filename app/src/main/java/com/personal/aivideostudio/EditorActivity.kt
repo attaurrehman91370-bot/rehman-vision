@@ -1157,6 +1157,38 @@ class EditorActivity : Activity() {
         }
     }
 
+    private fun createSilenceWav(durationMs: Long): File {
+        val safeDuration = durationMs.coerceIn(1L, 6L * 60L * 60L * 1000L)
+        val directory = File(filesDir, "exports").apply { mkdirs() }
+        val file = File(directory, "silence-${safeDuration}.wav")
+        if (file.exists() && file.length() > 44L) return file
+        val sampleRate = 16000
+        val channels = 1
+        val bitsPerSample = 16
+        val dataSize = (sampleRate.toLong() * channels * (bitsPerSample / 8) * safeDuration / 1000L).coerceAtMost(Int.MAX_VALUE - 44L).toInt()
+        fun writeIntLe(out: java.io.OutputStream, value: Int) {
+            out.write(value and 0xff); out.write((value shr 8) and 0xff); out.write((value shr 16) and 0xff); out.write((value shr 24) and 0xff)
+        }
+        fun writeShortLe(out: java.io.OutputStream, value: Int) {
+            out.write(value and 0xff); out.write((value shr 8) and 0xff)
+        }
+        file.outputStream().buffered().use { out ->
+            out.write("RIFF".toByteArray(Charsets.US_ASCII)); writeIntLe(out, 36 + dataSize)
+            out.write("WAVEfmt ".toByteArray(Charsets.US_ASCII)); writeIntLe(out, 16)
+            writeShortLe(out, 1); writeShortLe(out, channels); writeIntLe(out, sampleRate)
+            writeIntLe(out, sampleRate * channels * bitsPerSample / 8); writeShortLe(out, channels * bitsPerSample / 8)
+            writeShortLe(out, bitsPerSample); out.write("data".toByteArray(Charsets.US_ASCII)); writeIntLe(out, dataSize)
+            val zeros = ByteArray(8192)
+            var remaining = dataSize
+            while (remaining > 0) {
+                val count = minOf(remaining, zeros.size)
+                out.write(zeros, 0, count)
+                remaining -= count
+            }
+        }
+        return file
+    }
+
     private fun exportProject() {
         if (activeTransformer != null) { announce("An export is already running."); return }
         val backgroundUri = overlayUri
@@ -1497,13 +1529,15 @@ class EditorActivity : Activity() {
                 sequences.add(EditedMediaItemSequence.Builder(overlayItem).setIsLooping(overlayDuration < videoTotalDurationMs).build())
             }
         }
-        fun buildAudioSequence(rawUri: String, looping: Boolean): EditedMediaItemSequence {
+        fun buildAudioSequence(rawUri: String, looping: Boolean, startOffsetMs: Long): EditedMediaItemSequence {
+            val offsetMs = startOffsetMs.coerceIn(0L, videoTotalDurationMs.coerceAtLeast(0L))
+            val remainingDurationMs = (videoTotalDurationMs - offsetMs).coerceAtLeast(1L)
             val audioMediaBuilder = MediaItem.Builder().setUri(Uri.parse(rawUri))
             if (videoTotalDurationMs > 0L) {
                 audioMediaBuilder.setClippingConfiguration(
                     MediaItem.ClippingConfiguration.Builder()
                         .setStartPositionMs(0)
-                        .setEndPositionMs(videoTotalDurationMs)
+                        .setEndPositionMs(remainingDurationMs)
                         .build()
                 )
             }
@@ -1534,10 +1568,16 @@ class EditorActivity : Activity() {
                 .setRemoveVideo(true)
                 .setEffects(Effects(processors, emptyList()))
                 .build()
-            return EditedMediaItemSequence.Builder(audioItem).setIsLooping(looping).build()
+            val sequenceBuilder = if (offsetMs > 0L) {
+                val silenceItem = EditedMediaItem.Builder(MediaItem.fromUri(createSilenceWav(offsetMs).toUri())).setRemoveVideo(true).build()
+                EditedMediaItemSequence.Builder(silenceItem).addItem(audioItem)
+            } else {
+                EditedMediaItemSequence.Builder(audioItem)
+            }
+            return sequenceBuilder.setIsLooping(looping).build()
         }
-        if (!audioUri.isNullOrBlank()) sequences.add(buildAudioSequence(audioUri!!, true))
-        if (!voiceUri.isNullOrBlank()) sequences.add(buildAudioSequence(voiceUri!!, false))
+        if (!audioUri.isNullOrBlank()) sequences.add(buildAudioSequence(audioUri!!, true, audioStartMs))
+        if (!voiceUri.isNullOrBlank()) sequences.add(buildAudioSequence(voiceUri!!, false, voiceStartMs))
         val composition = Composition.Builder(sequences).build()
 
         exportDialog = ProgressDialog(this).apply {
