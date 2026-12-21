@@ -164,6 +164,8 @@ class EditorActivity : Activity() {
     private var audioTargetTrack = "Music"
     private var flashOverlay: View? = null
     private var audioUri: String? = null
+    private var audioStartMs = 0L
+    private var voiceStartMs = 0L
     private var overlayUri: String? = null
     private var backgroundRemovalUri: String? = null
     private var backgroundRemovedBitmap: Bitmap? = null
@@ -262,6 +264,7 @@ class EditorActivity : Activity() {
     private var voiceRecorder: MediaRecorder? = null
     private var recordingNoiseSuppressor: NoiseSuppressor? = null
     private var voiceRecordingFile: File? = null
+    private var voiceRecordingStartMs = 0L
     private var isVoiceRecording = false
     private var recordingMeter: ProgressBar? = null
     private var speechRecognizer: SpeechRecognizer? = null
