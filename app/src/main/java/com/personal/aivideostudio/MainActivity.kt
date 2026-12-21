@@ -1,6 +1,7 @@
 package com.personal.aivideostudio
 
 import android.app.AlertDialog
+import android.app.PendingIntent
 import android.content.Context
 import android.content.Intent
 import android.content.res.ColorStateList
@@ -36,6 +37,8 @@ import androidx.activity.ComponentActivity
 import androidx.activity.OnBackPressedCallback
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.core.app.NotificationCompat
+import androidx.core.app.NotificationManagerCompat
 import androidx.core.view.ViewCompat
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
@@ -98,6 +101,11 @@ class MainActivity : ComponentActivity() {
     private var editorReturnProjectId: String? = null
     private val selectedRecentIds = linkedSetOf<String>()
     private val settingsPrefs by lazy { getSharedPreferences("vcs_settings", MODE_PRIVATE) }
+    private val notificationPermissionLauncher = registerForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
+        settingsPrefs.edit().putBoolean("notifications.updates", granted).apply()
+        AccessibilityHelper.announce(root, if (granted) "Update notifications enabled" else "Notification permission not granted")
+        render()
+    }
     private val themeImagePicker = registerForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri ->
         if (uri != null) {
             runCatching { contentResolver.takePersistableUriPermission(uri, Intent.FLAG_GRANT_READ_URI_PERMISSION) }
@@ -915,6 +923,10 @@ class MainActivity : ComponentActivity() {
     private fun settingsToggle(title: String, key: String, default: Boolean): View {
         val enabled = settingsPrefs.getBoolean(key, default)
         return settingsButton((if (enabled) "On  ·  " else "Off  ·  ") + title, "Toggle $title") {
+            if (key == "notifications.updates" && !enabled && Build.VERSION.SDK_INT >= 33 && checkSelfPermission(android.Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) {
+                notificationPermissionLauncher.launch(android.Manifest.permission.POST_NOTIFICATIONS)
+                return@settingsButton
+            }
             settingsPrefs.edit().putBoolean(key, !settingsPrefs.getBoolean(key, default)).apply()
             render()
             AccessibilityHelper.announce(root, "$title " + if (!enabled) "enabled" else "disabled")
@@ -936,6 +948,26 @@ class MainActivity : ComponentActivity() {
 
     private fun themeTextColor(): Int = if (settingsPrefs.getString("theme.mode", "Dark") == "Light") Color.BLACK else Color.WHITE
     private fun themeSecondaryText(): Int = if (settingsPrefs.getString("theme.mode", "Dark") == "Light") 0xff555555.toInt() else Color.LTGRAY
+
+    private fun notifyUpdateAvailable(tag: String) {
+        runCatching {
+            val channelId = "vcs_updates"
+            if (Build.VERSION.SDK_INT >= 26) {
+                val channel = android.app.NotificationChannel(channelId, "App updates", android.app.NotificationManager.IMPORTANCE_DEFAULT)
+                getSystemService(android.app.NotificationManager::class.java).createNotificationChannel(channel)
+            }
+            val openIntent = Intent(this, MainActivity::class.java)
+            val pending = PendingIntent.getActivity(this, 120181, openIntent, PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
+            val notification = NotificationCompat.Builder(this, channelId)
+                .setSmallIcon(R.drawable.ic_projects)
+                .setContentTitle("Vision Craft Studio update")
+                .setContentText("Version $tag is available")
+                .setContentIntent(pending)
+                .setAutoCancel(true)
+                .build()
+            NotificationManagerCompat.from(this).notify(120181, notification)
+        }
+    }
 
     private fun checkForAppUpdate() {
         AccessibilityHelper.announce(root, "Checking for app updates")
@@ -963,6 +995,7 @@ class MainActivity : ComponentActivity() {
                     if (url.isNullOrBlank()) {
                         AlertDialog.Builder(this).setTitle("App Update").setMessage("No APK release is available yet.").setPositiveButton("OK", null).show()
                     } else if (AppVersionComparator.isNewer(tag, BuildConfig.VERSION_NAME)) {
+                        if (settingsPrefs.getBoolean("notifications.updates", true)) notifyUpdateAvailable(tag)
                         AlertDialog.Builder(this).setTitle("Update available").setMessage("Version $tag is available.").setNegativeButton(R.string.cancel, null).setPositiveButton("Download") { _, _ ->
                             val request = android.app.DownloadManager.Request(Uri.parse(url)).setTitle("Vision Craft Studio update").setDescription("Downloading update APK").setNotificationVisibility(android.app.DownloadManager.Request.VISIBILITY_VISIBLE_NOTIFY_COMPLETED).setDestinationInExternalFilesDir(this, android.os.Environment.DIRECTORY_DOWNLOADS, "VisionCraftStudio-update.apk")
                             val manager = getSystemService(android.app.DownloadManager::class.java)
