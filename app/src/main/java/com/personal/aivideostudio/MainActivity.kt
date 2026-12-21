@@ -1094,7 +1094,10 @@ class MainActivity : ComponentActivity() {
         val row = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             setPadding(dp(12), dp(8), dp(12), dp(8))
-            background = rounded(0xff0c0c0f.toInt(), 10)
+            background = rounded(
+                if (settingsPrefs.getString("theme.mode", "Dark") == "Light") 0xffe5e5e5.toInt() else 0xff0c0c0f.toInt(),
+                10
+            )
             minimumHeight = dp(48)
         }
         row.addView(label(title, 14f, themeTextColor(), true), LinearLayout.LayoutParams(MATCH, WRAP))
