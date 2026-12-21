@@ -1069,23 +1069,33 @@ class MainActivity : ComponentActivity() {
             setPadding(0, dp(3), 0, dp(3))
         }
         val current = settingsPrefs.getInt(key, defaultValue).coerceIn(minimum, maximum)
-        val value = label("$current $suffix", 15f, themeTextColor(), true).apply {
-            gravity = Gravity.CENTER
-            contentDescription = "$title $current $suffix"
-            minHeight = dp(52)
-        }
+        lateinit var value: Button
         fun update(next: Int) {
-            settingsPrefs.edit().putInt(key, next).apply()
-            value.text = "$next $suffix"
-            value.contentDescription = "$title $next $suffix"
-            AccessibilityHelper.announce(root, value.contentDescription)
+            val safe = next.coerceIn(minimum, maximum)
+            settingsPrefs.edit().putInt(key, safe).apply()
+            value.text = "$safe $suffix"
+            value.contentDescription = "$title $safe $suffix. Tap to enter an exact value."
+            AccessibilityHelper.announce(root, "$title $safe $suffix")
+        }
+        value = settingsButton("$current $suffix", "$title $current $suffix. Tap to enter an exact value.") {
+            val field = EditText(this).apply {
+                inputType = android.text.InputType.TYPE_CLASS_NUMBER
+                setText(settingsPrefs.getInt(key, defaultValue).toString())
+                selectAll()
+            }
+            AlertDialog.Builder(this).setTitle("Set $title").setView(field)
+                .setNegativeButton(R.string.cancel, null)
+                .setPositiveButton("Apply") { _, _ ->
+                    field.text.toString().toIntOrNull()?.let { update(it) }
+                        ?: AccessibilityHelper.announce(root, "Enter a valid number.")
+                }.show()
         }
         row.addView(settingsButton("+1", "Increase $title by one $suffix") {
-            update((settingsPrefs.getInt(key, defaultValue) + 1).coerceAtMost(maximum))
+            update(settingsPrefs.getInt(key, defaultValue) + 1)
         }, LinearLayout.LayoutParams(0, dp(52), 1f))
         row.addView(value, LinearLayout.LayoutParams(0, dp(52), 1f))
         row.addView(settingsButton("-1", "Decrease $title by one $suffix") {
-            update((settingsPrefs.getInt(key, defaultValue) - 1).coerceAtLeast(minimum))
+            update(settingsPrefs.getInt(key, defaultValue) - 1)
         }, LinearLayout.LayoutParams(0, dp(52), 1f))
         return row
     }
