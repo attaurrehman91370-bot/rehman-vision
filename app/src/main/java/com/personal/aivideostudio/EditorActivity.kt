@@ -1625,6 +1625,7 @@ class EditorActivity : Activity() {
             values.forEach { value -> row.addView(Button(this@EditorActivity).apply { text = if (selected() == value) "✓ $value" else value; isAllCaps = false; minHeight = dp(48); minWidth = dp(48); contentDescription = "$title: $value"; setTextColor(Color.WHITE); setBackgroundColor(if (selected() == value) 0xff303039.toInt() else 0xff17171c.toInt()); setOnClickListener { choose(value); for (i in 0 until row.childCount) (row.getChildAt(i) as Button).text = if (values[i] == selected()) "✓ ${values[i]}" else values[i]; refreshSummary() } }, LinearLayout.LayoutParams(0, dp(48), 1f)) }
             panel.addView(row)
         }
+        var settingsDialog: AlertDialog? = null
         optionRow("Resolution", listOf("720p", "1080p", "4K"), { exportResolution }) { exportResolution = it; exportBitrateOverride = 0; preferSoftwareEncoder = false }
         optionRow("Frame rate", listOf("24fps", "30fps", "60fps"), { "${exportFrameRate}fps" }) { exportFrameRate = it.removeSuffix("fps").toInt(); exportBitrateOverride = 0; preferSoftwareEncoder = false }
         optionRow("Quality", listOf("Standard", "High", "Maximum"), { exportQuality }) { exportQuality = it; exportBitrateOverride = 0; preferSoftwareEncoder = false }
@@ -1651,12 +1652,14 @@ class EditorActivity : Activity() {
         refreshSummary(); panel.addView(summary, lp(-1, dp(72)))
         panel.addView(label("Advanced", 13, Color.LTGRAY), lp(-1, dp(36)))
         panel.addView(button("Test Export (2s)", "Run a two-second H.264 encoder self-test on this device") {
+            settingsDialog?.dismiss()
             runEncoderSelfTest()
         }, lp(-1, dp(52)))
         panel.addView(button("Share last crash log", "Share the most recent app or export crash diagnostic") {
             shareExportDiagnostic()
         }, lp(-1, dp(48)))
         val dialog = AlertDialog.Builder(this).setTitle("Export settings").setView(panel).setNegativeButton("Cancel", null).setPositiveButton("Export", null).create()
+        settingsDialog = dialog
         dialog.setOnShowListener { dialog.window?.setBackgroundDrawable(android.graphics.drawable.ColorDrawable(0xff0c0c0f.toInt())); dialog.getButton(AlertDialog.BUTTON_POSITIVE).apply { setTextColor(Color.BLACK); setBackgroundColor(Color.WHITE); minHeight = dp(48); contentDescription = "Start video export"; setOnClickListener { saveDraft(); dialog.dismiss(); exportProject() } }; dialog.getButton(AlertDialog.BUTTON_NEGATIVE).apply { setTextColor(Color.WHITE); minHeight = dp(48) } }
         dialog.show()
     }
