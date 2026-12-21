@@ -361,6 +361,7 @@ class EditorActivity : Activity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         ExportDiagnostics.install(this)
+        ExportDiagnostics.capturePreviousProcessExit(this)
         window.statusBarColor = bg
         window.navigationBarColor = bg
         WindowCompat.setDecorFitsSystemWindows(window, false)
