@@ -1888,6 +1888,11 @@ class EditorActivity : Activity() {
         sfxUri?.let { runCatching { prepareAudioTrack(Uri.parse(it), "SFX") } }
     }
 
+    private fun dismissExportPreparationDialog() {
+        runCatching { exportPreparationDialog?.dismiss() }
+        exportPreparationDialog = null
+    }
+
     private fun exportProject() {
         try {
         if (!exportMetadataReady) {
@@ -1944,9 +1949,8 @@ class EditorActivity : Activity() {
                 runOnUiThread {
                     if (isFinishing || isDestroyed) return@runOnUiThread
                     exportMetadataPreparing = false
-                    exportPreparationDialog?.dismiss()
-                    exportPreparationDialog = null
                     if (failure != null) {
+                        dismissExportPreparationDialog()
                         runCatching { ExportDiagnostics.write(this, "EXPORT MEDIA PREFLIGHT", failure!!) }
                         showExportErrorSheet("Export preflight failed", userFacingExportFailure(failure!!))
                         return@runOnUiThread
@@ -1985,9 +1989,10 @@ class EditorActivity : Activity() {
     }
 
     private fun exportProjectInternal() {
-        if (isExporting || activeTransformer != null) { announce("An export is already running."); return }
+        if (isExporting || activeTransformer != null) { dismissExportPreparationDialog(); announce("An export is already running."); return }
         val backgroundUri = overlayUri
         if (backgroundUri != null && toolSettings.optBoolean("overlay.remove_background", false) && contentResolver.getType(Uri.parse(backgroundUri))?.startsWith("image/") == true && (backgroundRemovalUri != backgroundUri || backgroundRemovedBitmap == null)) {
+            dismissExportPreparationDialog()
             pendingExportAfterBackgroundRemoval = true
             ensureBackgroundRemoved(backgroundUri)
             announce("Export will start after AI background removal finishes")
@@ -2000,6 +2005,7 @@ class EditorActivity : Activity() {
         }
         val sourceVideo = mediaSources.firstOrNull { contentResolver.getType(Uri.parse(it))?.startsWith("video/") == true }
         if (mediaSources.isEmpty()) {
+            dismissExportPreparationDialog()
             Toast.makeText(this, "Select at least one video or image before exporting.", Toast.LENGTH_LONG).show()
             announce("No exportable media selected.")
             return
@@ -2022,6 +2028,7 @@ class EditorActivity : Activity() {
         val estimatedBytes = ExportSizing.estimatedOutputBytes(estimatedDurationMs, exportBitrate())
         val availableBytes = android.os.StatFs(filesDir.absolutePath).availableBytes
         if (!storageWarningConfirmed && availableBytes < estimatedBytes * 2L) {
+            dismissExportPreparationDialog()
             AlertDialog.Builder(this).setTitle("Low storage space").setMessage("Available: ${availableBytes / 1048576L} MB. Estimated export: ${estimatedBytes / 1048576L} MB. Free space below 2x the estimate may cause export failure.").setNegativeButton("Cancel", null).setPositiveButton("Continue") { _, _ -> storageWarningConfirmed = true; exportProject() }.show()
             return
         }
@@ -2060,6 +2067,7 @@ class EditorActivity : Activity() {
             val failure = IllegalStateException("No H.264 encoder advertises support for ${safeWidth}x${safeHeight} at ${exportFrameRate}fps.")
             runCatching { ExportDiagnostics.write(this, "EXPORT CODEC PREFLIGHT", failure) }
             isExporting = false; ExportCoordinator.finish()
+            dismissExportPreparationDialog()
             window.clearFlags(android.view.WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
             AlertDialog.Builder(this).setTitle("Unsupported export preset")
                 .setMessage("This device does not report H.264 support for the selected resolution and frame rate.")
@@ -2190,7 +2198,7 @@ class EditorActivity : Activity() {
                 ?: firstVideoDuration.takeIf { it > firstClipStart } ?: 0L
         } else 5000L
         if (sourceVideo != null && firstClipEnd <= firstClipStart) {
-            isExporting = false; ExportCoordinator.finish(); this@EditorActivity.window?.clearFlags(android.view.WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+            isExporting = false; ExportCoordinator.finish(); dismissExportPreparationDialog(); this@EditorActivity.window?.clearFlags(android.view.WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
             Toast.makeText(this, "Trim range is invalid. Check Edit settings.", Toast.LENGTH_LONG).show()
             return
         }
@@ -2373,7 +2381,7 @@ class EditorActivity : Activity() {
             sequenceOffsetMs += ((clipEnd - clipStart) / playbackSpeed.coerceIn(0.2f, 8f)).toLong()
         }
         if (videoItems.isEmpty()) {
-            isExporting = false; ExportCoordinator.finish(); this@EditorActivity.window?.clearFlags(android.view.WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+            isExporting = false; ExportCoordinator.finish(); dismissExportPreparationDialog(); this@EditorActivity.window?.clearFlags(android.view.WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
             Toast.makeText(this, "No valid clips are available for export.", Toast.LENGTH_LONG).show()
             return
         }
@@ -2468,6 +2476,7 @@ class EditorActivity : Activity() {
         }
         val composition = compositionBuilder.build()
 
+        dismissExportPreparationDialog()
         val progressPanel = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(dp(14), dp(8), dp(14), dp(14)); setBackgroundColor(0xff0c0c0f.toInt()) }
         val previewWidth = preview.width.coerceIn(320, 720)
         val previewHeight = preview.height.coerceIn(180, 420)
