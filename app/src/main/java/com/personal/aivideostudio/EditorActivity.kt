@@ -4,6 +4,7 @@ import android.app.Activity
 import android.Manifest
 import android.content.pm.PackageManager
 import android.media.MediaRecorder
+import android.media.audiofx.NoiseSuppressor
 import android.media.MediaMuxer
 import android.media.MediaCodec
 import java.nio.ByteBuffer
@@ -169,6 +170,7 @@ class EditorActivity : Activity() {
                 return
             }
             timeLabel?.text = clock(playhead)
+            applyAudioEnvelope()
             applyInterpolatedTransform()
             applyFadeEffect()
             playbackHandler.postDelayed(this, 200L)
@@ -187,6 +189,7 @@ class EditorActivity : Activity() {
     private var activeToolName: String = ""
     private var sheetTriggerLabel: String = ""
     private var voiceRecorder: MediaRecorder? = null
+    private var recordingNoiseSuppressor: NoiseSuppressor? = null
     private var voiceRecordingFile: File? = null
     private var isVoiceRecording = false
     private var recordingMeter: ProgressBar? = null
@@ -556,6 +559,7 @@ class EditorActivity : Activity() {
             "audio.volume" -> { if(audioTargetTrack=="SFX/Voiceover") voiceVolume=(value as? Int ?: 100).coerceIn(0,200)/100f else audioVolume=(value as? Int ?: 100).coerceIn(0,200)/100f;applyTrackVolumes() }
             "audio.mute" -> { audioMuted = value as? Boolean ?: audioMuted;applyTrackVolumes() }
             "audio.auto_ducking" -> applyTrackVolumes()
+            "audio.pitch" -> {val factor=Math.pow(2.0,(value as? Int ?: 0)/12.0).toFloat();runCatching{audioPlayer?.playbackParams=PlaybackParams().setPitch(factor)};runCatching{voicePlayer?.playbackParams=PlaybackParams().setPitch(factor)}}
             "adjust.brightness" -> brightness = value as? Int ?: brightness
             "adjust.contrast" -> contrast = value as? Int ?: contrast
             "adjust.saturation" -> saturation = value as? Int ?: saturation
@@ -565,6 +569,17 @@ class EditorActivity : Activity() {
         }
         saveDraft()
         updatePreviewOverlays()
+    }
+    private fun applyAudioEnvelope(){
+        val duration=previewMediaUris.getOrNull(currentPreviewIndex)?.let{mediaDurationMs(it)}?.toLong()?:0L
+        val fadeIn=(toolSettings.optInt("audio.fade_in",0)*1000L).coerceAtLeast(0)
+        val fadeOut=(toolSettings.optInt("audio.fade_out",0)*1000L).coerceAtLeast(0)
+        var factor=1f
+        if(fadeIn>0&&playhead<fadeIn)factor=(playhead.toFloat()/fadeIn).coerceIn(0f,1f)
+        if(fadeOut>0&&duration>0&&playhead>duration-fadeOut)factor=minOf(factor,((duration-playhead).toFloat()/fadeOut).coerceIn(0f,1f))
+        val duck=toolSettings.optBoolean("audio.auto_ducking",false)&&voiceUri!=null
+        val volume=if(audioMuted)0f else (audioVolume*factor*(if(duck)0.28f else 1f)).coerceIn(0f,1f)
+        audioPlayer?.setVolume(volume,volume)
     }
     private fun applyTrackVolumes(){
         val duck=toolSettings.optBoolean("audio.auto_ducking",false)&&voiceUri!=null
@@ -681,10 +696,10 @@ class EditorActivity : Activity() {
     private fun startVoiceCountdown(){var count=3;val task=object:Runnable{override fun run(){if(count>0){announce(count.toString());count--;recordingHandler.postDelayed(this,1000)}else startVoiceRecorder()}};task.run()}
     private fun startVoiceRecorder(){
         val file=File(cacheDir,"voiceover-${System.currentTimeMillis()}.m4a")
-        runCatching{val r=MediaRecorder();r.setAudioSource(MediaRecorder.AudioSource.MIC);r.setOutputFormat(MediaRecorder.OutputFormat.MPEG_4);r.setAudioEncoder(MediaRecorder.AudioEncoder.AAC);r.setAudioEncodingBitRate(128000);r.setAudioSamplingRate(44100);r.setOutputFile(file.absolutePath);r.prepare();r.start();voiceRecorder=r;voiceRecordingFile=file;isVoiceRecording=true;announce("Recording started");recordingMeterTask=object:Runnable{override fun run(){recordingMeter?.progress=runCatching{voiceRecorder?.maxAmplitude?:0}.getOrDefault(0).coerceIn(0,32767);if(isVoiceRecording)recordingHandler.postDelayed(this,120)}};recordingMeterTask?.run();openTool("Audio")}.onFailure{announce("Could not start voice recording: "+(it.message?:"unknown error"))}
+        runCatching{val r=MediaRecorder();r.setAudioSource(MediaRecorder.AudioSource.MIC);r.setOutputFormat(MediaRecorder.OutputFormat.MPEG_4);r.setAudioEncoder(MediaRecorder.AudioEncoder.AAC);r.setAudioEncodingBitRate(128000);r.setAudioSamplingRate(44100);r.setOutputFile(file.absolutePath);r.prepare();r.start();voiceRecorder=r;voiceRecordingFile=file;isVoiceRecording=true;if(toolSettings.optBoolean("audio.noise_reduction",false)&&NoiseSuppressor.isAvailable())recordingNoiseSuppressor=runCatching{NoiseSuppressor.create(r.audioSessionId)}.getOrNull();announce("Recording started");recordingMeterTask=object:Runnable{override fun run(){recordingMeter?.progress=runCatching{voiceRecorder?.maxAmplitude?:0}.getOrDefault(0).coerceIn(0,32767);if(isVoiceRecording)recordingHandler.postDelayed(this,120)}};recordingMeterTask?.run();openTool("Audio")}.onFailure{announce("Could not start voice recording: "+(it.message?:"unknown error"))}
     }
     private fun stopVoiceRecording(){
-        val file=voiceRecordingFile;runCatching{voiceRecorder?.stop()}.onFailure{announce("Recording was too short or could not be saved.")};runCatching{voiceRecorder?.release()};voiceRecorder=null;isVoiceRecording=false;recordingMeterTask?.let{recordingHandler.removeCallbacks(it)}
+        val file=voiceRecordingFile;runCatching{voiceRecorder?.stop()}.onFailure{announce("Recording was too short or could not be saved.")};runCatching{recordingNoiseSuppressor?.release()};recordingNoiseSuppressor=null;runCatching{voiceRecorder?.release()};voiceRecorder=null;isVoiceRecording=false;recordingMeterTask?.let{recordingHandler.removeCallbacks(it)}
         if(file!=null&&file.exists()&&file.length()>1024)runCatching{voiceUri=FileProvider.getUriForFile(this,"${packageName}.fileprovider",file).toString();prepareAudioTrack(Uri.parse(voiceUri),true);saveDraft();announce("Voiceover saved to SFX and Voiceover track.")}.onFailure{announce("Voiceover could not be added to timeline.")}else announce("No usable recording was created.")
         openTool("Audio")
     }
@@ -734,7 +749,11 @@ class EditorActivity : Activity() {
                 setDataSource(this@EditorActivity, uri)
                 isLooping = !isVoice
                 setOnPreparedListener { mp ->
-                    mp.setVolume(if (audioMuted) 0f else if (isVoice) voiceVolume else audioVolume, if (audioMuted) 0f else if (isVoice) voiceVolume else audioVolume)
+                    val duck=toolSettings.optBoolean("audio.auto_ducking",false)&&voiceUri!=null&&!isVoice
+                    val volume=if(audioMuted)0f else (if(isVoice)voiceVolume else audioVolume*(if(duck)0.28f else 1f)).coerceIn(0f,1f)
+                    mp.setVolume(volume,volume)
+                    val pitch=toolSettings.optInt("audio.pitch",0);runCatching{mp.playbackParams=PlaybackParams().setPitch(Math.pow(2.0,pitch/12.0).toFloat())}
+                    if(!isVoice&&toolSettings.optBoolean("audio.noise_reduction",false)&&NoiseSuppressor.isAvailable())runCatching{NoiseSuppressor.create(mp.audioSessionId)}
                     val videoPosition = (videoView?.currentPosition ?: trimStartMs) - trimStartMs
                     if (videoView?.isPlaying == true) {
                         mp.seekTo(videoPosition.coerceAtLeast(0))
@@ -1651,6 +1670,6 @@ class EditorActivity : Activity() {
     private fun clock(ms:Long)=String.format("%02d:%02d.%03d",ms/60000,(ms/1000)%60,ms%1000)
     private fun announce(s:String){root.announceForAccessibility(s)}
     override fun onPause(){previewPlaying=false;playbackHandler.removeCallbacks(playbackTicker);videoView?.pause();audioPlayer?.pause();voicePlayer?.pause();playButton?.text="▶";playButton?.contentDescription="Play preview";saveDraft();super.onPause()}
-    override fun onDestroy(){playbackHandler.removeCallbacks(playbackTicker);exportProgressHandler.removeCallbacks(exportProgressTask);activeTransformer?.cancel();videoView?.stopPlayback();videoView=null;audioPlayer?.release();audioPlayer=null;voicePlayer?.release();voicePlayer=null;runCatching{voiceRecorder?.release()};voiceRecorder=null;speechRecognizer?.destroy();speechRecognizer=null;recordingHandler.removeCallbacksAndMessages(null);super.onDestroy()}
+    override fun onDestroy(){playbackHandler.removeCallbacks(playbackTicker);exportProgressHandler.removeCallbacks(exportProgressTask);activeTransformer?.cancel();videoView?.stopPlayback();videoView=null;audioPlayer?.release();audioPlayer=null;voicePlayer?.release();voicePlayer=null;runCatching{recordingNoiseSuppressor?.release()};recordingNoiseSuppressor=null;runCatching{voiceRecorder?.release()};voiceRecorder=null;speechRecognizer?.destroy();speechRecognizer=null;recordingHandler.removeCallbacksAndMessages(null);super.onDestroy()}
     override fun onBackPressed(){if(sheet!=null)closeSheet()else{saveDraft();super.onBackPressed()}}
 }
