@@ -1,6 +1,9 @@
 <resources>
     <color name="amoled_black">#000000</color>
     <color name="primary_text">#FFFFFF</color>
-    <color name="secondary_text">#B3B3B3</color>
-    <color name="control_stroke">#424242</color>
+    <color name="secondary_text">#8E8E93</color>
+    <color name="button_matte">#141417</color>
+    <color name="nav_bar">#0A0A0C</color>
+    <color name="duration_pill">#B3000000</color>
+    <color name="thumb_placeholder_icon">#3A3A3C</color>
 </resources>
