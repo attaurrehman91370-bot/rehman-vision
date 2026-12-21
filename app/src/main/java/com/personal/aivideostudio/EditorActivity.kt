@@ -1219,7 +1219,7 @@ class EditorActivity : Activity() {
                             "Pop" -> scale *= 0.2f + 0.8f * progress
                         }
                     }
-                    if (textAnimationLoop == "Pulse") scale *= 1f + kotlin.math.sin(timeMs / 180f) * 0.045f
+                    if (textAnimationLoop == "Pulse") scale *= 1f + kotlin.math.sin(timeMs / 180f).toFloat() * 0.045f
                     if (textAnimationLoop == "Fade") alpha *= 0.75f + 0.25f * kotlin.math.sin(timeMs / 240f).toFloat().coerceIn(0f, 1f)
                     return OverlaySettings.Builder().setAlphaScale(alpha.coerceIn(0f, 1f)).setScale(scale, scale).setOverlayFrameAnchor(anchorX, anchorY).build()
                 }
