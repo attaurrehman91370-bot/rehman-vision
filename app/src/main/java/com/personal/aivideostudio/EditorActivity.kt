@@ -383,7 +383,7 @@ class EditorActivity : Activity() {
                     trimEndMs = it.coerceAtLeast(trimStartMs + 100).coerceAtMost(duration)
                     selectedUri?.let { key -> clipTrims[key] = ClipTrim(trimStartMs, trimEndMs) }
                     currentPreviewSourceEndMs = trimEndMs.toLong()
-                    if (videoView?.currentPosition ?: 0 >= trimEndMs) videoView?.seekTo((trimEndMs - 1).coerceAtLeast(trimStartMs))
+                    if ((videoView?.currentPosition ?: 0) >= trimEndMs) videoView?.seekTo((trimEndMs - 1).coerceAtLeast(trimStartMs))
                     saveDraft()
                 })
                 panel.addView(button("Reset Trim", "Reset selected clip trim points") {
