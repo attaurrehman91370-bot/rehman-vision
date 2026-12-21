@@ -1603,7 +1603,15 @@ class EditorActivity : Activity() {
         dialog.setOnShowListener { dialog.window?.setBackgroundDrawable(android.graphics.drawable.ColorDrawable(0xff0c0c0f.toInt())); dialog.getButton(AlertDialog.BUTTON_POSITIVE).apply { setTextColor(Color.BLACK); setBackgroundColor(Color.WHITE); minHeight = dp(48); contentDescription = "Start video export"; setOnClickListener { saveDraft(); dialog.dismiss(); exportProject() } }; dialog.getButton(AlertDialog.BUTTON_NEGATIVE).apply { setTextColor(Color.WHITE); minHeight = dp(48) } }
         dialog.show()
     }
-    private fun exportBitrate(): Int { val base = when (exportResolution) { "720p" -> when (exportQuality) { "Standard" -> 3_500_000; "High" -> 6_500_000; else -> 10_000_000 }; "4K" -> when (exportQuality) { "Standard" -> 20_000_000; "High" -> 35_000_000; else -> 50_000_000 }; else -> when (exportQuality) { "Standard" -> 6_000_000; "High" -> 12_000_000; else -> 18_000_000 } }; return if (exportResolution == "1080p" && exportFrameRate == 60) (base * 1.35f).toInt() else base }
+    private fun exportBitrate(): Int {
+        if (exportBitrateOverride > 0) return exportBitrateOverride
+        val base = when (exportResolution) {
+            "720p" -> when (exportQuality) { "Standard" -> 3_500_000; "High" -> 6_500_000; else -> 10_000_000 }
+            "4K" -> when (exportQuality) { "Standard" -> 20_000_000; "High" -> 35_000_000; else -> 50_000_000 }
+            else -> when (exportQuality) { "Standard" -> 6_000_000; "High" -> 12_000_000; else -> 18_000_000 }
+        }
+        return if (exportResolution == "1080p" && exportFrameRate == 60) (base * 1.35f).toInt() else base
+    }
     private fun exportEta(progress: Int): String { if (progress <= 0 || exportStartedAtMs <= 0L) return "calculating ETA"; val elapsed = System.currentTimeMillis() - exportStartedAtMs; val remaining = (elapsed.toDouble() * (100 - progress) / progress).toLong().coerceAtLeast(0L); return "${remaining / 60000}m ${(remaining / 1000) % 60}s remaining" }
     private fun shareExportDiagnostic() {
         val file = ExportDiagnostics.lastLog(this)
@@ -1657,9 +1665,14 @@ class EditorActivity : Activity() {
             text = reason; textSize = 14f; setTextColor(Color.WHITE); contentDescription = reason
         }, lp(-1, -2))
         val dialog = AlertDialog.Builder(this).setTitle(title).setView(panel).setNegativeButton("Close", null).create()
-        panel.addView(button("Retry Safe Mode (720p)", "Retry export at 720p, 30 frames per second, standard H.264") {
+        panel.addView(button("Retry 1080p · 30fps · H.264 (8 Mbps)", "Retry export using 1080p, 30 frames per second and 8 megabits per second") {
             dialog.dismiss()
-            exportResolution = "720p"; exportFrameRate = 30; exportQuality = "Standard"
+            exportResolution = "1080p"; exportFrameRate = 30; exportQuality = "Standard"; exportBitrateOverride = 8_000_000
+            saveDraft(); exportProject()
+        }, lp(-1, dp(52)))
+        panel.addView(button("Retry Safe Mode · 720p · 4 Mbps", "Retry export using 720p, 30 frames per second and 4 megabits per second") {
+            dialog.dismiss()
+            exportResolution = "720p"; exportFrameRate = 30; exportQuality = "Standard"; exportBitrateOverride = 4_000_000
             saveDraft(); exportProject()
         }, lp(-1, dp(52)))
         panel.addView(button("View Error Log", "View the full export diagnostic log") { showExportLog() }, lp(-1, dp(52)))
@@ -1670,6 +1683,7 @@ class EditorActivity : Activity() {
         announce(reason)
     }
 
+    private var exportBitrateOverride = 0
     private var previewDecodersReleasedForExport = false
 
     private fun releasePreviewDecodersForExport() {
