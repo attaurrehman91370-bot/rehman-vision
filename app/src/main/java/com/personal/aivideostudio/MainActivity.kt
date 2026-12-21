@@ -117,12 +117,16 @@ class MainActivity : ComponentActivity() {
     private val settingsPrefs by lazy { getSharedPreferences("vcs_settings", MODE_PRIVATE) }
     private val notificationPermissionLauncher = registerForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
         settingsPrefs.edit().putBoolean("notifications.updates", granted).apply()
+        notificationsToggleButton?.apply {
+            text = (if (granted) "On  ·  " else "Off  ·  ") + "Update notifications"
+            contentDescription = "Update notifications, currently ${if (granted) "on" else "off"}. Activate to toggle."
+            isSelected = granted
+        }
         AccessibilityHelper.announce(root, if (granted) "Update notifications enabled" else "Notification permission not granted")
-        render()
     }
+    private var notificationsToggleButton: Button? = null
     private val microphonePermissionLauncher = registerForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
         AccessibilityHelper.announce(root, if (granted) "Microphone permission granted" else "Microphone permission not granted")
-        render()
     }
     private val themeImagePicker = registerForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri ->
         if (uri != null) {
@@ -1062,16 +1066,21 @@ class MainActivity : ComponentActivity() {
 
     private fun settingsChoiceRow(title: String, key: String, options: List<String>, defaultValue: String): View {
         val current = settingsPrefs.getString(key, defaultValue) ?: defaultValue
-        return settingsButton("$title: $current", "Choose $title. Current value $current") {
-            val selected = options.indexOf(current).coerceAtLeast(0)
+        lateinit var choiceButton: Button
+        choiceButton = settingsButton("$title: $current", "Choose $title. Current value $current") {
+            val selected = options.indexOf(settingsPrefs.getString(key, defaultValue)).coerceAtLeast(0)
             AlertDialog.Builder(this).setTitle(title)
                 .setSingleChoiceItems(options.toTypedArray(), selected) { dialog, which ->
-                    settingsPrefs.edit().putString(key, options[which]).apply()
+                    val chosen = options[which]
+                    settingsPrefs.edit().putString(key, chosen).apply()
+                    choiceButton.text = "$title: $chosen"
+                    choiceButton.contentDescription = "Choose $title. Current value $chosen"
                     dialog.dismiss()
-                    render()
-                    AccessibilityHelper.announce(root, "$title set to ${options[which]}")
+                    AccessibilityHelper.announce(root, "$title set to $chosen")
                 }.setNegativeButton(R.string.cancel, null).show()
-        }.apply { minHeight = dp(48) }
+        }
+        choiceButton.minHeight = dp(48)
+        return choiceButton
     }
 
     private fun settingsStepperRow(title: String, key: String, defaultValue: Int, minimum: Int, maximum: Int, suffix: String): View {
@@ -1159,18 +1168,25 @@ class MainActivity : ComponentActivity() {
 
     private fun settingsToggle(title: String, key: String, default: Boolean): View {
         val enabled = settingsPrefs.getBoolean(key, default)
-        return settingsButton(
+        lateinit var toggleButton: Button
+        toggleButton = settingsButton(
             (if (enabled) "On  ·  " else "Off  ·  ") + title,
             "$title, currently ${if (enabled) "on" else "off"}. Activate to toggle."
         ) {
-            if (key == "notifications.updates" && !enabled && Build.VERSION.SDK_INT >= 33 && checkSelfPermission(android.Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) {
+            if (key == "notifications.updates" && !settingsPrefs.getBoolean(key, default) && Build.VERSION.SDK_INT >= 33 && checkSelfPermission(android.Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) {
                 notificationPermissionLauncher.launch(android.Manifest.permission.POST_NOTIFICATIONS)
                 return@settingsButton
             }
-            settingsPrefs.edit().putBoolean(key, !settingsPrefs.getBoolean(key, default)).apply()
-            render()
-            AccessibilityHelper.announce(root, "$title " + if (!enabled) "enabled" else "disabled")
-        }.also { it.isSelected = enabled }
+            val next = !settingsPrefs.getBoolean(key, default)
+            settingsPrefs.edit().putBoolean(key, next).apply()
+            toggleButton.text = (if (next) "On  ·  " else "Off  ·  ") + title
+            toggleButton.contentDescription = "$title, currently ${if (next) "on" else "off"}. Activate to toggle."
+            toggleButton.isSelected = next
+            AccessibilityHelper.announce(root, "$title " + if (next) "enabled" else "disabled")
+        }
+        toggleButton.isSelected = enabled
+        if (key == "notifications.updates") notificationsToggleButton = toggleButton
+        return toggleButton
     }
 
     private fun themeBackgroundColor(): Int = when (settingsPrefs.getString("theme.mode", "Dark")) {
