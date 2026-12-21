@@ -425,6 +425,44 @@ class MainActivity : ComponentActivity() {
         page.addView(View(this), LinearLayout.LayoutParams(MATCH, if (tab == Tab.PROJECTS) dp(52) else dp(16)))
 
         if (tab == Tab.PROJECTS) {
+            val resumableProject = projects.firstOrNull { !it.editorStateJson.isNullOrBlank() }
+            val interruptedExport = !ExportCoordinator.isExporting && directoryBytes(File(filesDir, "exports")) > 0L
+            if (resumableProject != null || interruptedExport) {
+                val banner = LinearLayout(this).apply {
+                    orientation = LinearLayout.VERTICAL
+                    gravity = Gravity.CENTER_VERTICAL
+                    setPadding(dp(14), dp(10), dp(14), dp(10))
+                    background = rounded(0xff141417.toInt(), 12)
+                    minimumHeight = dp(68)
+                    isClickable = true
+                    isFocusable = true
+                    contentDescription = if (resumableProject != null) "Resume Draft. Continue ${resumableProject.title}" else "Resume Draft. An interrupted export was found."
+                    setOnClickListener {
+                        AccessibilityHelper.tick(this)
+                        if (resumableProject != null) {
+                            openProject = resumableProject
+                            navigateTo(Screen.EDITOR)
+                            AccessibilityHelper.announce(root, "Resuming ${resumableProject.title}")
+                        } else {
+                            tab = Tab.RECENT
+                            render()
+                            AccessibilityHelper.announce(root, "Open your latest project to retry the interrupted export.")
+                        }
+                    }
+                }
+                banner.addView(label("Resume Draft", 15f, Color.WHITE, true), LinearLayout.LayoutParams(MATCH, WRAP))
+                banner.addView(
+                    label(
+                        resumableProject?.let { "Continue ${it.title}" } ?: "An interrupted export was found. Open a project to retry.",
+                        12f,
+                        0xff8e8e93.toInt()
+                    ),
+                    LinearLayout.LayoutParams(MATCH, WRAP)
+                )
+                page.addView(banner, LinearLayout.LayoutParams(MATCH, dp(68)).apply {
+                    setMargins(dp(20), dp(4), dp(20), dp(10))
+                })
+            }
             page.addView(buildHeroButton(), LinearLayout.LayoutParams(MATCH, WRAP).apply {
                 setMargins(dp(20), 0, dp(20), 0)
             })
