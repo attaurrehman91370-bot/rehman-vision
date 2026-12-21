@@ -81,6 +81,7 @@ import androidx.media3.transformer.DefaultEncoderFactory
 import androidx.media3.transformer.VideoEncoderSettings
 import java.io.File
 import java.io.FileOutputStream
+import java.util.concurrent.Executors
 import kotlin.math.PI
 import kotlin.math.sin
 import kotlin.math.exp
@@ -168,6 +169,7 @@ class EditorActivity : Activity() {
     private var backgroundRemovalUri: String? = null
     private var backgroundRemovedBitmap: Bitmap? = null
     private var backgroundRemovalInProgress = false
+    private val backgroundRemovalExecutor = Executors.newSingleThreadExecutor()
     private var pendingExportAfterBackgroundRemoval = false
     private val selfieSegmenterLazy = lazy {
         Segmentation.getClient(SelfieSegmenterOptions.Builder().setDetectorMode(SelfieSegmenterOptions.SINGLE_IMAGE_MODE).build())
@@ -1043,66 +1045,102 @@ class EditorActivity : Activity() {
 
     private fun ensureBackgroundRemoved(rawUri: String) {
         if (backgroundRemovalUri == rawUri && backgroundRemovedBitmap != null) return
-        if (backgroundRemovalInProgress) return
+        if (backgroundRemovalInProgress || isFinishing || isDestroyed) return
         backgroundRemovalInProgress = true
         announce("AI background removal started")
-        val source = runCatching {
-            contentResolver.openInputStream(Uri.parse(rawUri))?.use { stream ->
-                BitmapFactory.decodeStream(stream, null, BitmapFactory.Options().apply { inSampleSize = 2 })
-            }
-        }.getOrNull()
-        if (source == null) {
-            backgroundRemovalInProgress = false
-            pendingExportAfterBackgroundRemoval = false
-            announce("Could not read the overlay image for background removal")
-            return
-        }
-        selfieSegmenter.process(InputImage.fromBitmap(source, 0))
-            .addOnSuccessListener { mask ->
-                runCatching {
-                    val maskBuffer = mask.buffer.duplicate().order(ByteOrder.nativeOrder())
-                    val maskWidth = mask.width
-                    val maskHeight = mask.height
-                    val pixels = IntArray(source.width * source.height)
-                    source.getPixels(pixels, 0, source.width, 0, 0, source.width, source.height)
-                    for (y in 0 until source.height) {
-                        val my = (y.toLong() * maskHeight / source.height).toInt().coerceIn(0, maskHeight - 1)
-                        for (x in 0 until source.width) {
-                            val mx = (x.toLong() * maskWidth / source.width).toInt().coerceIn(0, maskWidth - 1)
-                            val confidence = maskBuffer.getFloat((my * maskWidth + mx) * 4).coerceIn(0f, 1f)
-                            val index = y * source.width + x
-                            val color = pixels[index]
-                            pixels[index] = Color.argb((confidence * 255f).toInt(), Color.red(color), Color.green(color), Color.blue(color))
-                        }
+        try {
+            backgroundRemovalExecutor.execute {
+                val source = runCatching {
+                    val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+                    contentResolver.openInputStream(Uri.parse(rawUri))?.use { BitmapFactory.decodeStream(it, null, bounds) }
+                    var sample = 1
+                    while (maxOf(bounds.outWidth, bounds.outHeight) / sample > 1280) sample *= 2
+                    contentResolver.openInputStream(Uri.parse(rawUri))?.use {
+                        BitmapFactory.decodeStream(it, null, BitmapFactory.Options().apply { inSampleSize = sample })
                     }
-                    Bitmap.createBitmap(source.width, source.height, Bitmap.Config.ARGB_8888).also {
-                        it.setPixels(pixels, 0, source.width, 0, 0, source.width, source.height)
+                }.getOrNull()
+                runOnUiThread {
+                    if (isFinishing || isDestroyed) {
+                        source?.recycle()
+                        return@runOnUiThread
                     }
-                }.onSuccess { processed ->
-                    backgroundRemovedBitmap?.takeIf { it !== processed }?.recycle()
-                    backgroundRemovedBitmap = processed
-                    backgroundRemovalUri = rawUri
-                    backgroundRemovalInProgress = false
-                    source.recycle()
-                    updatePreviewOverlays()
-                    announce("AI background removal completed")
-                    if (pendingExportAfterBackgroundRemoval) {
+                    if (source == null) {
+                        backgroundRemovalInProgress = false
                         pendingExportAfterBackgroundRemoval = false
-                        exportProject()
+                        announce("Could not read the overlay image for background removal")
+                        return@runOnUiThread
                     }
-                }.onFailure { error ->
-                    backgroundRemovalInProgress = false
-                    pendingExportAfterBackgroundRemoval = false
-                    source.recycle()
-                    announce("Background removal failed: " + (error.message ?: "unknown error"))
+                    selfieSegmenter.process(InputImage.fromBitmap(source, 0))
+                        .addOnSuccessListener { mask ->
+                            if (backgroundRemovalExecutor.isShutdown) {
+                                source.recycle()
+                                return@addOnSuccessListener
+                            }
+                            runCatching {
+                                backgroundRemovalExecutor.execute {
+                                    val processed = runCatching {
+                                        val maskBuffer = mask.buffer.duplicate().order(ByteOrder.nativeOrder())
+                                        val maskWidth = mask.width.coerceAtLeast(1)
+                                        val maskHeight = mask.height.coerceAtLeast(1)
+                                        val pixels = IntArray(source.width * source.height)
+                                        source.getPixels(pixels, 0, source.width, 0, 0, source.width, source.height)
+                                        for (y in 0 until source.height) {
+                                            val my = (y.toLong() * maskHeight / source.height).toInt().coerceIn(0, maskHeight - 1)
+                                            for (x in 0 until source.width) {
+                                                val mx = (x.toLong() * maskWidth / source.width).toInt().coerceIn(0, maskWidth - 1)
+                                                val confidence = maskBuffer.getFloat((my * maskWidth + mx) * 4).coerceIn(0f, 1f)
+                                                val index = y * source.width + x
+                                                val color = pixels[index]
+                                                pixels[index] = Color.argb((confidence * 255f).toInt(), Color.red(color), Color.green(color), Color.blue(color))
+                                            }
+                                        }
+                                        Bitmap.createBitmap(source.width, source.height, Bitmap.Config.ARGB_8888).also {
+                                            it.setPixels(pixels, 0, source.width, 0, 0, source.width, source.height)
+                                        }
+                                    }.getOrNull()
+                                    source.recycle()
+                                    runOnUiThread {
+                                        if (isFinishing || isDestroyed) {
+                                            processed?.recycle()
+                                            return@runOnUiThread
+                                        }
+                                        backgroundRemovalInProgress = false
+                                        if (processed == null) {
+                                            pendingExportAfterBackgroundRemoval = false
+                                            announce("Background removal failed while processing the image")
+                                            return@runOnUiThread
+                                        }
+                                        backgroundRemovedBitmap?.takeIf { it !== processed }?.recycle()
+                                        backgroundRemovedBitmap = processed
+                                        backgroundRemovalUri = rawUri
+                                        updatePreviewOverlays()
+                                        announce("AI background removal completed")
+                                        if (pendingExportAfterBackgroundRemoval) {
+                                            pendingExportAfterBackgroundRemoval = false
+                                            exportProject()
+                                        }
+                                    }
+                                }
+                            }.onFailure { error ->
+                                source.recycle()
+                                backgroundRemovalInProgress = false
+                                pendingExportAfterBackgroundRemoval = false
+                                announce("Background removal failed: " + (error.message ?: "unknown error"))
+                            }
+                        }
+                        .addOnFailureListener { error ->
+                            source.recycle()
+                            backgroundRemovalInProgress = false
+                            pendingExportAfterBackgroundRemoval = false
+                            announce("Background removal failed: " + (error.message ?: "unknown error"))
+                        }
                 }
             }
-            .addOnFailureListener { error ->
-                backgroundRemovalInProgress = false
-                pendingExportAfterBackgroundRemoval = false
-                source.recycle()
-                announce("Background removal failed: " + (error.message ?: "unknown error"))
-            }
+        } catch (error: Exception) {
+            backgroundRemovalInProgress = false
+            pendingExportAfterBackgroundRemoval = false
+            announce("Background removal failed: " + (error.message ?: "unknown error"))
+        }
     }
 
     private fun addPreviewOverlays() {
@@ -2307,6 +2345,6 @@ class EditorActivity : Activity() {
     private fun clock(ms:Long)=String.format("%02d:%02d.%03d",ms/60000,(ms/1000)%60,ms%1000)
     private fun announce(s:String){if(getSharedPreferences("vcs_settings",MODE_PRIVATE).getBoolean("accessibility.announcements",true))root.announceForAccessibility(s)}
     override fun onPause(){cancelVoiceCountdown();if(isVoiceRecording)stopVoiceRecording(false);previewPlaying=false;playbackHandler.removeCallbacks(playbackTicker);videoView?.pause();audioPlayer?.pause();voicePlayer?.pause();playButton?.text="▶";playButton?.contentDescription="Play preview";saveDraft();super.onPause()}
-    override fun onDestroy(){cancelVoiceCountdown();if(isVoiceRecording)stopVoiceRecording(false);shakeAnimator?.cancel();playbackHandler.removeCallbacks(playbackTicker);exportProgressHandler.removeCallbacks(exportProgressTask);videoView?.stopPlayback();videoView=null;audioPlayer?.release();audioPlayer=null;voicePlayer?.release();voicePlayer=null;runCatching{recordingNoiseSuppressor?.release()};recordingNoiseSuppressor=null;runCatching{voiceRecorder?.release()};voiceRecorder=null;speechRecognizer?.destroy();speechRecognizer=null;recordingHandler.removeCallbacksAndMessages(null);if(selfieSegmenterLazy.isInitialized())runCatching{selfieSegmenter.close()};backgroundRemovedBitmap?.recycle();super.onDestroy()}
+    override fun onDestroy(){backgroundRemovalExecutor.shutdownNow();cancelVoiceCountdown();if(isVoiceRecording)stopVoiceRecording(false);shakeAnimator?.cancel();playbackHandler.removeCallbacks(playbackTicker);exportProgressHandler.removeCallbacks(exportProgressTask);videoView?.stopPlayback();videoView=null;audioPlayer?.release();audioPlayer=null;voicePlayer?.release();voicePlayer=null;runCatching{recordingNoiseSuppressor?.release()};recordingNoiseSuppressor=null;runCatching{voiceRecorder?.release()};voiceRecorder=null;speechRecognizer?.destroy();speechRecognizer=null;recordingHandler.removeCallbacksAndMessages(null);if(selfieSegmenterLazy.isInitialized())runCatching{selfieSegmenter.close()};backgroundRemovedBitmap?.recycle();super.onDestroy()}
     override fun onBackPressed(){if(sheet!=null)closeSheet()else{saveDraft();super.onBackPressed()}}
 }
