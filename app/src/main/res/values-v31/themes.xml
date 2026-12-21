@@ -1,5 +1,16 @@
 <resources>
     <style name="Theme.VisionCraftStudio" parent="@android:style/Theme.Material.NoActionBar">
+        <item name="android:fontFamily">sans</item>
+        <item name="android:colorAccent">#FFFFFF</item>
+        <item name="android:windowBackground">@color/amoled_black</item>
+        <item name="android:statusBarColor">@color/amoled_black</item>
+        <item name="android:navigationBarColor">@color/amoled_black</item>
+        <item name="android:windowLightStatusBar">false</item>
+        <item name="android:windowLightNavigationBar">false</item>
+        <item name="android:windowActionModeOverlay">true</item>
+        <item name="android:windowNoTitle">true</item>
+        <item name="android:windowLayoutInDisplayCutoutMode">shortEdges</item>
+        <item name="postSplashScreenTheme">@style/Theme.VisionCraftStudio</item>
         <item name="android:windowSplashScreenBackground">@color/amoled_black</item>
         <item name="android:windowSplashScreenAnimatedIcon">@drawable/ic_vision_logo</item>
         <item name="android:windowSplashScreenAnimationDuration">500</item>
