@@ -17,6 +17,10 @@ import android.widget.ProgressBar
 import android.app.ProgressDialog
 import android.app.AlertDialog
 import android.text.InputType
+import android.text.TextPaint
+import android.text.StaticLayout
+import android.text.Layout
+import android.text.TextDirectionHeuristics
 import android.content.Intent
 import android.media.MediaPlayer
 import android.media.MediaMetadataRetriever
@@ -595,6 +599,16 @@ class EditorActivity : Activity() {
         when(value){"Rotate 90°"->rotation=(rotation+90)%360;"Rotate 180°"->rotation=(rotation+180)%360;"None"->rotation=0}
         applyTransform()
     }
+    private fun animateCaption(view:TextView){
+        val duration=toolSettings.optInt("text.animation_duration",500).toLong().coerceIn(100L,5000L)
+        when(toolSettings.optString("text.animation_in","None")){
+            "Fade"->{view.alpha=0f;view.animate().alpha(1f).setDuration(duration).start()}
+            "Slide"->{view.translationY=dp(48).toFloat();view.animate().translationY(0f).setDuration(duration).start()}
+            "Pop"->{view.scaleX=.65f;view.scaleY=.65f;view.animate().scaleX(1f).scaleY(1f).setDuration(duration).start()}
+            "Typewriter"->{view.alpha=.2f;view.animate().alpha(1f).setDuration(duration).start()}
+        }
+        if(toolSettings.optString("text.animation_loop","None")=="Pulse")view.animate().alpha(.72f).setDuration(duration).withEndAction{view.animate().alpha(1f).setDuration(duration).start()}
+    }
     private fun applyGreenScreenKey(source:Bitmap):Bitmap{
         val result=source.copy(Bitmap.Config.ARGB_8888,true);val pixels=IntArray(result.width*result.height);result.getPixels(pixels,0,result.width,0,0,result.width,result.height)
         for(i in pixels.indices){val c=pixels[i];val r=Color.red(c);val g=Color.green(c);val b=Color.blue(c);if(g>90&&g>r*1.22&&g>b*1.16)pixels[i]=Color.TRANSPARENT}
@@ -644,7 +658,7 @@ class EditorActivity : Activity() {
         when(name){
             "Edit"->{pick("Animation In","None","Fade","Slide","Zoom","Pop","Typewriter");pick("Animation Out","None","Fade","Slide","Zoom","Pop");pick("Animation Combo","None","Fade + Zoom","Slide + Fade","Pop + Fade");num("Animation Duration",500,0,5000,"ms",listOf(100,250,500));pick("Transform","None","Rotate 90°","Rotate 180°","Flip H","Flip V","Mirror");panel.addView(button("Move Clip Left","Move clip earlier"){movePreviewClip(currentPreviewIndex,-1)},lp(-1,dp(48)));panel.addView(button("Move Clip Right","Move clip later"){movePreviewClip(currentPreviewIndex,1)},lp(-1,dp(48)));panel.addView(button("Replace Clip","Replace selected timeline clip"){chooseFile("*/*",REQUEST_REPLACE)},lp(-1,dp(48)));panel.addView(button("Duplicate Clip","Duplicate selected clip"){if(previewMediaUris.isNotEmpty()){saveSnapshot();val a=previewMediaUris.toMutableList();a.add(currentPreviewIndex+1,a[currentPreviewIndex]);previewMediaUris=a;savedMediaOrder=a.map{it.toString()};currentPreviewIndex++;saveDraft();render();announce("Clip duplicated.")}},lp(-1,dp(48)));panel.addView(button("Freeze Frame","Create a still image from current video frame"){freezeCurrentFrame()},lp(-1,dp(48)));panel.addView(button("Extract Audio","Extract selected video audio to SFX track"){extractSelectedAudio()},lp(-1,dp(48)));panel.addView(button("Delete Clip","Delete selected timeline clip"){deleteSelectedClip()},lp(-1,dp(48)));pick("Crop","Fit","Fill","Center")}
             "Audio"->{num("Volume",100,0,200,"%",listOf(1,5,10));num("Fade In",0,0,30,"s",listOf(1,5,10));num("Fade Out",0,0,30,"s",listOf(1,5,10));num("Pitch",0,-12,12,"st",listOf(1,2,4));toggle("Mute");toggle("Auto Ducking");toggle("Noise Reduction");panel.addView(button(if(isVoiceRecording) "Stop and Save Voiceover" else "Record Voiceover","Record voiceover with countdown and microphone level meter"){if(isVoiceRecording)stopVoiceRecording() else requestVoiceRecording()},lp(-1,dp(48)));panel.addView(ProgressBar(this,null,android.R.attr.progressBarStyleHorizontal).also{recordingMeter=it;it.max=32767;it.progress=0},lp(-1,dp(18)));panel.addView(label(if(isVoiceRecording)"Recording voiceover…" else "Microphone level appears while recording",11,Color.LTGRAY));pick("Quick SFX","Whoosh","Pop","Boom","Click","Ambient")}
-            "Text"->{num("Text Size",22,8,120,"sp",listOf(1,5,10));num("Letter Spacing",0,-20,100,"",listOf(1,5,10));num("Line Spacing",100,50,300,"%",listOf(1,5,10));num("Outline",0,0,20,"px",listOf(1,2,5));num("Shadow",0,0,30,"px",listOf(1,2,5));num("Glow",0,0,30,"px",listOf(1,2,5));num("Background Opacity",0,0,100,"%",listOf(1,5,10));num("Corner Radius",0,0,60,"dp",listOf(1,5,10));pick("Font","Noto Sans","Noto Nastaliq Urdu","System");pick("Text Color","White","Yellow","Cyan","Green","Red");pick("Direction","RTL","LTR");pick("Alignment","Start","Center","End");pick("Animation In","None","Fade","Slide","Typewriter","Pop");pick("Animation Out","None","Fade","Slide","Pop");pick("Animation Loop","None","Fade","Pulse");panel.addView(button("Auto Captions (Urdu)","Recognize Urdu speech and add editable captions"){startAutoCaptions()},lp(-1,dp(48)));panel.addView(button("Edit Caption Text","Edit current caption text"){editCaptionText()},lp(-1,dp(48)));panel.addView(button("Export Captions as SRT","Show SRT captions"){saveCaptionsAsSrt()},lp(-1,dp(48)))}
+            "Text"->{num("Text Size",22,8,120,"sp",listOf(1,5,10));num("Letter Spacing",0,-20,100,"",listOf(1,5,10));num("Line Spacing",100,50,300,"%",listOf(1,5,10));num("Outline",0,0,20,"px",listOf(1,2,5));num("Shadow",0,0,30,"px",listOf(1,2,5));num("Glow",0,0,30,"px",listOf(1,2,5));num("Background Opacity",0,0,100,"%",listOf(1,5,10));num("Corner Radius",0,0,60,"dp",listOf(1,5,10));pick("Font","Noto Sans","Noto Nastaliq Urdu","System");pick("Text Color","White","Yellow","Cyan","Green","Red");pick("Direction","RTL","LTR");pick("Alignment","Start","Center","End");pick("Animation In","None","Fade","Slide","Typewriter","Pop");pick("Animation Out","None","Fade","Slide","Pop");pick("Animation Loop","None","Fade","Pulse");num("Animation Duration",500,100,5000,"ms",listOf(100,250,500))panel.addView(button("Auto Captions (Urdu)","Recognize Urdu speech and add editable captions"){startAutoCaptions()},lp(-1,dp(48)));panel.addView(button("Edit Caption Text","Edit current caption text"){editCaptionText()},lp(-1,dp(48)));panel.addView(button("Export Captions as SRT","Show SRT captions"){saveCaptionsAsSrt()},lp(-1,dp(48)))}
             "Overlay"->{num("Opacity",100,0,100,"%",listOf(1,5,10));num("Mask Feather",0,0,100,"px",listOf(1,5,10));pick("Blend Mode","Normal","Screen","Overlay","Multiply");pick("Mask","None","Circle","Rectangle","Linear");toggle("Remove Background");toggle("Chroma Key");pick("Sticker","None","Star","Heart","Fire","Sparkle")}
             "FX"->{pick("Video FX","None","Neon Glow","Blur","Glitch","Shake","Grain","Light Leak","Fade","Flash","Vignette");pick("Transition","None","Fade","Dissolve","Slide","Zoom","Flash");num("Transition Duration",5,1,30,"×0.1s",listOf(1,2,5))}
             "Filter"->{pick("Filter","None","Cinematic","Warm","Cool","Vintage","Teal & Orange","B&W","Vivid");num("Intensity",100,0,100,"%",listOf(1,5,10))}
@@ -813,7 +827,7 @@ class EditorActivity : Activity() {
             },FrameLayout.LayoutParams(dp(140),dp(140),Gravity.TOP or Gravity.END))
             }
         }
-        if(textOverlay.isNotBlank()) (canvasContainer ?: preview).addView(TextView(this).apply {
+        if(textOverlay.isNotBlank()) { val captionView=TextView(this).apply {
             text=textOverlay;textSize=textSizeSp.toFloat();setTextColor(when(toolSettings.optString("text.text_color","White")){"Yellow"->Color.YELLOW;"Cyan"->Color.CYAN;"Green"->Color.GREEN;"Red"->Color.RED;else->Color.WHITE});letterSpacing=toolSettings.optInt("text.letter_spacing",0)/100f;setLineSpacing(0f,toolSettings.optInt("text.line_spacing",100)/100f)
             val shadow=toolSettings.optInt("text.shadow",4).toFloat();setShadowLayer(maxOf(shadow,toolSettings.optInt("text.glow",0).toFloat()),1f,1f,if(toolSettings.optInt("text.glow",0)>0)Color.CYAN else Color.BLACK)
             val direction=toolSettings.optString("text.direction","RTL")
@@ -823,7 +837,7 @@ class EditorActivity : Activity() {
             val outline=toolSettings.optInt("text.outline",0);if(outline>0)setShadowLayer(outline.toFloat(),0f,0f,Color.BLACK)
             gravity=Gravity.CENTER;contentDescription="Text overlay: "+textOverlay
             val bgAlpha=toolSettings.optInt("text.background_opacity",0);if(bgAlpha>0){background=GradientDrawable().apply{setColor(Color.argb((bgAlpha*2.55f).toInt(),0,0,0));cornerRadius=dp(toolSettings.optInt("text.corner_radius",0)).toFloat()};setPadding(dp(12),dp(6),dp(12),dp(6))}
-        },FrameLayout.LayoutParams(-1,dp(88),Gravity.BOTTOM or Gravity.CENTER_HORIZONTAL))
+        };(canvasContainer?:preview).addView(captionView,FrameLayout.LayoutParams(-1,dp(88),Gravity.BOTTOM or Gravity.CENTER_HORIZONTAL));animateCaption(captionView) }
         applyCanvasBackground()
         val intensity=toolSettings.optInt("filter.intensity",100).coerceIn(0,100)
         val sticker=toolSettings.optString("overlay.sticker","None")
@@ -949,17 +963,10 @@ class EditorActivity : Activity() {
         if (textOverlay.isNotBlank()) {
             val textBitmap = Bitmap.createBitmap(1080, 1920, Bitmap.Config.ARGB_8888)
             Canvas(textBitmap).apply {
-                val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-                    color = Color.WHITE
-                    textSize = textSizeSp.coerceIn(12, 64) * 2.2f
-                    typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
-                    setShadowLayer(if(fxPreset=="Neon Glow")18f else 8f,2f,2f,if(fxPreset=="Neon Glow")Color.CYAN else Color.BLACK)
-                    textAlign = Paint.Align.CENTER
-                }
-                val lines = textOverlay.lines().take(4)
-                val lineHeight = paint.textSize * 1.25f
-                val baseY = height - dp(140)
-                lines.forEachIndexed { index, line -> drawText(line.take(60), width / 2f, baseY + index * lineHeight, paint) }
+                val face=if(toolSettings.optString("text.font","Noto Sans")=="Noto Nastaliq Urdu")runCatching{Typeface.createFromAsset(assets,"fonts/NotoNastaliqUrdu-Regular.ttf")}.getOrElse{Typeface.create("NotoNastaliqUrdu",Typeface.NORMAL)}else Typeface.create("sans-serif",Typeface.NORMAL)
+                val paint=TextPaint(Paint.ANTI_ALIAS_FLAG).apply{color=when(toolSettings.optString("text.text_color","White")){"Yellow"->Color.YELLOW;"Cyan"->Color.CYAN;"Green"->Color.GREEN;"Red"->Color.RED;else->Color.WHITE};textSize=textSizeSp.coerceIn(12,64)*2.2f;typeface=face;setShadowLayer(if(fxPreset=="Neon Glow")18f else maxOf(8f,toolSettings.optInt("text.glow",0).toFloat()),2f,2f,if(fxPreset=="Neon Glow"||toolSettings.optInt("text.glow",0)>0)Color.CYAN else Color.BLACK)}
+                val layout=StaticLayout.Builder.obtain(textOverlay,0,textOverlay.length,paint,960).setAlignment(Layout.Alignment.ALIGN_CENTER).setTextDirection(if(toolSettings.optString("text.direction","RTL")=="RTL")TextDirectionHeuristics.RTL else TextDirectionHeuristics.LTR).setLineSpacing(0f,toolSettings.optInt("text.line_spacing",100)/100f).setIncludePad(true).build()
+                save();translate((width-layout.width)/2f,height-layout.height-dp(140).toFloat());layout.draw(this);restore()
             }
             overlays.add(BitmapOverlay.createStaticBitmapOverlay(textBitmap))
         }
