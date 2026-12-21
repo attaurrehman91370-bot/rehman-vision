@@ -779,16 +779,15 @@ class EditorActivity : Activity() {
         fun display(v:Int)=if(key=="speed.speed")String.format(java.util.Locale.US,"%.1fx",v/100f) else v.toString()+unit
         fun parse(raw:String):Int?=raw.toFloatOrNull()?.let{if(key=="speed.speed")(it*100f).toInt() else it.toInt()}
         box.addView(label(title,12,Color.WHITE),lp(-1,dp(24)));var stepSize=pills.first()
-        val row=LinearLayout(this).apply{gravity=Gravity.CENTER_VERTICAL}
         lateinit var readout:Button
-        readout=button(display(toolSettings.optInt(key,initial)),title+" exact value. Tap to enter"){
+        readout=button(display(toolSettings.optInt(key,initial)),title+" "+display(toolSettings.optInt(key,initial))+"; tap to enter exact value"){
             val field=EditText(this).apply{inputType=InputType.TYPE_CLASS_NUMBER or InputType.TYPE_NUMBER_FLAG_SIGNED or InputType.TYPE_NUMBER_FLAG_DECIMAL;setText(if(key=="speed.speed")String.format(java.util.Locale.US,"%.1f",toolSettings.optInt(key,initial)/100f) else toolSettings.optInt(key,initial).toString());selectAll()}
             AlertDialog.Builder(this).setTitle("Set "+title).setView(field).setNegativeButton("Cancel",null).setPositiveButton("Apply"){_,_->parse(field.text.toString())?.let{v->val n=v.coerceIn(min,max);putSetting(key,n);readout.text=display(n);readout.contentDescription=title+" "+display(n);announce(title+" "+display(n))}}.show()
         }
         fun update(delta:Int){val n=(toolSettings.optInt(key,initial)+delta).coerceIn(min,max);putSetting(key,n);readout.text=display(n);readout.contentDescription=title+" "+display(n);announce(title+" "+display(n))}
-        row.addView(button("+","Increase "+title){update(stepSize)},lp(dp(56),dp(52)));row.addView(readout,LinearLayout.LayoutParams(0,dp(52),1f));row.addView(button("−","Decrease "+title){update(-stepSize)},lp(dp(56),dp(52)))
+        val row=buildStepperRow(title,readout,stepSize.toString()+unit,{update(-stepSize)},{update(stepSize)})
         box.addView(row,lp(-1,dp(54)));val steps=LinearLayout(this).apply{gravity=Gravity.CENTER_VERTICAL};steps.addView(label("Step",10,Color.LTGRAY),lp(dp(42),dp(48)))
-        pills.forEach{amount->steps.addView(button(if(amount==stepSize)"✓ "+amount else amount.toString(),"Set step "+amount){stepSize=amount;for(i in 1 until steps.childCount)(steps.getChildAt(i) as Button).text=if(pills[i-1]==stepSize)"✓ "+stepSize else pills[i-1].toString();announce(title+" step "+amount)},LinearLayout.LayoutParams(0,dp(48),1f))}
+        pills.forEach{amount->steps.addView(button(if(amount==stepSize)"✓ "+amount else amount.toString(),"Set step "+amount){stepSize=amount;updateStepperRowDescriptions(row,title,stepSize.toString()+unit);for(i in 1 until steps.childCount)(steps.getChildAt(i) as Button).text=if(pills[i-1]==stepSize)"✓ "+stepSize else pills[i-1].toString();announce(title+" step "+amount)},LinearLayout.LayoutParams(0,dp(48),1f))}
         box.addView(steps,lp(-1,dp(50)));return box
     }
     private fun choiceControl(title:String,key:String,options:List<String>):View{
@@ -1766,15 +1765,29 @@ class EditorActivity : Activity() {
         lateinit var readout:Button
         fun applyValue(next:Int){val v=next.coerceIn(min,max);saveSnapshot();change(v);readout.text=v.toString()+unit;readout.contentDescription=name+" "+v+unit;applyTransform();saveDraft();announce(name+" "+v+unit)}
         readout=button(value.toString()+unit,name+" exact value. Tap to enter"){val field=EditText(this).apply{inputType=InputType.TYPE_CLASS_NUMBER or InputType.TYPE_NUMBER_FLAG_SIGNED;setText(readout.text.toString().removeSuffix(unit));selectAll()};AlertDialog.Builder(this).setTitle("Set "+name).setView(field).setNegativeButton("Cancel",null).setPositiveButton("Apply"){_,_->field.text.toString().toIntOrNull()?.let{applyValue(it)}}.show()}
-        val row=LinearLayout(this).apply{gravity=Gravity.CENTER_VERTICAL}
-        row.addView(button("+","Increase "+name){applyValue(readout.text.toString().removeSuffix(unit).toIntOrNull()?.plus(activeStep)?:value+activeStep)},lp(dp(56),dp(52)))
-        row.addView(readout,LinearLayout.LayoutParams(0,dp(52),1f))
-        row.addView(button("−","Decrease "+name){applyValue(readout.text.toString().removeSuffix(unit).toIntOrNull()?.minus(activeStep)?:value-activeStep)},lp(dp(56),dp(52)))
+        val row=buildStepperRow(name,readout,activeStep.toString()+unit,
+            {applyValue(readout.text.toString().removeSuffix(unit).toIntOrNull()?.minus(activeStep)?:value-activeStep)},
+            {applyValue(readout.text.toString().removeSuffix(unit).toIntOrNull()?.plus(activeStep)?:value+activeStep)})
         box.addView(row,lp(-1,dp(54)))
         val pills=LinearLayout(this).apply{gravity=Gravity.CENTER}
-        listOf(1,5,10).forEach{n->pills.addView(button(if(n==activeStep)"✓ "+n else n.toString(),"Set "+name+" step to "+n){activeStep=n;step=n;for(i in 0 until pills.childCount)(pills.getChildAt(i) as Button).text=if(listOf(1,5,10)[i]==n)"✓ "+n else listOf(1,5,10)[i].toString();announce(name+" step "+n)},LinearLayout.LayoutParams(0,dp(44),1f))}
+        listOf(1,5,10).forEach{n->pills.addView(button(if(n==activeStep)"✓ "+n else n.toString(),"Set "+name+" step to "+n){activeStep=n;step=n;updateStepperRowDescriptions(row,name,activeStep.toString()+unit);for(i in 0 until pills.childCount)(pills.getChildAt(i) as Button).text=if(listOf(1,5,10)[i]==n)"✓ "+n else listOf(1,5,10)[i].toString();announce(name+" step "+n)},LinearLayout.LayoutParams(0,dp(44),1f))}
         box.addView(pills,lp(-1,dp(50)));return box
     }
+    private fun buildStepperRow(title:String,readout:Button,step:String,onDecrease:()->Unit,onIncrease:()->Unit):LinearLayout {
+        val row=LinearLayout(this).apply{gravity=Gravity.CENTER_VERTICAL}
+        val minus=button("−","Decrease "+title+" minus "+step,onDecrease).apply{background=shape(Color.BLACK)}
+        readout.apply{background=shape(Color.BLACK);minWidth=dp(48);minHeight=dp(48)}
+        val plus=button("+","Increase "+title+" plus "+step,onIncrease).apply{background=shape(Color.BLACK)}
+        row.addView(minus,lp(dp(56),dp(52)))
+        row.addView(readout,LinearLayout.LayoutParams(0,dp(52),1f))
+        row.addView(plus,lp(dp(56),dp(52)))
+        return row
+    }
+    private fun updateStepperRowDescriptions(row:LinearLayout,title:String,step:String) {
+        (row.getChildAt(0) as? View)?.contentDescription="Decrease "+title+" minus "+step
+        (row.getChildAt(2) as? View)?.contentDescription="Increase "+title+" plus "+step
+    }
+
     private fun refreshSheet(){ sheet=null; openSheet() }
     private fun closeSheet(){ sheet?.let{(it.parent as? ViewGroup)?.removeView(it)};sheet=null;render();findButtonByText(sheetTriggerLabel)?.requestFocus();findButtonByText(sheetTriggerLabel)?.sendAccessibilityEvent(android.view.accessibility.AccessibilityEvent.TYPE_VIEW_FOCUSED);announce(activeToolName + " controls closed.") }
     private fun findButtonByText(value:String):Button? { fun walk(v:View):Button? { if(v is Button && v.text.toString().contains(value,true)) return v; if(v is ViewGroup) for(i in 0 until v.childCount) walk(v.getChildAt(i))?.let{return it}; return null };return walk(root) }
