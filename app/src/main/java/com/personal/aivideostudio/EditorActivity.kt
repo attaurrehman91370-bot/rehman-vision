@@ -626,7 +626,7 @@ class EditorActivity : Activity() {
         row.addView(button("+","Increase "+title){update(stepSize)},lp(dp(56),dp(52)));row.addView(readout,LinearLayout.LayoutParams(0,dp(52),1f));row.addView(button("−","Decrease "+title){update(-stepSize)},lp(dp(56),dp(52)))
         box.addView(row,lp(-1,dp(54)));val steps=LinearLayout(this).apply{gravity=Gravity.CENTER_VERTICAL};steps.addView(label("Step",10,Color.LTGRAY),lp(dp(42),dp(40)))
         pills.forEach{amount->steps.addView(button(if(amount==stepSize)"✓ "+amount else amount.toString(),"Set step "+amount){stepSize=amount;for(i in 1 until steps.childCount)(steps.getChildAt(i) as Button).text=if(pills[i-1]==stepSize)"✓ "+stepSize else pills[i-1].toString();announce(title+" step "+amount)},LinearLayout.LayoutParams(0,dp(48),1f))}
-        box.addView(steps,lp(-1,dp(42)));return box
+        box.addView(steps,lp(-1,dp(50)));return box
     }
     private fun choiceControl(title:String,key:String,options:List<String>):View{
         val group=LinearLayout(this).apply{orientation=LinearLayout.VERTICAL};group.addView(label(title,12,Color.WHITE),lp(-1,dp(24)));val row=LinearLayout(this).apply{gravity=Gravity.CENTER_VERTICAL}
@@ -1319,7 +1319,7 @@ class EditorActivity : Activity() {
         box.addView(row,lp(-1,dp(54)))
         val pills=LinearLayout(this).apply{gravity=Gravity.CENTER}
         listOf(1,5,10).forEach{n->pills.addView(button(if(n==activeStep)"✓ "+n else n.toString(),"Set "+name+" step to "+n){activeStep=n;step=n;for(i in 0 until pills.childCount)(pills.getChildAt(i) as Button).text=if(listOf(1,5,10)[i]==n)"✓ "+n else listOf(1,5,10)[i].toString();announce(name+" step "+n)},LinearLayout.LayoutParams(0,dp(44),1f))}
-        box.addView(pills,lp(-1,dp(46)));return box
+        box.addView(pills,lp(-1,dp(50)));return box
     }
     private fun refreshSheet(){ sheet=null; openSheet() }
     private fun closeSheet(){ sheet?.let{(it.parent as? ViewGroup)?.removeView(it)};sheet=null;render();findButtonByText(sheetTriggerLabel)?.requestFocus();findButtonByText(sheetTriggerLabel)?.sendAccessibilityEvent(android.view.accessibility.AccessibilityEvent.TYPE_VIEW_FOCUSED);announce(activeToolName + " controls closed.") }
