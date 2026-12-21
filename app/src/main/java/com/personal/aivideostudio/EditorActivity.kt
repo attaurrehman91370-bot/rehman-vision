@@ -202,6 +202,8 @@ class EditorActivity : Activity() {
     private var saturation = 100
     private val splitMarkers = mutableListOf<Long>()
     private var activeTransformer: Transformer? = null
+    private var activeDenoiseTransformer: Transformer? = null
+    private var denoiseDialog: ProgressDialog? = null
     private var exportDialog: ProgressDialog? = null
     private val exportProgressHandler = Handler(Looper.getMainLooper())
     private val exportProgressTask = object : Runnable {
@@ -595,6 +597,21 @@ class EditorActivity : Activity() {
                     val all = listOfNotNull(audioUri, voiceUri).distinct()
                     if (all.isEmpty()) announce("No audio clips are available to normalize.") else normalizeAudioTracks(all, "All audio clips")
                 }, lp(-1, dp(46)))
+                panel.addView(button("Create Denoised Copy for Preview", "Remove background noise from the selected audio and preview the processed copy") {
+                    if (selectedUri.isNullOrBlank()) announce("Choose an audio clip before denoising.")
+                    else denoiseImportedAudioForPreview(selectedUri, isVoice)
+                }, lp(-1, dp(46)))
+                val originalForSelected = selectedUri?.let { toolSettings.optString("audio.original_uri." + it.hashCode(), "") }.orEmpty()
+                if (originalForSelected.isNotBlank()) {
+                    panel.addView(button("Restore Original Audio", "Restore the untouched source audio file") {
+                        saveSnapshot()
+                        if (isVoice) { voiceUri = originalForSelected; prepareAudioTrack(Uri.parse(originalForSelected), true) }
+                        else { audioUri = originalForSelected; prepareAudioTrack(Uri.parse(originalForSelected), false) }
+                        saveDraft()
+                        openTool("Audio")
+                        announce("Original audio restored.")
+                    }, lp(-1, dp(44)))
+                }
                 panel.addView(label("PRO AUDIO TONE & DYNAMICS",11,Color.LTGRAY),lp(-1,dp(28)))
                 listOf("Flat","Voice Clarity","Podcast","Music","Cinematic","Warm Bass").forEach { preset ->
                     panel.addView(button(if(toolSettings.optString("audio.eq_preset","Flat")==preset) "✓ $preset" else preset,"Apply $preset audio profile") { applyAudioPreset(preset) },lp(-1,dp(42)))
@@ -725,6 +742,93 @@ class EditorActivity : Activity() {
                 if (activeToolName == "Audio") openTool("Audio")
             }
         }.apply { name = "VCS-AudioNormalizer"; isDaemon = true }.start()
+    }
+
+    private fun denoiseImportedAudioForPreview(rawUri: String, isVoice: Boolean) {
+        if (activeDenoiseTransformer != null || activeTransformer != null) {
+            announce("Another audio or video export operation is already running.")
+            return
+        }
+        if (toolSettings.optBoolean("audio.denoised." + rawUri.hashCode(), false)) {
+            announce("This audio copy has already been denoised.")
+            return
+        }
+        val output = File(filesDir, "audio-denoised-${rawUri.hashCode()}.m4a")
+        if (output.exists() && output.length() > 1024L) {
+            attachDenoisedAudioCopy(rawUri, output, isVoice)
+            return
+        }
+        output.delete()
+        saveSnapshot()
+        denoiseDialog = ProgressDialog(this).apply {
+            setTitle("AI Noise Removal")
+            setMessage("Processing audio. Keep Vision Craft Studio open.")
+            setProgressStyle(ProgressDialog.STYLE_SPINNER)
+            setCancelable(true)
+            setOnCancelListener {
+                activeDenoiseTransformer?.cancel()
+                activeDenoiseTransformer = null
+                output.delete()
+                announce("Audio noise removal cancelled.")
+            }
+            show()
+        }
+        val processors = listOf(
+            SonicAudioProcessor().apply { setOutputSampleRateHz(48_000) },
+            RnnoiseAudioProcessor()
+        )
+        val item = EditedMediaItem.Builder(MediaItem.fromUri(Uri.parse(rawUri)))
+            .setRemoveVideo(true)
+            .setEffects(Effects(processors, emptyList()))
+            .build()
+        val composition = Composition.Builder(EditedMediaItemSequence.Builder(item).build()).build()
+        val listener = object : Transformer.Listener {
+            override fun onCompleted(composition: Composition, exportResult: ExportResult) {
+                activeDenoiseTransformer = null
+                denoiseDialog?.dismiss()
+                denoiseDialog = null
+                if (output.exists() && output.length() > 1024L) attachDenoisedAudioCopy(rawUri, output, isVoice)
+                else announce("Noise removal did not produce a usable audio file.")
+            }
+            override fun onError(composition: Composition, exportResult: ExportResult, exportException: ExportException) {
+                activeDenoiseTransformer = null
+                denoiseDialog?.dismiss()
+                denoiseDialog = null
+                output.delete()
+                announce("AI noise removal failed: " + (exportException.message ?: "unsupported audio format"))
+            }
+        }
+        runCatching {
+            activeDenoiseTransformer = Transformer.Builder(this)
+                .setAudioMimeType(MimeTypes.AUDIO_AAC)
+                .addListener(listener)
+                .build()
+            activeDenoiseTransformer?.start(composition, output.absolutePath)
+            announce("AI noise removal started.")
+        }.onFailure {
+            activeDenoiseTransformer = null
+            denoiseDialog?.dismiss()
+            denoiseDialog = null
+            output.delete()
+            announce("Could not start noise removal: " + (it.message ?: "unknown error"))
+        }
+    }
+
+    private fun attachDenoisedAudioCopy(rawUri: String, output: File, isVoice: Boolean) {
+        val processedUri = Uri.fromFile(output).toString()
+        toolSettings.put("audio.original_uri." + processedUri.hashCode(), rawUri)
+        toolSettings.put("audio.denoised." + processedUri.hashCode(), true)
+        if (isVoice) {
+            voiceUri = processedUri
+            prepareAudioTrack(Uri.parse(processedUri), true)
+        } else {
+            audioUri = processedUri
+            prepareAudioTrack(Uri.parse(processedUri), false)
+        }
+        saveDraft()
+        applyTrackVolumes()
+        announce("Denoised audio copy is ready and loaded into preview. Original file remains unchanged.")
+        if (activeToolName == "Audio") openTool("Audio")
     }
 
     private fun applyAudioPreset(preset:String) {
@@ -1702,7 +1806,9 @@ class EditorActivity : Activity() {
             val normalizedGain = audioNormalizationGain(rawUri)
             val gain = if (audioMuted) 0f else if (rawUri == voiceUri) (voiceVolume * normalizedGain).coerceIn(0f, 2f) else (audioVolume * normalizedGain * (if(duckMusic)0.28f else 1f)).coerceIn(0f,2f)
             val processors = mutableListOf<androidx.media3.common.audio.AudioProcessor>()
-            if (toolSettings.optBoolean("audio.noise_removal", false)) {
+            if (toolSettings.optBoolean("audio.noise_removal", false) &&
+                !toolSettings.optBoolean("audio.denoised." + rawUri.hashCode(), false)
+            ) {
                 // Sonic converts decoded PCM to RNNoise's required 48 kHz rate.
                 val denoiseResampler = SonicAudioProcessor().apply { setOutputSampleRateHz(48_000) }
                 processors.add(denoiseResampler)
@@ -2486,6 +2592,6 @@ class EditorActivity : Activity() {
     private fun clock(ms:Long)=String.format("%02d:%02d.%03d",ms/60000,(ms/1000)%60,ms%1000)
     private fun announce(s:String){if(getSharedPreferences("vcs_settings",MODE_PRIVATE).getBoolean("accessibility.announcements",true))root.announceForAccessibility(s)}
     override fun onPause(){if(isVoiceRecording)stopVoiceRecording(false);previewPlaying=false;playbackHandler.removeCallbacks(playbackTicker);videoView?.pause();audioPlayer?.pause();voicePlayer?.pause();playButton?.text="▶";playButton?.contentDescription="Play preview";saveDraft();super.onPause()}
-    override fun onDestroy(){if(isVoiceRecording)stopVoiceRecording(false);shakeAnimator?.cancel();playbackHandler.removeCallbacks(playbackTicker);exportProgressHandler.removeCallbacks(exportProgressTask);videoView?.stopPlayback();videoView=null;releaseAudioEffects(false);releaseAudioEffects(true);audioPlayer?.release();audioPlayer=null;voicePlayer?.release();voicePlayer=null;runCatching{voiceRecorder?.release()};voiceRecorder=null;speechRecognizer?.destroy();speechRecognizer=null;recordingHandler.removeCallbacksAndMessages(null);if(selfieSegmenterLazy.isInitialized())runCatching{selfieSegmenter.close()};backgroundRemovedBitmap?.recycle();super.onDestroy()}
+    override fun onDestroy(){if(isVoiceRecording)stopVoiceRecording(false);runCatching{activeDenoiseTransformer?.cancel()};activeDenoiseTransformer=null;denoiseDialog?.dismiss();denoiseDialog=null;shakeAnimator?.cancel();playbackHandler.removeCallbacks(playbackTicker);exportProgressHandler.removeCallbacks(exportProgressTask);videoView?.stopPlayback();videoView=null;releaseAudioEffects(false);releaseAudioEffects(true);audioPlayer?.release();audioPlayer=null;voicePlayer?.release();voicePlayer=null;runCatching{voiceRecorder?.release()};voiceRecorder=null;speechRecognizer?.destroy();speechRecognizer=null;recordingHandler.removeCallbacksAndMessages(null);if(selfieSegmenterLazy.isInitialized())runCatching{selfieSegmenter.close()};backgroundRemovedBitmap?.recycle();super.onDestroy()}
     override fun onBackPressed(){if(sheet!=null)closeSheet()else{saveDraft();super.onBackPressed()}}
 }
