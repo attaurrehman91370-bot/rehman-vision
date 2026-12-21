@@ -326,5 +326,6 @@ class EditorActivity : Activity() {
     private fun clock(ms:Long)=String.format("%02d:%02d.%03d",ms/60000,(ms/1000)%60,ms%1000)
     private fun announce(s:String){root.announceForAccessibility(s)}
     override fun onPause(){playbackHandler.removeCallbacks(playbackTicker);videoView?.pause();saveDraft();super.onPause()}
+    override fun onDestroy(){videoView?.stopPlayback();videoView=null;super.onDestroy()}
     override fun onBackPressed(){if(sheet!=null)closeSheet()else{saveDraft();super.onBackPressed()}}
 }
