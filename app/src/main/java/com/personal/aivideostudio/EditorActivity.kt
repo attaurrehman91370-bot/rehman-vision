@@ -2051,13 +2051,15 @@ class EditorActivity : Activity() {
             if (!stored.isNullOrBlank()) p.edit().putString("projectJson", stored).apply()
         }
         playhead=p.getLong("playhead",0);scale=p.getInt("scale",100);xPos=p.getInt("x",0);yPos=p.getInt("y",0);rotation=p.getInt("rotation",0);opacity=p.getInt("opacity",100);selectedEasing=p.getString("selectedEasing","Linear") ?: "Linear"
-        trimStartMs=p.getInt("trimStartMs",0);trimEndMs=p.getInt("trimEndMs",0);playbackSpeed=p.getFloat("playbackSpeed",1f);audioVolume=p.getFloat("audioVolume",1f);audioMuted=p.getBoolean("audioMuted",false);audioUri=p.getString("audioUri",null);voiceUri=p.getString("voiceUri",null);exportResolution=p.getString("exportResolution","1080p") ?: "1080p";voiceVolume=p.getFloat("voiceVolume",1f);audioUri?.let { prepareAudioTrack(Uri.parse(it), false) };voiceUri?.let { prepareAudioTrack(Uri.parse(it), true) };overlayUri=p.getString("overlayUri",null);textOverlay=p.getString("textOverlay","") ?: "";textSizeSp=p.getInt("textSizeSp",22);aspectRatio=p.getString("aspectRatio","9:16") ?: "9:16";filterPreset=p.getString("filterPreset","Original") ?: "Original";fxPreset=p.getString("fxPreset","None") ?: "None";brightness=p.getInt("brightness",0);contrast=p.getInt("contrast",100);saturation=p.getInt("saturation",100)
+        trimStartMs=p.getInt("trimStartMs",0);trimEndMs=p.getInt("trimEndMs",0);playbackSpeed=p.getFloat("playbackSpeed",1f);audioVolume=p.getFloat("audioVolume",1f);audioMuted=p.getBoolean("audioMuted",false);audioUri=p.getString("audioUri",null);voiceUri=p.getString("voiceUri",null);exportResolution=p.getString("exportResolution","1080p") ?: "1080p";voiceVolume=p.getFloat("voiceVolume",1f);overlayUri=p.getString("overlayUri",null);textOverlay=p.getString("textOverlay","") ?: "";textSizeSp=p.getInt("textSizeSp",22);aspectRatio=p.getString("aspectRatio","9:16") ?: "9:16";filterPreset=p.getString("filterPreset","Original") ?: "Original";fxPreset=p.getString("fxPreset","None") ?: "None";brightness=p.getInt("brightness",0);contrast=p.getInt("contrast",100);saturation=p.getInt("saturation",100)
         runCatching { val a=JSONArray(p.getString("splitMarkers","[]")); for(i in 0 until a.length()) splitMarkers.add(a.getLong(i)) }
         runCatching { val o=JSONObject(p.getString("clipTrims","{}")); val keys=o.keys(); while(keys.hasNext()){val key=keys.next();val item=o.getJSONObject(key);clipTrims[key]=ClipTrim(item.optInt("start",0),item.optInt("end",0))} }
         runCatching { val a=JSONArray(p.getString("mediaOrder","[]")); savedMediaOrder=(0 until a.length()).map { a.getString(it) } }
         runCatching { val o=JSONObject(p.getString("clipSplits","{}")); val keys=o.keys(); while(keys.hasNext()){val key=keys.next();val a=o.getJSONArray(key);clipSplits[key]=MutableList(a.length()){a.getLong(it)}} };runCatching { val o=JSONObject(p.getString("toolSettings","{}"));o.keys().forEach { key -> toolSettings.put(key,o.get(key)) } }
         runCatching { restoreProjectJson(JSONObject(p.getString("projectJson","{}"))) }
-        runCatching{val a=JSONArray(p.getString("keyframes","[]"));for(i in 0 until a.length()){val o=a.getJSONObject(i);frames.add(Frame(o.getLong("timeMs"),o.getInt("scale"),o.getInt("posX"),o.getInt("posY"),o.getInt("rotation"),o.getInt("opacity"),o.optString("easing","Linear")))}}
+        audioUri?.let { prepareAudioTrack(Uri.parse(it), false) }
+        voiceUri?.let { prepareAudioTrack(Uri.parse(it), true) }
+        if (frames.isEmpty()) runCatching{val a=JSONArray(p.getString("keyframes","[]"));for(i in 0 until a.length()){val o=a.getJSONObject(i);frames.add(Frame(o.getLong("timeMs"),o.getInt("scale"),o.getInt("posX"),o.getInt("posY"),o.getInt("rotation"),o.getInt("opacity"),o.optString("easing","Linear")))}}
     }
     private fun restoreProjectJson(project: JSONObject) {
         if (project.optInt("schemaVersion", 0) == 0) return
@@ -2100,8 +2102,6 @@ class EditorActivity : Activity() {
         playbackSpeed = project.optDouble("speed", playbackSpeed.toDouble()).toFloat()
         exportResolution = project.optString("exportResolution", exportResolution)
         project.optJSONObject("toolSettings")?.let { saved -> toolSettings.keys().toList().forEach { toolSettings.remove(it) }; saved.keys().forEach { key -> toolSettings.put(key, saved.get(key)) } }
-        audioUri?.let { prepareAudioTrack(Uri.parse(it), false) }
-        voiceUri?.let { prepareAudioTrack(Uri.parse(it), true) }
     }
 
     private fun appThemeTextColor(original: Int): Int =
