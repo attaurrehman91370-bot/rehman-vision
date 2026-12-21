@@ -6,7 +6,11 @@ import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.content.res.ColorStateList
+import android.graphics.Bitmap
 import android.graphics.BitmapFactory
+import android.os.Handler
+import android.os.Looper
+import android.util.LruCache
 import android.graphics.Color
 import android.graphics.Outline
 import android.graphics.Typeface
@@ -52,6 +56,7 @@ import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
 import java.util.concurrent.Executors
+import java.util.concurrent.ConcurrentHashMap
 import java.util.zip.ZipEntry
 import java.util.zip.ZipOutputStream
 
@@ -71,6 +76,12 @@ class MainActivity : ComponentActivity() {
     private lateinit var importer: MediaImporter
 
     private val ioExecutor = Executors.newSingleThreadExecutor()
+    private val thumbnailExecutor = Executors.newFixedThreadPool(2)
+    private val thumbnailHandler = Handler(Looper.getMainLooper())
+    private val thumbnailRequests = ConcurrentHashMap.newKeySet<String>()
+    private val thumbnailCache = object : LruCache<String, Bitmap>(8 * 1024) {
+        override fun sizeOf(key: String, value: Bitmap): Int = value.byteCount / 1024
+    }
     private var downloadReceiverRegistered = false
     private val updateDownloadReceiver = object : android.content.BroadcastReceiver() {
         override fun onReceive(context: android.content.Context?, intent: Intent?) {
@@ -251,6 +262,8 @@ class MainActivity : ComponentActivity() {
         if (downloadReceiverRegistered) runCatching { unregisterReceiver(updateDownloadReceiver) }
         super.onDestroy()
         ioExecutor.shutdown()
+        thumbnailExecutor.shutdownNow()
+        thumbnailRequests.clear()
     }
 
     private fun checkCompletedUpdateDownload() {
@@ -590,20 +603,34 @@ class MainActivity : ComponentActivity() {
                 openInEditor(project)
             }
         }
-        val bitmap = project.thumbnailPath?.let { BitmapFactory.decodeFile(it) }
-        if (bitmap != null) {
-            val image = ImageView(this).apply {
-                setImageBitmap(bitmap)
-                scaleType = ImageView.ScaleType.CENTER_CROP
-                importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
+        val image = ImageView(this).apply {
+            scaleType = ImageView.ScaleType.CENTER_CROP
+            importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
+            setImageResource(R.drawable.ic_projects)
+            setColorFilter(color(R.color.thumb_placeholder_icon))
+            val path = project.thumbnailPath
+            if (!path.isNullOrBlank()) {
+                tag = path
+                val cached = thumbnailCache.get(path)
+                if (cached != null) {
+                    setImageBitmap(cached)
+                    clearColorFilter()
+                } else if (thumbnailRequests.add(path)) {
+                    thumbnailExecutor.execute {
+                        val loaded = runCatching { BitmapFactory.decodeFile(path) }.getOrNull()
+                        if (loaded != null) thumbnailCache.put(path, loaded)
+                        thumbnailRequests.remove(path)
+                        thumbnailHandler.post {
+                            if (!isFinishing && !isDestroyed && tag == path && loaded != null) {
+                                setImageBitmap(loaded)
+                                clearColorFilter()
+                            }
+                        }
+                    }
+                }
             }
-            thumb.addView(image, FrameLayout.LayoutParams(MATCH, MATCH))
-        } else {
-            thumb.addView(
-                icon(R.drawable.ic_projects, color(R.color.thumb_placeholder_icon)),
-                FrameLayout.LayoutParams(dp(32), dp(32), Gravity.CENTER)
-            )
         }
+        thumb.addView(image, FrameLayout.LayoutParams(MATCH, MATCH))
         val pill = label(duration, 10f, Color.WHITE, false).apply {
             background = rounded(color(R.color.duration_pill), 8)
             setPadding(dp(6), dp(2), dp(6), dp(2))
