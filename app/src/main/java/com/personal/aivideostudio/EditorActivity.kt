@@ -1077,7 +1077,7 @@ class EditorActivity : Activity() {
         flashOverlay = null
         shakeAnimator?.cancel();shakeAnimator=null
         if(fxPreset=="Shake"&&canvasContainer!=null){shakeAnimator=ObjectAnimator.ofFloat(canvasContainer,View.TRANSLATION_X,-dp(4).toFloat(),dp(4).toFloat()).apply{duration=90;repeatMode=android.animation.ValueAnimator.REVERSE;repeatCount=android.animation.ValueAnimator.INFINITE;start()}}
-        if(Build.VERSION.SDK_INT>=31){val bgBlur=when(toolSettings.optString("ratio.canvas_background","")){"Blur Low"->3f;"Blur Medium"->7f;"Blur High"->12f;else->0f};val radius=if(fxPreset=="Blur")maxOf(7f,bgBlur)else bgBlur;canvasContainer?.setRenderEffect(if(radius>0f)RenderEffect.createBlurEffect(radius,radius,Shader.TileMode.CLAMP)else null)}
+        if(Build.VERSION.SDK_INT>=31){val bgBlur=when(toolSettings.optString("ratio.canvas_background","")){"Blur Low"->3f;"Blur Medium"->7f;"Blur High"->12f;else->0f};val radius=if(fxPreset=="Blur")maxOf(7f,bgBlur)else bgBlur;val contrastFactor=(contrast.coerceIn(0,200)/100f);val offset=(1f-contrastFactor)*128f+brightness.coerceIn(-100,100)*2.55f;val colorMatrix=android.graphics.ColorMatrix().apply{setSaturation(saturation.coerceIn(0,200)/100f);postConcat(android.graphics.ColorMatrix(floatArrayOf(contrastFactor,0f,0f,0f,offset,0f,contrastFactor,0f,0f,offset,0f,0f,contrastFactor,0f,offset,0f,0f,0f,1f,0f)))};val colorEffect=RenderEffect.createColorFilterEffect(android.graphics.ColorMatrixColorFilter(colorMatrix));val blurEffect=if(radius>0f)RenderEffect.createBlurEffect(radius,radius,Shader.TileMode.CLAMP)else null;canvasContainer?.setRenderEffect(if(blurEffect!=null)RenderEffect.createChainEffect(colorEffect,blurEffect)else colorEffect)}
         overlayUri?.let { raw ->
             val overlayType=contentResolver.getType(Uri.parse(raw))?: ""
             if(overlayType.startsWith("video/")){
@@ -2184,7 +2184,7 @@ class EditorActivity : Activity() {
         applyTransform()
     }
 
-    private fun applyTransform(){ val target=canvasContainer; if(target!=null){val transform=toolSettings.optString("edit.transform","None");target.scaleX=scale/100f*(if(transform=="Flip H"||transform=="Mirror")-1f else 1f);target.scaleY=scale/100f*(if(transform=="Flip V")-1f else 1f);target.rotation=rotation.toFloat();target.alpha=opacity/100f;target.translationX=dp(xPos).toFloat();target.translationY=dp(yPos).toFloat();imagePreviewView?.scaleType=when(toolSettings.optString("edit.crop","Fit")){"Fill"->ImageView.ScaleType.CENTER_CROP;"Center"->ImageView.ScaleType.CENTER;else->ImageView.ScaleType.FIT_CENTER}} }
+    private fun applyTransform(){ val target=canvasContainer; if(target!=null){val transform=toolSettings.optString("edit.transform","None");val reframeScale=if(toolSettings.optBoolean("edit.center_reframe",false))1.12f else 1f;target.scaleX=scale/100f*reframeScale*(if(transform=="Flip H"||transform=="Mirror")-1f else 1f);target.scaleY=scale/100f*reframeScale*(if(transform=="Flip V")-1f else 1f);target.rotation=rotation.toFloat();target.alpha=opacity/100f;target.translationX=dp(xPos).toFloat();target.translationY=dp(yPos).toFloat();imagePreviewView?.scaleType=when(toolSettings.optString("edit.crop","Fit")){"Fill"->ImageView.ScaleType.CENTER_CROP;"Center"->ImageView.ScaleType.CENTER;else->ImageView.ScaleType.FIT_CENTER}} }
     private fun createHistorySnapshot(name:String) {
         val history=toolSettings.optJSONArray("pro.history") ?: JSONArray()
         val snapshot=projectJson()
