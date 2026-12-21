@@ -2804,15 +2804,12 @@ class EditorActivity : Activity() {
         draftPreferences().edit().putString("keyframes",a.toString()).putLong("playhead",playhead).putInt("scale",scale).putInt("x",xPos).putInt("y",yPos).putInt("rotation",rotation).putInt("opacity",opacity).putString("selectedEasing",selectedEasing).putInt("trimStartMs",trimStartMs).putInt("trimEndMs",trimEndMs).putFloat("playbackSpeed",playbackSpeed).putFloat("audioVolume",audioVolume).putBoolean("audioMuted",audioMuted).putString("audioUri",audioUri).putString("voiceUri",voiceUri).putString("exportResolution",exportResolution).putInt("exportFrameRate",exportFrameRate).putString("exportQuality",exportQuality).putFloat("voiceVolume",voiceVolume).putLong("audioStartMs",audioStartMs).putLong("voiceStartMs",voiceStartMs).putString("sfxUri",sfxUri).putFloat("sfxVolume",sfxVolume).putLong("sfxStartMs",sfxStartMs).putString("overlayUri",overlayUri).putString("textOverlay",textOverlay).putInt("textSizeSp",textSizeSp).putString("aspectRatio",aspectRatio).putString("filterPreset",filterPreset).putString("fxPreset",fxPreset).putInt("brightness",brightness).putInt("contrast",contrast).putInt("saturation",saturation) .putString("splitMarkers",JSONArray(splitMarkers).toString()).putString("clipTrims",JSONObject().apply { clipTrims.forEach { (key, trim) -> put(key, JSONObject().put("start", trim.startMs).put("end", trim.endMs)) } }.toString()).putString("mediaOrder",JSONArray(previewMediaUris.map { it.toString() }).toString()).putString("clipSplits",JSONObject().apply { clipSplits.forEach { (key, points) -> put(key, JSONArray(points)) } }.toString()).putString("toolSettings",toolSettings.toString()).putString("projectJson",stateJson).apply()
         val projectId = intent.getStringExtra(EXTRA_PROJECT_ID)
         if (!projectId.isNullOrBlank()) {
-            draftWriteHandler.removeCallbacksAndMessages(null)
-            draftWriteHandler.postDelayed({
-                runCatching {
-                    draftWriteExecutor.execute {
-                        runCatching { ProjectStore(File(filesDir, "projects.json")).updateEditorState(projectId, stateJson) }
-                        runCatching { draftDatabase.save(projectId, 2, stateJson) }
-                    }
+            runCatching {
+                draftWriteExecutor.execute {
+                    runCatching { ProjectStore(File(filesDir, "projects.json")).updateEditorState(projectId, stateJson) }
+                    runCatching { draftDatabase.save(projectId, 2, stateJson) }
                 }
-            }, 120L)
+            }
         }
         persistDraftUriPermissions()
     }
