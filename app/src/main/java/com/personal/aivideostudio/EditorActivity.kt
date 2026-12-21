@@ -186,6 +186,7 @@ class EditorActivity : Activity() {
     private var voiceVolume = 1f
     private var audioStartMs = 0L
     private var voiceStartMs = 0L
+    private var voiceDurationMs = 0L
     private var voiceRecordingStartMs = 0L
     private var audioMuted = false
     private var aspectRatio = "9:16"
@@ -633,7 +634,8 @@ class EditorActivity : Activity() {
         var factor=1f
         if(fadeIn>0&&playhead<fadeIn)factor=(playhead.toFloat()/fadeIn).coerceIn(0f,1f)
         if(fadeOut>0&&duration>0&&playhead>duration-fadeOut)factor=minOf(factor,((duration-playhead).toFloat()/fadeOut).coerceIn(0f,1f))
-        val duck=toolSettings.optBoolean("audio.auto_ducking",false)&&voiceUri!=null
+        val voiceActive = !voiceUri.isNullOrBlank() && playhead >= voiceStartMs && (voiceDurationMs <= 0L || playhead < voiceStartMs + voiceDurationMs)
+        val duck = toolSettings.optBoolean("audio.auto_ducking",false) && voiceActive
         val volume=if(audioMuted)0f else (audioVolume*factor*(if(duck)0.28f else 1f)).coerceIn(0f,1f)
         audioPlayer?.setVolume(volume,volume)
     }
@@ -661,9 +663,8 @@ class EditorActivity : Activity() {
     }
 
     private fun applyTrackVolumes(){
-        val captions=toolSettings.optJSONArray("text.captions")
-        val duckEnabled=toolSettings.optBoolean("audio.auto_ducking",false)&&voiceUri!=null
-        val duck=duckEnabled && if(captions!=null&&captions.length()>0) (0 until captions.length()).any { index -> captions.optJSONObject(index)?.let { playhead>=it.optLong("startMs")&&playhead<=it.optLong("endMs") } == true } else true
+        val voiceActive = !voiceUri.isNullOrBlank() && playhead >= voiceStartMs && (voiceDurationMs <= 0L || playhead < voiceStartMs + voiceDurationMs)
+        val duck = toolSettings.optBoolean("audio.auto_ducking",false) && voiceActive
         val music=(if(audioMuted)0f else audioVolume*(if(duck)0.28f else 1f)).coerceIn(0f,2f)
         val voice=if(audioMuted)0f else voiceVolume.coerceIn(0f,2f)
         audioPlayer?.setVolume(music.coerceIn(0f,1f),music.coerceIn(0f,1f));voicePlayer?.setVolume(voice.coerceIn(0f,1f),voice.coerceIn(0f,1f));videoView?.setOnPreparedListener{it.setVolume(if(audioMuted)0f else 1f,if(audioMuted)0f else 1f)}
@@ -1009,7 +1010,9 @@ class EditorActivity : Activity() {
                 setDataSource(this@EditorActivity, uri)
                 isLooping = !isVoice
                 setOnPreparedListener { mp ->
-                    val duck=toolSettings.optBoolean("audio.auto_ducking",false)&&voiceUri!=null&&!isVoice
+                    if (isVoice) voiceDurationMs = mp.duration.toLong().coerceAtLeast(0L)
+                    val voiceActive = !voiceUri.isNullOrBlank() && playhead >= voiceStartMs && (voiceDurationMs <= 0L || playhead < voiceStartMs + voiceDurationMs)
+                    val duck=toolSettings.optBoolean("audio.auto_ducking",false)&&voiceActive&&!isVoice
                     val volume=if(audioMuted)0f else (if(isVoice)voiceVolume else audioVolume*(if(duck)0.28f else 1f)).coerceIn(0f,1f)
                     mp.setVolume(volume,volume)
                     val pitch=toolSettings.optInt("audio.pitch",0);runCatching{mp.playbackParams=PlaybackParams().setPitch(Math.pow(2.0,pitch/12.0).toFloat())}
@@ -1654,10 +1657,10 @@ class EditorActivity : Activity() {
             processors.add(channelProcessor)
             val fadeInMs = (toolSettings.optInt("audio.fade_in", 0) * 1000L).coerceAtLeast(0L)
             val fadeOutMs = (toolSettings.optInt("audio.fade_out", 0) * 1000L).coerceAtLeast(0L)
-            val captionArray = toolSettings.optJSONArray("text.captions")
-            val duckIntervals = if (duckMusic && captionArray != null && captionArray.length() > 0) {
-                (0 until captionArray.length()).mapNotNull { index -> captionArray.optJSONObject(index)?.let { it.optLong("startMs") to it.optLong("endMs") } }
-            } else if (duckMusic) listOf(0L to videoTotalDurationMs) else emptyList()
+            val voiceDuration = if (duckMusic) voiceDurationMs.takeIf { it > 0L } ?: mediaDurationMs(Uri.parse(voiceUri!!)) else 0L
+            val duckStart = voiceStartMs.coerceIn(0L, videoTotalDurationMs.coerceAtLeast(0L))
+            val duckEnd = (voiceStartMs + voiceDuration).coerceIn(duckStart, videoTotalDurationMs.coerceAtLeast(0L))
+            val duckIntervals = if (duckMusic && duckEnd > duckStart) listOf(duckStart to duckEnd) else emptyList()
             if (fadeInMs > 0L || fadeOutMs > 0L || duckIntervals.isNotEmpty() || duckMusic) {
                 processors.add(FadeEnvelopeProcessor(fadeInMs, fadeOutMs, remainingDurationMs, duckIntervals, if (duckMusic) 0.28f else 1f))
             }
