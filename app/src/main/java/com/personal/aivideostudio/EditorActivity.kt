@@ -898,6 +898,7 @@ class EditorActivity : Activity() {
         };saveSnapshot();audioTargetTrack="SFX";sfxStartMs=playhead;sfxUri=FileProvider.getUriForFile(this,"${packageName}.fileprovider",file).toString();prepareAudioTrack(Uri.parse(sfxUri),"SFX");saveDraft();announce(name+" sound effect added to SFX track.")}.onFailure{announce("Could not generate sound effect: "+(it.message?:"unknown error"))}
     }
     private fun requestVoiceRecording(){
+        audioTargetTrack = "Voiceover"
         if (isVoiceRecording || voiceCountdownTask != null) return
         if (checkSelfPermission(Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) {
             requestPermissions(arrayOf(Manifest.permission.RECORD_AUDIO), 8104)
@@ -2181,6 +2182,7 @@ class EditorActivity : Activity() {
             videoView?.pause()
             audioPlayer?.pause()
             voicePlayer?.pause()
+            sfxPlayer?.pause()
             playbackHandler.removeCallbacks(playbackTicker)
         } else {
             previewPlaying = true
@@ -2392,7 +2394,7 @@ class EditorActivity : Activity() {
     private fun dp(v:Int)=(v*resources.displayMetrics.density).toInt()
     private fun clock(ms:Long)=String.format("%02d:%02d.%03d",ms/60000,(ms/1000)%60,ms%1000)
     private fun announce(s:String){if(getSharedPreferences("vcs_settings",MODE_PRIVATE).getBoolean("accessibility.announcements",true))root.announceForAccessibility(s)}
-    override fun onPause(){cancelVoiceCountdown();if(isVoiceRecording)stopVoiceRecording(false);previewPlaying=false;playbackHandler.removeCallbacks(playbackTicker);videoView?.pause();audioPlayer?.pause();voicePlayer?.pause();playButton?.text="▶";playButton?.contentDescription="Play preview";saveDraft();super.onPause()}
+    override fun onPause(){cancelVoiceCountdown();if(isVoiceRecording)stopVoiceRecording(false);previewPlaying=false;playbackHandler.removeCallbacks(playbackTicker);videoView?.pause();audioPlayer?.pause();voicePlayer?.pause();sfxPlayer?.pause();playButton?.text="▶";playButton?.contentDescription="Play preview";saveDraft();super.onPause()}
     override fun onDestroy(){backgroundRemovalExecutor.shutdownNow();cancelVoiceCountdown();if(isVoiceRecording)stopVoiceRecording(false);shakeAnimator?.cancel();playbackHandler.removeCallbacks(playbackTicker);exportProgressHandler.removeCallbacks(exportProgressTask);videoView?.stopPlayback();videoView=null;audioPlayer?.release();audioPlayer=null;voicePlayer?.release();voicePlayer=null;sfxPlayer?.release();sfxPlayer=null;runCatching{recordingNoiseSuppressor?.release()};recordingNoiseSuppressor=null;runCatching{voiceRecorder?.release()};voiceRecorder=null;speechRecognizer?.destroy();speechRecognizer=null;recordingHandler.removeCallbacksAndMessages(null);if(selfieSegmenterLazy.isInitialized())runCatching{selfieSegmenter.close()};backgroundRemovedBitmap?.recycle();super.onDestroy()}
     override fun onBackPressed(){if(sheet!=null)closeSheet()else{saveDraft();super.onBackPressed()}}
 }
