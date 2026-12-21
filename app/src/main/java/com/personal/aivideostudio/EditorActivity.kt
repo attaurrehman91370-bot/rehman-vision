@@ -331,6 +331,7 @@ class EditorActivity : Activity() {
             isAppearanceLightNavigationBars = false
         }
         loadDraft()
+        cleanupIncompleteExports()
         root = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             background = appThemeDrawable()
@@ -971,6 +972,7 @@ class EditorActivity : Activity() {
     }
     private fun startVoiceRecorder(){
         if (isFinishing || isDestroyed || isVoiceRecording) return
+        window.addFlags(android.view.WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
         saveSnapshot()
         voiceRecordingStartMs = playhead
         val file = projectMediaFile("voiceover", "m4a")
@@ -1007,7 +1009,7 @@ class EditorActivity : Activity() {
         }
     }
     private fun stopVoiceRecording(refreshSheet:Boolean=true){
-        val file=voiceRecordingFile;runCatching{voiceRecorder?.stop()}.onFailure{announce("Recording was too short or could not be saved.")};runCatching{recordingNoiseSuppressor?.release()};recordingNoiseSuppressor=null;runCatching{voiceRecorder?.release()};voiceRecorder=null;isVoiceRecording=false;recordingMeterTask?.let{recordingHandler.removeCallbacks(it)}
+        val file=voiceRecordingFile;runCatching{voiceRecorder?.stop()}.onFailure{announce("Recording was too short or could not be saved.")};runCatching{recordingNoiseSuppressor?.release()};recordingNoiseSuppressor=null;runCatching{voiceRecorder?.release()};voiceRecorder=null;isVoiceRecording=false;if(!isExporting)window.clearFlags(android.view.WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);recordingMeterTask?.let{recordingHandler.removeCallbacks(it)}
         if(file!=null&&file.exists()&&file.length()>1024)runCatching{audioTargetTrack="Voiceover";voiceStartMs=voiceRecordingStartMs;voiceUri=FileProvider.getUriForFile(this,"${packageName}.fileprovider",file).toString();prepareAudioTrack(Uri.parse(voiceUri),true);saveDraft();announce("Voiceover saved to Voiceover track.")}.onFailure{announce("Voiceover could not be added to timeline.")}else announce("No usable recording was created.")
         if(refreshSheet)openTool("Audio")
     }
@@ -1442,6 +1444,20 @@ class EditorActivity : Activity() {
         }
     }
 
+    private fun cleanupIncompleteExports() {
+        runCatching { File(cacheDir, "processed_export_frames").deleteRecursively() }
+        runCatching { File(filesDir, "exports").listFiles()?.filter { it.isFile && it.name.endsWith(".partial") }?.forEach { it.delete() } }
+        if (Build.VERSION.SDK_INT >= 29) runCatching {
+            val collection = MediaStore.Video.Media.EXTERNAL_CONTENT_URI
+            val projection = arrayOf(MediaStore.Video.Media._ID)
+            val selection = "${MediaStore.Video.Media.IS_PENDING}=1 AND ${MediaStore.Video.Media.RELATIVE_PATH}=?"
+            contentResolver.query(collection, projection, selection, arrayOf("Movies/VisionCraftStudio/"), null)?.use { cursor ->
+                val idColumn = cursor.getColumnIndexOrThrow(MediaStore.Video.Media._ID)
+                while (cursor.moveToNext()) contentResolver.delete(Uri.withAppendedPath(collection, cursor.getLong(idColumn).toString()), null, null)
+            }
+        }
+    }
+
     private fun showExportSettings() {
         if (isExporting || activeTransformer != null) { announce("An export is already running."); return }
         val panel = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(dp(20), dp(12), dp(20), dp(12)); setBackgroundColor(0xff0c0c0f.toInt()) }
@@ -1633,6 +1649,7 @@ class EditorActivity : Activity() {
                 ?: firstVideoDuration.takeIf { it > firstClipStart } ?: 0L
         } else 5000L
         if (sourceVideo != null && firstClipEnd <= firstClipStart) {
+            isExporting = false; window.clearFlags(android.view.WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
             Toast.makeText(this, "Trim range is invalid. Check Edit settings.", Toast.LENGTH_LONG).show()
             return
         }
@@ -1820,6 +1837,7 @@ class EditorActivity : Activity() {
             sequenceOffsetMs += ((clipEnd - clipStart) / playbackSpeed.coerceIn(0.2f, 8f)).toLong()
         }
         if (videoItems.isEmpty()) {
+            isExporting = false; window.clearFlags(android.view.WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
             Toast.makeText(this, "No valid clips are available for export.", Toast.LENGTH_LONG).show()
             return
         }
@@ -2681,7 +2699,7 @@ class EditorActivity : Activity() {
     private fun dp(v:Int)=(v*resources.displayMetrics.density).toInt()
     private fun clock(ms:Long)=String.format("%02d:%02d.%03d",ms/60000,(ms/1000)%60,ms%1000)
     private fun announce(s:String){if(getSharedPreferences("vcs_settings",MODE_PRIVATE).getBoolean("accessibility.announcements",true))root.announceForAccessibility(s)}
-    override fun onPause(){cancelVoiceCountdown();if(isVoiceRecording)stopVoiceRecording(false);previewPlaying=false;playbackHandler.removeCallbacks(playbackTicker);videoView?.pause();audioPlayer?.pause();voicePlayer?.pause();sfxPlayer?.pause();playButton?.text="▶";playButton?.contentDescription="Play preview";saveDraft();super.onPause()}
+    override fun onPause(){cancelVoiceCountdown();if(isVoiceRecording)stopVoiceRecording(false);saveDraft();val pid=intent.getStringExtra(EXTRA_PROJECT_ID);if(!pid.isNullOrBlank()){val snapshot=projectJson().toString();draftWriteHandler.removeCallbacksAndMessages(null);draftWriteExecutor.execute{runCatching{draftDatabase.save(pid,2,snapshot)}}};previewPlaying=false;playbackHandler.removeCallbacks(playbackTicker);videoView?.pause();audioPlayer?.pause();voicePlayer?.pause();sfxPlayer?.pause();playButton?.text="▶";playButton?.contentDescription="Play preview";saveDraft();super.onPause()}
     override fun onDestroy(){draftWriteHandler.removeCallbacksAndMessages(null);draftWriteExecutor.shutdown();runCatching{draftDatabase.close()};backgroundRemovalExecutor.shutdownNow();previewFrameExecutor.shutdownNow();runCatching{previewFrameRetriever?.release()};previewFrameRetriever=null;previewBlendOverlayBitmap?.let{if(!it.isRecycled)it.recycle()};previewBlendOverlayBitmap=null;cancelVoiceCountdown();if(isVoiceRecording)stopVoiceRecording(false);shakeAnimator?.cancel();playbackHandler.removeCallbacks(playbackTicker);exportProgressHandler.removeCallbacks(exportProgressTask);videoView?.stopPlayback();videoView=null;audioPlayer?.release();audioPlayer=null;voicePlayer?.release();voicePlayer=null;sfxPlayer?.release();sfxPlayer=null;runCatching{recordingNoiseSuppressor?.release()};recordingNoiseSuppressor=null;runCatching{voiceRecorder?.release()};voiceRecorder=null;speechRecognizer?.destroy();speechRecognizer=null;recordingHandler.removeCallbacksAndMessages(null);if(selfieSegmenterLazy.isInitialized())runCatching{selfieSegmenter.close()};backgroundRemovedBitmap?.recycle();super.onDestroy()}
     override fun onBackPressed(){if(sheet!=null)closeSheet()else{saveDraft();super.onBackPressed()}}
 }
