@@ -245,6 +245,8 @@ class EditorActivity : Activity() {
     private var playButton: Button? = null
     private var timeLabel: TextView? = null
     private var timelineStatusLabel: TextView? = null
+    private var timelineProgressBar: ProgressBar? = null
+    private var timelineTotalDurationMs = 1L
     private val playbackHandler = Handler(Looper.getMainLooper())
     private var previewMediaUris: List<Uri> = emptyList()
     private var savedMediaOrder: List<String> = emptyList()
@@ -286,7 +288,7 @@ class EditorActivity : Activity() {
                 return
             }
             timeLabel?.text = clock(playhead)
-            timelineStatusLabel?.let { status -> status.text = "PLAYHEAD  ${clock(playhead)}"; status.contentDescription = "Timeline playhead at ${clock(playhead)}" }
+            updateTimelinePlaybackIndicator()
             applyAudioEnvelope()
             applyTrackVolumes()
             applyInterpolatedTransform()
@@ -498,6 +500,13 @@ class EditorActivity : Activity() {
         }
         scroll.addView(rows)
         addView(scroll,LinearLayout.LayoutParams(-1,0,1f))
+        timelineTotalDurationMs = previewMediaUris.indices.sumOf { clipDurationMs(it) }.coerceAtLeast(1L)
+        timelineProgressBar = ProgressBar(this, null, android.R.attr.progressBarStyleHorizontal).apply {
+            max = 1000
+            progress = ((playhead.coerceAtLeast(0L) * 1000L) / timelineTotalDurationMs).toInt().coerceIn(0, 1000)
+            contentDescription = "Timeline playback position"
+        }
+        addView(timelineProgressBar, lp(-1, dp(8)))
         val activeSplitCount = previewMediaUris.getOrNull(currentPreviewIndex)?.toString()?.let { clipSplits[it]?.size } ?: splitMarkers.size
         timelineStatusLabel = label("PLAYHEAD  ${clock(playhead)}   ·   ${frames.size} keyframes   ·   $activeSplitCount splits",10,Color.LTGRAY).apply {
             contentDescription = "Timeline playhead at ${clock(playhead)}. ${frames.size} keyframes. $activeSplitCount split markers."
@@ -505,6 +514,17 @@ class EditorActivity : Activity() {
         }
         addView(timelineStatusLabel,lp(-1,dp(25)))
     }
+    private fun updateTimelinePlaybackIndicator() {
+        val duration = timelineTotalDurationMs.coerceAtLeast(1L)
+        val progress = ((playhead.coerceAtLeast(0L).coerceAtMost(duration) * 1000L) / duration).toInt().coerceIn(0, 1000)
+        timelineProgressBar?.progress = progress
+        timelineProgressBar?.contentDescription = "Timeline playback position " + (progress / 10f) + " percent"
+        timelineStatusLabel?.let { status ->
+            status.text = "PLAYHEAD  " + clock(playhead)
+            status.contentDescription = "Timeline playhead at " + clock(playhead)
+        }
+    }
+
     private fun keyframeTimelineRow() = LinearLayout(this).apply {
         orientation = LinearLayout.HORIZONTAL
         gravity = Gravity.CENTER_VERTICAL
@@ -2279,7 +2299,7 @@ class EditorActivity : Activity() {
     private fun seekFrame(direction:Int){
         val f=if(direction<0) frames.filter{it.time<playhead}.maxByOrNull{it.time} else frames.filter{it.time>playhead}.minByOrNull{it.time}
         if(f==null){announce("No more keyframes");return}
-        playhead=f.time;scale=f.zoom;xPos=f.x;yPos=f.y;rotation=f.rotation;opacity=f.opacity;videoView?.seekTo(playhead.toInt());audioPlayer?.let { runCatching { it.seekTo((playhead-trimStartMs).coerceAtLeast(0).toInt()) } };voicePlayer?.let { runCatching { it.seekTo((playhead-trimStartMs).coerceAtLeast(0).toInt()) } };sfxPlayer?.let { runCatching { it.seekTo((playhead-sfxStartMs).coerceAtLeast(0).toInt()) } };timeLabel?.text=clock(playhead);saveDraft();applyTransform();applyFadeEffect();refreshSheet()
+        playhead=f.time;scale=f.zoom;xPos=f.x;yPos=f.y;rotation=f.rotation;opacity=f.opacity;videoView?.seekTo(playhead.toInt());audioPlayer?.let { runCatching { it.seekTo((playhead-trimStartMs).coerceAtLeast(0).toInt()) } };voicePlayer?.let { runCatching { it.seekTo((playhead-trimStartMs).coerceAtLeast(0).toInt()) } };sfxPlayer?.let { runCatching { it.seekTo((playhead-sfxStartMs).coerceAtLeast(0).toInt()) } };timeLabel?.text=clock(playhead);updateTimelinePlaybackIndicator();saveDraft();applyTransform();applyFadeEffect();refreshSheet()
     }
     private fun setEasing(e:String){
         saveSnapshot()
@@ -2307,7 +2327,7 @@ class EditorActivity : Activity() {
         voicePlayer?.let { runCatching { it.seekTo((playhead - voiceStartMs).coerceAtLeast(0).toInt()) } }
         sfxPlayer?.let { runCatching { it.seekTo((playhead - sfxStartMs).coerceAtLeast(0).toInt()) } }
         timeLabel?.text=clock(playhead)
-        timelineStatusLabel?.let { status -> status.text = "PLAYHEAD  ${clock(playhead)}"; status.contentDescription = "Timeline playhead at ${clock(playhead)}" }
+        updateTimelinePlaybackIndicator()
         applyInterpolatedTransform();applyFadeEffect();saveDraft();announce("Playhead "+clock(playhead))
     }
     private fun mediaDurationMs(uri: Uri): Long {
@@ -2563,6 +2583,7 @@ class EditorActivity : Activity() {
             playhead = 0L
             displayPreviewMedia(0, false)
             timeLabel?.text = clock(playhead)
+            updateTimelinePlaybackIndicator()
             announce("Preview finished.")
             return
         }
