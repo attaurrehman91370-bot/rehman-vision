@@ -30,7 +30,7 @@ class ExportService : Service() {
                 }
                 val holder = ProgressHolder()
                 val progress = if (transformer.getProgress(holder) == Transformer.PROGRESS_STATE_AVAILABLE) holder.progress else 0
-                notificationManagerOrNull()?.notify(NOTIFICATION_ID, buildNotification(progress))
+                notifySafely(NOTIFICATION_ID, buildNotification(progress))
                 handler.postDelayed(this, 700L)
             } catch (failure: Throwable) {
                 recordFailure("EXPORT SERVICE PROGRESS", failure)
@@ -42,6 +42,18 @@ class ExportService : Service() {
 
     private fun notificationManagerOrNull(): NotificationManager? =
         getSystemService(NotificationManager::class.java)
+
+    private fun canPostNotifications(): Boolean = try {
+        Build.VERSION.SDK_INT < 33 ||
+            checkSelfPermission(android.Manifest.permission.POST_NOTIFICATIONS) == android.content.pm.PackageManager.PERMISSION_GRANTED
+    } catch (failure: Throwable) {
+        recordFailure("EXPORT NOTIFICATION PERMISSION CHECK", failure)
+        false
+    }
+
+    private fun notifySafely(id: Int, notification: Notification) {
+        if (canPostNotifications()) notificationManagerOrNull()?.notify(id, notification)
+    }
 
     private fun ensureNotificationChannel() {
         if (Build.VERSION.SDK_INT >= 26) {
@@ -66,7 +78,7 @@ class ExportService : Service() {
                 ACTION_CANCEL -> {
                     ExportCoordinator.requestCancel()
                     ExportCoordinator.transformer?.cancel()
-                    notificationManagerOrNull()?.notify(NOTIFICATION_ID, buildNotification(0, "Cancelling export…"))
+                    notifySafely(NOTIFICATION_ID, buildNotification(0, "Cancelling export…"))
                 }
                 ACTION_FINISH -> {
                     if (intent.getBooleanExtra(EXTRA_COMPLETED, false)) {
@@ -111,7 +123,7 @@ class ExportService : Service() {
                 .setContentIntent(open)
                 .setAutoCancel(true)
                 .build()
-            notificationManagerOrNull()?.notify(NOTIFICATION_ID + 1, done)
+            notifySafely(NOTIFICATION_ID + 1, done)
         } catch (failure: Throwable) {
             recordFailure("EXPORT COMPLETION NOTIFICATION", failure)
         }
