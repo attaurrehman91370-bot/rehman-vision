@@ -958,7 +958,7 @@ class EditorActivity : Activity() {
                 }
             }.getOrNull()
             if (bitmap != null) {
-                val settings = OverlaySettings.Builder().setScale(0.45f, 0.45f).setOverlayFrameAnchor(0.65f, 0.65f).build()
+                val settings = OverlaySettings.Builder().setScale(0.45f, 0.45f).setAlphaScale(toolSettings.optInt("overlay.opacity",100).coerceIn(0,100)/100f).setOverlayFrameAnchor(0.65f, 0.65f).build()
                 overlays.add(BitmapOverlay.createStaticBitmapOverlay(bitmap, settings))
             }
         }
@@ -967,8 +967,8 @@ class EditorActivity : Activity() {
             Canvas(textBitmap).apply {
                 val face=if(toolSettings.optString("text.font","Noto Sans")=="Noto Nastaliq Urdu")runCatching{Typeface.createFromAsset(assets,"fonts/NotoNastaliqUrdu-Regular.ttf")}.getOrElse{Typeface.create("NotoNastaliqUrdu",Typeface.NORMAL)}else Typeface.create("sans-serif",Typeface.NORMAL)
                 val paint=TextPaint(Paint.ANTI_ALIAS_FLAG).apply{color=when(toolSettings.optString("text.text_color","White")){"Yellow"->Color.YELLOW;"Cyan"->Color.CYAN;"Green"->Color.GREEN;"Red"->Color.RED;else->Color.WHITE};textSize=textSizeSp.coerceIn(12,64)*2.2f;typeface=face;setShadowLayer(if(fxPreset=="Neon Glow")18f else maxOf(8f,toolSettings.optInt("text.glow",0).toFloat()),2f,2f,if(fxPreset=="Neon Glow"||toolSettings.optInt("text.glow",0)>0)Color.CYAN else Color.BLACK)}
-                val layout=StaticLayout.Builder.obtain(textOverlay,0,textOverlay.length,paint,960).setAlignment(Layout.Alignment.ALIGN_CENTER).setTextDirection(if(toolSettings.optString("text.direction","RTL")=="RTL")TextDirectionHeuristics.RTL else TextDirectionHeuristics.LTR).setLineSpacing(0f,toolSettings.optInt("text.line_spacing",100)/100f).setIncludePad(true).build()
-                save();translate((width-layout.width)/2f,height-layout.height-dp(140).toFloat());layout.draw(this);restore()
+                val layout=StaticLayout.Builder.obtain(textOverlay,0,textOverlay.length,paint,960).setAlignment(when(toolSettings.optString("text.alignment","Center")){"Start"->Layout.Alignment.ALIGN_NORMAL;"End"->Layout.Alignment.ALIGN_OPPOSITE;else->Layout.Alignment.ALIGN_CENTER}).setTextDirection(if(toolSettings.optString("text.direction","RTL")=="RTL")TextDirectionHeuristics.RTL else TextDirectionHeuristics.LTR).setLineSpacing(0f,toolSettings.optInt("text.line_spacing",100)/100f).setIncludePad(true).build()
+                save();val left=(width-layout.width)/2f;val top=height-layout.height-dp(140).toFloat();val bgAlpha=toolSettings.optInt("text.background_opacity",0);if(bgAlpha>0){val boxPaint=Paint(Paint.ANTI_ALIAS_FLAG).apply{color=Color.argb((bgAlpha*2.55f).toInt(),0,0,0)};drawRoundRect(left-18f,top-8f,left+layout.width+18f,top+layout.height+8f,toolSettings.optInt("text.corner_radius",0).toFloat().coerceAtLeast(0f),toolSettings.optInt("text.corner_radius",0).toFloat().coerceAtLeast(0f),boxPaint)};translate(left,top);layout.draw(this);restore()
             }
             overlays.add(BitmapOverlay.createStaticBitmapOverlay(textBitmap))
         }
@@ -1071,7 +1071,7 @@ class EditorActivity : Activity() {
                     override fun getMatrix(presentationTimeUs: Long): Matrix {
                         val values = transformAt(clipTimelineOffset + segmentStart + presentationTimeUs / 1000L)
                         return Matrix().apply {
-                            setScale(values.zoom.coerceIn(10, 500) / 100f, values.zoom.coerceIn(10, 500) / 100f)
+                            setScale(values.zoom.coerceIn(10, 500) / 100f * (if(toolSettings.optString("edit.transform")=="Flip H"||toolSettings.optString("edit.transform")=="Mirror")-1f else 1f), values.zoom.coerceIn(10, 500) / 100f * (if(toolSettings.optString("edit.transform")=="Flip V")-1f else 1f))
                             postRotate(values.rotation.toFloat())
                             postTranslate(values.x / 100f, -values.y / 100f)
                         }
