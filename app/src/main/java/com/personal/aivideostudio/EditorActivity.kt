@@ -287,7 +287,12 @@ class EditorActivity : Activity() {
     private var currentPreviewSourceEndMs = 0L
     private val clipTrims = mutableMapOf<String, ClipTrim>()
     private val clipSplits = mutableMapOf<String, MutableList<Long>>()
-    private val mediaDurationCache = mutableMapOf<String, Long>()
+    private val mediaDurationCache = java.util.concurrent.ConcurrentHashMap<String, Long>()
+    private val exportAudioTrackCache = java.util.concurrent.ConcurrentHashMap<String, Boolean>()
+    private val exportMetadataExecutor = Executors.newSingleThreadExecutor()
+    private var exportMetadataReady = false
+    private var exportMetadataPreparing = false
+    private var exportPreparationDialog: ProgressDialog? = null
     private val imagePreviewDurationMs = 5000L
     private val playbackTicker = object : Runnable {
         override fun run() {
@@ -2147,7 +2152,6 @@ class EditorActivity : Activity() {
             }
         } else null
         val videoItems = mutableListOf<EditedMediaItem>()
-        val exportAudioTrackCache = mutableMapOf<String, Boolean>()
         val exportCanvasOverlayCache = mutableMapOf<String, androidx.media3.effect.TextureOverlay?>()
         var videoTotalDurationMs = 0L
         var sequenceOffsetMs = 0L
