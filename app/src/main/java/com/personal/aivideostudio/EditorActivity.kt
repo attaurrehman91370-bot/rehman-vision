@@ -859,7 +859,7 @@ class EditorActivity : Activity() {
             }
         }
         if (kotlin.math.abs(sourceRatio - outputRatio) < 0.005f) return null
-        val bitmap = Bitmap.createBitmap(outputWidth, outputHeight, Bitmap.Config.RGB_565)
+        val bitmap = Bitmap.createBitmap(outputWidth, outputHeight, Bitmap.Config.ARGB_8888)
         val canvas = Canvas(bitmap)
         val fill = when (backgroundName) {
             "White" -> Color.WHITE
@@ -1661,11 +1661,13 @@ class EditorActivity : Activity() {
             val uri = Uri.parse(raw)
             val sourceDuration = mediaDurationMs(uri).coerceAtLeast(1L)
             val savedTrim = clipTrims[raw]
-            val start = savedTrim?.startMs?.toLong()
+            val requestedStart = savedTrim?.startMs?.toLong()
                 ?: if (index == firstVideoIndexForEstimate) trimStartMs.toLong().coerceAtLeast(0L) else 0L
-            val end = savedTrim?.endMs?.takeIf { it > 0 }?.toLong()
+            val start = requestedStart.coerceIn(0L, sourceDuration - 1L)
+            val requestedEnd = savedTrim?.endMs?.takeIf { it > 0 }?.toLong()
                 ?: if (index == firstVideoIndexForEstimate && trimEndMs > start) trimEndMs.toLong() else sourceDuration
-            ((end.coerceIn(start + 1L, sourceDuration) - start.coerceAtLeast(0L)) / speedForEstimate).toLong().coerceAtLeast(1L)
+            val end = requestedEnd.coerceIn(start + 1L, sourceDuration)
+            ((end - start) / speedForEstimate).toLong().coerceAtLeast(1L)
         }.sum().coerceAtLeast(1000L)
         val estimatedBytes = (estimatedDurationMs * exportBitrate().toLong() / 8000L * 1.12).toLong()
         val availableBytes = android.os.StatFs(filesDir.absolutePath).availableBytes
