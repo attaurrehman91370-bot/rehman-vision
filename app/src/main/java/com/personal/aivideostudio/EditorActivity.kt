@@ -1600,7 +1600,7 @@ class EditorActivity : Activity() {
 
     private fun showExportSettings() {
         if (isExporting || activeTransformer != null || ExportCoordinator.isExporting || ExportCoordinator.transformer != null) { announce("An export is already running."); return }
-        val panel = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(dp(20), dp(12), dp(20), dp(12)); setBackgroundColor(0xff0c0c0f.toInt()) }
+        val panel = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(dp(20), dp(12), dp(20), dp(12)); setBackgroundColor(Color.BLACK) }
         val summary = TextView(this).apply { setTextColor(Color.WHITE); textSize = 13f; contentDescription = "Estimated MP4 file size and encoding summary" }
         fun estimateBytes(): Long {
             val sources = previewMediaUris.ifEmpty { intent.getStringArrayListExtra(EXTRA_MEDIA_URIS).orEmpty().map { Uri.parse(it) } }
@@ -2478,7 +2478,7 @@ class EditorActivity : Activity() {
         val composition = compositionBuilder.build()
 
         dismissExportPreparationDialog()
-        val progressPanel = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(dp(14), dp(8), dp(14), dp(14)); setBackgroundColor(0xff0c0c0f.toInt()) }
+        val progressPanel = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(dp(14), dp(8), dp(14), dp(14)); setBackgroundColor(Color.BLACK) }
         val previewWidth = preview.width.coerceIn(320, 720)
         val previewHeight = preview.height.coerceIn(180, 420)
         exportPreviewBitmap = Bitmap.createBitmap(previewWidth, previewHeight, Bitmap.Config.ARGB_8888).also { preview.draw(Canvas(it)) }
@@ -2505,7 +2505,7 @@ class EditorActivity : Activity() {
             }
             show()
         }
-        exportDialog?.window?.setBackgroundDrawable(android.graphics.drawable.ColorDrawable(0xff0c0c0f.toInt()))
+        exportDialog?.window?.setBackgroundDrawable(android.graphics.drawable.ColorDrawable(Color.BLACK))
         exportDialog?.getButton(android.content.DialogInterface.BUTTON_NEGATIVE)?.apply { minHeight = dp(48); contentDescription = "Cancel video export"; setTextColor(Color.WHITE) }
         val listener = object : Transformer.Listener {
             override fun onCompleted(composition: androidx.media3.transformer.Composition, exportResult: ExportResult) {
@@ -2664,7 +2664,7 @@ class EditorActivity : Activity() {
             if (!isFinishing && !isDestroyed) {
                 announce("Export complete. Video saved.")
                 val savedUri = outputUri ?: throw IllegalStateException("Saved video URI is unavailable")
-                val previewPanel = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(dp(12), dp(8), dp(12), dp(8)); setBackgroundColor(0xff0c0c0f.toInt()) }
+                val previewPanel = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(dp(12), dp(8), dp(12), dp(8)); setBackgroundColor(Color.BLACK) }
                 val videoPreview = VideoView(this).apply { setVideoURI(savedUri); contentDescription = "Preview of exported video"; setOnPreparedListener { player -> player.isLooping = true; player.setVolume(0f, 0f); start() } }
                 previewPanel.addView(videoPreview, LinearLayout.LayoutParams(-1, dp(220)))
                 val info = TextView(this).apply { setTextColor(Color.WHITE); textSize = 13f; text = "${exportedBytes / 1048576f} MB · ${exportResolution} · ${exportFrameRate}fps · ${exportedDurationMs / 1000L}s · MP4 H.264\\nSaved to Movies/VisionCraftStudio"; contentDescription = text }
