@@ -564,6 +564,11 @@ class EditorActivity : Activity() {
         addProControls(name, panel)
         sheet=ScrollView(this).apply { isFillViewport=true; isFocusable=true; isFocusableInTouchMode=true; contentDescription=name + " editing controls"; addView(panel) }
         render()
+        for (index in 0 until root.childCount) {
+            val child = root.getChildAt(index)
+            if (child !== sheet) child.importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS
+        }
+        sheet?.importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_YES
         sheet?.requestFocus()
         sheet?.sendAccessibilityEvent(android.view.accessibility.AccessibilityEvent.TYPE_VIEW_FOCUSED)
     }
