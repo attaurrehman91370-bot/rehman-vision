@@ -141,7 +141,7 @@ class EditorActivity : Activity() {
                 playhead = currentClipTimelineStartMs + ((video.currentPosition - currentPreviewSourceStartMs).coerceAtLeast(0) / playbackSpeed.coerceIn(0.25f, 4f)).toLong()
             } else if (imagePreviewView != null) {
                 playhead = imagePreviewBaseTime + (android.os.SystemClock.elapsedRealtime() - imagePreviewStartedAt)
-                if (playhead >= imagePreviewBaseTime + imagePreviewDurationMs) {
+                if (playhead >= imagePreviewBaseTime + clipDurationMs(currentPreviewIndex)) {
                     advancePreviewMedia()
                     return
                 }
@@ -401,7 +401,7 @@ class EditorActivity : Activity() {
                     if(n!=null){saveSnapshot();splitMarkers.remove(n);saveDraft();openTool("Split")}else announce("No split markers")
                 },lp(-1,dp(44)))
                 panel.addView(label("Split markers: " + splitMarkers.joinToString { clock(it) },11,Color.LTGRAY))
-                panel.addView(label("Markers are saved in the timeline. Physical clip cutting is not yet wired to export.",11,Color.LTGRAY))
+                panel.addView(label("Split markers are applied as cuts to the source video during export.",11,Color.LTGRAY))
             }
             "Audio" -> {
                 val isVoice = audioTargetTrack == "SFX/Voiceover"
@@ -456,8 +456,8 @@ class EditorActivity : Activity() {
             }
             "Adjust" -> {
                 panel.addView(toolSlider("Brightness",-100,100,brightness+100){brightness=it-100;saveDraft();updatePreviewOverlays()})
-                panel.addView(toolSlider("Contrast",0,200,contrast){contrast=it;saveDraft()})
-                panel.addView(toolSlider("Saturation",0,200,saturation){saturation=it;saveDraft()})
+                panel.addView(toolSlider("Contrast",0,200,contrast){contrast=it;saveDraft();updatePreviewOverlays()})
+                panel.addView(toolSlider("Saturation",0,200,saturation){saturation=it;saveDraft();updatePreviewOverlays()})
             }
             "Ratio" -> listOf("9:16","16:9","1:1","4:5").forEach { ratio ->
                 panel.addView(button(if(aspectRatio==ratio)"✓ "+ratio else ratio,"Set ratio "+ratio) { saveSnapshot();aspectRatio=ratio;saveDraft();updatePreviewOverlays();openTool("Ratio") },lp(-1,dp(40)))
