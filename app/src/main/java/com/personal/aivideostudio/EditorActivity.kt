@@ -1940,6 +1940,7 @@ class EditorActivity : Activity() {
             setProgressStyle(ProgressDialog.STYLE_HORIZONTAL)
             max = 100
             setCancelable(true)
+            setButton(android.content.DialogInterface.BUTTON_NEGATIVE, "Cancel") { _, _ -> cancel() }
             setOnCancelListener {
                 isExporting = false; this@EditorActivity.window?.clearFlags(android.view.WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
                 activeTransformer?.cancel()
@@ -1956,6 +1957,7 @@ class EditorActivity : Activity() {
             show()
         }
         exportDialog?.window?.setBackgroundDrawable(android.graphics.drawable.ColorDrawable(0xff0c0c0f.toInt()))
+        exportDialog?.getButton(android.content.DialogInterface.BUTTON_NEGATIVE)?.apply { minHeight = dp(48); contentDescription = "Cancel video export"; setTextColor(Color.WHITE) }
         val listener = object : Transformer.Listener {
             override fun onCompleted(composition: androidx.media3.transformer.Composition, exportResult: ExportResult) {
                 activeTransformer = null; isExporting = false; this@EditorActivity.window?.clearFlags(android.view.WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
@@ -2075,6 +2077,9 @@ class EditorActivity : Activity() {
                 dialog.setOnShowListener { dialog.getButton(AlertDialog.BUTTON_POSITIVE).apply { contentDescription = "Open system share options"; minHeight = dp(48); setOnClickListener { startActivity(Intent.createChooser(Intent(Intent.ACTION_SEND).apply { type = "video/mp4"; putExtra(Intent.EXTRA_STREAM, savedUri); addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION) }, "Share exported video")) } }; dialog.getButton(AlertDialog.BUTTON_NEGATIVE).contentDescription = "Done" }
                 dialog.setOnDismissListener { videoPreview.stopPlayback() }
                 dialog.show()
+                dialog.window?.setBackgroundDrawable(android.graphics.drawable.ColorDrawable(0xff0c0c0f.toInt()))
+                dialog.getButton(AlertDialog.BUTTON_NEGATIVE)?.minHeight = dp(48)
+                dialog.getButton(AlertDialog.BUTTON_POSITIVE)?.apply { minHeight = dp(48); setTextColor(Color.WHITE) }
             } else {
                 ExportService.complete(applicationContext)
             }
