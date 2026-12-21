@@ -480,16 +480,17 @@ class EditorActivity : Activity() {
             if (i == 0 && previewMediaUris.isNotEmpty()) {
                 val clipButtons = LinearLayout(this@EditorActivity).apply { gravity = Gravity.CENTER_VERTICAL }
                 previewMediaUris.forEachIndexed { clipIndex, _ ->
-                    val group = LinearLayout(this@EditorActivity).apply { gravity = Gravity.CENTER_VERTICAL }
-                    val chip = button("Clip ${clipIndex + 1}" + if (clipIndex == currentPreviewIndex) " ✓" else "", "Select clip ${clipIndex + 1}") {
-                        selectPreviewClip(clipIndex)
-                    }
+                    val uri = previewMediaUris[clipIndex]
+                    val isImage = (contentResolver.getType(uri) ?: "").startsWith("image/")
+                    val durationSeconds = (clipDurationMs(clipIndex) / 1000f).coerceAtLeast(0.1f)
+                    val segmentWidth = (durationSeconds * 32f).toInt().coerceIn(dp(88), dp(260))
+                    val chip = button(
+                        (if (isImage) "Photo " else "Video ") + (clipIndex + 1) + " · " + String.format(java.util.Locale.US, "%.1fs", durationSeconds) + if (clipIndex == currentPreviewIndex) " ✓" else "",
+                        (if (isImage) "Photo" else "Video") + " clip " + (clipIndex + 1) + ", duration " + String.format(java.util.Locale.US, "%.1f seconds", durationSeconds) + ". Select clip."
+                    ) { selectPreviewClip(clipIndex) }
                     chip.background = shape(if (clipIndex == currentPreviewIndex) 0xff315b45.toInt() else 0xff303038.toInt())
-                    group.addView(chip, lp(dp(78), dp(34)))
-                    group.addView(button("←", "Move clip ${clipIndex + 1} earlier") { movePreviewClip(clipIndex, -1) }, lp(dp(32), dp(34)))
-                    group.addView(button("→", "Move clip ${clipIndex + 1} later") { movePreviewClip(clipIndex, 1) }, lp(dp(32), dp(34)))
-                    clipButtons.addView(group, lp(-2, dp(36)))
-                    if(clipIndex<previewMediaUris.lastIndex){clipButtons.addView(button("◇","Transition after clip "+(clipIndex+1)){saveSnapshot();toolSettings.put("fx.transition_clip",clipIndex);saveDraft();openTool("FX")},lp(dp(42),dp(36)))}
+                    chip.setPadding(dp(4), 0, dp(4), 0)
+                    clipButtons.addView(chip, lp(segmentWidth, dp(36)))
                 }
                 row.addView(HorizontalScrollView(this@EditorActivity).apply { isHorizontalScrollBarEnabled = false; addView(clipButtons) }, LinearLayout.LayoutParams(0, dp(36), 1f))
             } else {
@@ -679,15 +680,18 @@ class EditorActivity : Activity() {
             }
         }
         addProControls(name, panel)
-        sheet=ScrollView(this).apply { isFillViewport=true; isFocusable=true; isFocusableInTouchMode=true; contentDescription=name + " editing controls"; addView(panel) }
-        render()
-        for (index in 0 until root.childCount) {
-            val child = root.getChildAt(index)
-            if (child !== sheet) child.importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS
+        sheet=ScrollView(this).apply {
+            isFillViewport=true
+            isFocusable=true
+            isFocusableInTouchMode=true
+            descendantFocusability=ViewGroup.FOCUS_AFTER_DESCENDANTS
+            importantForAccessibility=View.IMPORTANT_FOR_ACCESSIBILITY_YES
+            contentDescription=name + " editing controls"
+            addView(panel)
         }
-        sheet?.importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_YES
-        sheet?.requestFocus()
-        sheet?.sendAccessibilityEvent(android.view.accessibility.AccessibilityEvent.TYPE_VIEW_FOCUSED)
+        attachSheetToEditor()
+        panel.getChildAt(0)?.requestFocus()
+        panel.getChildAt(0)?.sendAccessibilityEvent(android.view.accessibility.AccessibilityEvent.TYPE_VIEW_FOCUSED)
     }
 
     private fun settingKey(tool:String,name:String)=tool.lowercase().replace(" ","_")+"."+name.lowercase().replace(" ","_").replace("/","_")
@@ -2267,8 +2271,18 @@ class EditorActivity : Activity() {
             gravity=Gravity.CENTER
             listOf("Linear","Ease In","Ease Out").forEach { e -> addView(button(e,"$e interpolation"){setEasing(e)},lp(dp(88),dp(48))) }
         },lp(-1,dp(40)))
-        sheet=ScrollView(this).apply { isFillViewport = true; addView(p) }
-        render()
+        sheet=ScrollView(this).apply {
+            isFillViewport = true
+            isFocusable = true
+            isFocusableInTouchMode = true
+            descendantFocusability = ViewGroup.FOCUS_AFTER_DESCENDANTS
+            importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_YES
+            contentDescription = "Keyframe editing controls"
+            addView(p)
+        }
+        attachSheetToEditor()
+        p.getChildAt(0)?.requestFocus()
+        p.getChildAt(0)?.sendAccessibilityEvent(android.view.accessibility.AccessibilityEvent.TYPE_VIEW_FOCUSED)
     }
 
     private fun control(name:String,value:Int,unit:String,min:Int,max:Int,change:(Int)->Unit):View {
@@ -2287,8 +2301,35 @@ class EditorActivity : Activity() {
         listOf(1,5,10).forEach{n->pills.addView(button(if(n==activeStep)"✓ "+n else n.toString(),"Set "+name+" step to "+n){activeStep=n;step=n;for(i in 0 until pills.childCount)(pills.getChildAt(i) as Button).text=if(listOf(1,5,10)[i]==n)"✓ "+n else listOf(1,5,10)[i].toString();announce(name+" step "+n)},LinearLayout.LayoutParams(0,dp(44),1f))}
         box.addView(pills,lp(-1,dp(50)));return box
     }
-    private fun refreshSheet(){ sheet=null; openSheet() }
-    private fun closeSheet(){ sheet?.let{(it.parent as? ViewGroup)?.removeView(it)};sheet=null;render();findButtonByText(sheetTriggerLabel)?.requestFocus();findButtonByText(sheetTriggerLabel)?.sendAccessibilityEvent(android.view.accessibility.AccessibilityEvent.TYPE_VIEW_FOCUSED);announce(activeToolName + " controls closed.") }
+    private fun attachSheetToEditor() {
+        val editorFrame = root.getChildAt(0) as? FrameLayout ?: return
+        val base = editorFrame.getChildAt(0)
+        base?.importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS
+        sheet?.importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_YES
+        val panel = sheet ?: return
+        editorFrame.addView(panel, FrameLayout.LayoutParams(-1, dp(320), Gravity.BOTTOM))
+        editorFrame.post {
+            if (panel.parent === editorFrame) {
+                val height = (editorFrame.height * 0.46f).toInt().coerceAtLeast(dp(220))
+                panel.layoutParams = FrameLayout.LayoutParams(-1, height, Gravity.BOTTOM)
+            }
+        }
+    }
+    private fun refreshSheet(){
+        sheet?.let { (it.parent as? ViewGroup)?.removeView(it) }
+        sheet=null
+        openSheet()
+    }
+    private fun closeSheet(){
+        sheet?.let { (it.parent as? ViewGroup)?.removeView(it) }
+        sheet=null
+        val editorFrame = root.getChildAt(0) as? FrameLayout
+        editorFrame?.getChildAt(0)?.importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_AUTO
+        val trigger = findButtonByText(sheetTriggerLabel)
+        trigger?.requestFocus()
+        trigger?.sendAccessibilityEvent(android.view.accessibility.AccessibilityEvent.TYPE_VIEW_FOCUSED)
+        announce(activeToolName + " controls closed.")
+    }
     private fun findButtonByText(value:String):Button? { fun walk(v:View):Button? { if(v is Button && v.text.toString().contains(value,true)) return v; if(v is ViewGroup) for(i in 0 until v.childCount) walk(v.getChildAt(i))?.let{return it}; return null };return walk(root) }
     private fun toggleFrame(){
         saveSnapshot()
@@ -2867,5 +2908,5 @@ class EditorActivity : Activity() {
     private fun announce(s:String){if(getSharedPreferences("vcs_settings",MODE_PRIVATE).getBoolean("accessibility.announcements",true))root.announceForAccessibility(s)}
     override fun onPause(){cancelVoiceCountdown();if(isVoiceRecording)stopVoiceRecording(false);saveDraft();val pid=intent.getStringExtra(EXTRA_PROJECT_ID);if(!pid.isNullOrBlank()){val snapshot=projectJson().toString();draftWriteHandler.removeCallbacksAndMessages(null);draftWriteExecutor.execute{runCatching{draftDatabase.save(pid,2,snapshot)}}};previewPlaying=false;playbackHandler.removeCallbacks(playbackTicker);videoView?.pause();audioPlayer?.pause();voicePlayer?.pause();sfxPlayer?.pause();playButton?.text="▶";playButton?.contentDescription="Play preview";saveDraft();super.onPause()}
     override fun onDestroy(){draftWriteHandler.removeCallbacksAndMessages(null);draftWriteExecutor.execute{runCatching{draftDatabase.close()}};draftWriteExecutor.shutdown();backgroundRemovalExecutor.shutdownNow();previewFrameExecutor.shutdownNow();runCatching{previewFrameRetriever?.release()};previewFrameRetriever=null;previewBlendOverlayBitmap?.let{if(!it.isRecycled)it.recycle()};previewBlendOverlayBitmap=null;cancelVoiceCountdown();if(isVoiceRecording)stopVoiceRecording(false);shakeAnimator?.cancel();playbackHandler.removeCallbacks(playbackTicker);exportProgressHandler.removeCallbacks(exportProgressTask);videoView?.stopPlayback();videoView=null;audioPlayer?.release();audioPlayer=null;voicePlayer?.release();voicePlayer=null;sfxPlayer?.release();sfxPlayer=null;runCatching{recordingNoiseSuppressor?.release()};recordingNoiseSuppressor=null;runCatching{voiceRecorder?.release()};voiceRecorder=null;speechRecognizer?.destroy();speechRecognizer=null;recordingHandler.removeCallbacksAndMessages(null);if(selfieSegmenterLazy.isInitialized())runCatching{selfieSegmenter.close()};backgroundRemovedBitmap?.recycle();super.onDestroy()}
-    override fun onBackPressed(){if(sheet!=null)closeSheet()else{saveDraft();super.onBackPressed()}}
+    override fun onBackPressed(){if(sheet!=null)closeSheet()else super.onBackPressed()}
 }
