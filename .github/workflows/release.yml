@@ -2,6 +2,8 @@ name: Signed Android Release
 
 'on':
   push:
+    branches:
+      - "release/apk-v1.2.182"
     tags:
       - "v*"
   workflow_dispatch:
@@ -40,10 +42,10 @@ jobs:
 
       - name: Validate release signing secrets
         env:
-          KEYSTORE_BASE64: ${{ secrets.VCS_RELEASE_KEYSTORE_BASE64 }}
-          STORE_PASSWORD: ${{ secrets.VCS_RELEASE_STORE_PASSWORD }}
-          KEY_ALIAS: ${{ secrets.VCS_RELEASE_KEY_ALIAS }}
-          KEY_PASSWORD: ${{ secrets.VCS_RELEASE_KEY_PASSWORD }}
+          KEYSTORE_BASE64: ${{ secrets.VCS_RELEASE_KEYSTORE_BASE64 || secrets.ANDROID_KEYSTORE_BASE64 }}
+          STORE_PASSWORD: ${{ secrets.VCS_RELEASE_STORE_PASSWORD || secrets.ANDROID_KEYSTORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.VCS_RELEASE_KEY_ALIAS || secrets.ANDROID_KEY_ALIAS }}
+          KEY_PASSWORD: ${{ secrets.VCS_RELEASE_KEY_PASSWORD || secrets.ANDROID_KEY_PASSWORD }}
         run: |
           test -n "$KEYSTORE_BASE64"
           test -n "$STORE_PASSWORD"
@@ -52,7 +54,7 @@ jobs:
 
       - name: Restore release signing key
         env:
-          KEYSTORE_BASE64: ${{ secrets.VCS_RELEASE_KEYSTORE_BASE64 }}
+          KEYSTORE_BASE64: ${{ secrets.VCS_RELEASE_KEYSTORE_BASE64 || secrets.ANDROID_KEYSTORE_BASE64 }}
           VCS_RELEASE_KEYSTORE_PATH: ${{ runner.temp }}/vcs-release.jks
         run: |
           echo "$KEYSTORE_BASE64" | base64 --decode > "$VCS_RELEASE_KEYSTORE_PATH"
@@ -61,20 +63,30 @@ jobs:
       - name: Build signed release APK
         env:
           VCS_RELEASE_KEYSTORE_PATH: ${{ runner.temp }}/vcs-release.jks
-          VCS_RELEASE_STORE_PASSWORD: ${{ secrets.VCS_RELEASE_STORE_PASSWORD }}
-          VCS_RELEASE_KEY_ALIAS: ${{ secrets.VCS_RELEASE_KEY_ALIAS }}
-          VCS_RELEASE_KEY_PASSWORD: ${{ secrets.VCS_RELEASE_KEY_PASSWORD }}
+          VCS_RELEASE_STORE_PASSWORD: ${{ secrets.VCS_RELEASE_STORE_PASSWORD || secrets.ANDROID_KEYSTORE_PASSWORD }}
+          VCS_RELEASE_KEY_ALIAS: ${{ secrets.VCS_RELEASE_KEY_ALIAS || secrets.ANDROID_KEY_ALIAS }}
+          VCS_RELEASE_KEY_PASSWORD: ${{ secrets.VCS_RELEASE_KEY_PASSWORD || secrets.ANDROID_KEY_PASSWORD }}
         run: gradle --no-daemon :app:assembleRelease
 
-      - name: Verify APK and generate checksum
+      - name: Verify APK signature, identity, and checksum
         run: |
-          test -s app/build/outputs/apk/release/app-release.apk
-          sha256sum app/build/outputs/apk/release/app-release.apk > app/build/outputs/apk/release/app-release.apk.sha256
+          APK="app/build/outputs/apk/release/app-release.apk"
+          test -s "$APK"
+          "$ANDROID_HOME/build-tools/37.0.0/apksigner" verify --verbose --print-certs "$APK"
+          sha256sum "$APK" > "$APK.sha256"
+          ls -lh "$APK" "$APK.sha256"
 
-      - name: Publish APK to GitHub Release
+      - name: Publish signed update APK
         uses: softprops/action-gh-release@v2
         with:
+          tag_name: v1.2.182
+          target_commitish: release/apk-v1.2.182
+          name: Vision Craft Studio 1.2.182
+          body: |
+            Signed Android update build.
+            Package: com.personal.aivideostudio
+            Version: 1.2.182 (120182)
           files: |
             app/build/outputs/apk/release/app-release.apk
             app/build/outputs/apk/release/app-release.apk.sha256
-          generate_release_notes: true
+          generate_release_notes: false
