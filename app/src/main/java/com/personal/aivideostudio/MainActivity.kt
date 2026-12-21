@@ -71,6 +71,7 @@ class MainActivity : ComponentActivity() {
     private lateinit var root: LinearLayout
     private lateinit var content: FrameLayout
     private lateinit var bottomNav: LinearLayout
+    private var settingsNavButton: View? = null
     private lateinit var store: ProjectStore
     private lateinit var importer: MediaImporter
 
@@ -203,7 +204,12 @@ class MainActivity : ComponentActivity() {
         onBackPressedDispatcher.addCallback(this, object : OnBackPressedCallback(true) {
             override fun handleOnBackPressed() {
                 if (screen != Screen.HOME) {
+                    val cameFromSettings = screen == Screen.SETTINGS
                     navigateTo(Screen.HOME)
+                    if (cameFromSettings) root.post {
+                        settingsNavButton?.requestFocus()
+                        settingsNavButton?.sendAccessibilityEvent(android.view.accessibility.AccessibilityEvent.TYPE_VIEW_ACCESSIBILITY_FOCUSED)
+                    }
                 } else {
                     isEnabled = false
                     onBackPressedDispatcher.onBackPressed()
@@ -858,12 +864,11 @@ class MainActivity : ComponentActivity() {
             },
             LinearLayout.LayoutParams(0, tabHeight, 1f)
         )
-        bottomNav.addView(
-            navTab(R.drawable.ic_settings, R.string.tab_settings, R.string.tab_settings_desc, screen == Screen.SETTINGS) {
-                navigateTo(Screen.SETTINGS)
-            },
-            LinearLayout.LayoutParams(0, tabHeight, 1f)
-        )
+        val settingsTab = navTab(R.drawable.ic_settings, R.string.tab_settings, R.string.tab_settings_desc, screen == Screen.SETTINGS) {
+            navigateTo(Screen.SETTINGS)
+        }
+        settingsNavButton = settingsTab
+        bottomNav.addView(settingsTab, LinearLayout.LayoutParams(0, tabHeight, 1f))
     }
 
     private fun navTab(
