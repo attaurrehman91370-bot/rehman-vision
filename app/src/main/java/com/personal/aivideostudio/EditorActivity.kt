@@ -2248,7 +2248,7 @@ class EditorActivity : Activity() {
     }
 
     private fun button(text:String,desc:String,click:()->Unit)=Button(this).apply{
-        this.text=text;contentDescription=desc;isAllCaps=false;textSize=11f;minHeight=dp(48);minWidth=dp(48);setTextColor(Color.WHITE);background=shape(tile)
+        this.text=text;contentDescription=desc;isAllCaps=false;textSize=11f;minHeight=dp(48);minWidth=dp(48);setTextColor(appThemeTextColor(Color.WHITE));background=shape(tile)
         setOnClickListener{if(getSharedPreferences("vcs_settings",MODE_PRIVATE).getBoolean("accessibility.haptics",true))performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK);click()}
     }
     private fun label(text:String,size:Int,color:Int)=TextView(this).apply{this.text=text;textSize=size.toFloat();setTextColor(appThemeTextColor(color));contentDescription=text}
