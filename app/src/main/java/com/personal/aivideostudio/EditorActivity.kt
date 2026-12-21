@@ -105,6 +105,7 @@ class EditorActivity : Activity() {
     private var flashOverlay: View? = null
     private var audioUri: String? = null
     private var overlayUri: String? = null
+    private var overlayVideoView: VideoView? = null
     private var textOverlay = ""
     private var textSizeSp = 22
     private var trimStartMs = 0
@@ -510,7 +511,7 @@ class EditorActivity : Activity() {
                 panel.addView(button("Clear Text","Remove text overlay") { saveSnapshot();textOverlay="";saveDraft();updatePreviewOverlays();openTool("Text") },lp(-1,dp(42)))
             }
             "Overlay" -> {
-                panel.addView(button("Choose Overlay Image","Choose image for overlay track") { chooseFile("image/*",REQUEST_OVERLAY) },lp(-1,dp(44)))
+                panel.addView(button("Choose Photo / Video Overlay","Choose media for PiP overlay track") { chooseFile("*/*",REQUEST_OVERLAY) },lp(-1,dp(48)))
                 panel.addView(label("Image: " + (overlayUri?.substringAfterLast('/') ?: "Not selected"),11,Color.LTGRAY))
                 panel.addView(button("Remove Overlay","Remove overlay image") { saveSnapshot();overlayUri=null;saveDraft();updatePreviewOverlays();openTool("Overlay") },lp(-1,dp(42)))
             }
@@ -638,7 +639,7 @@ class EditorActivity : Activity() {
         fun pick(t:String,vararg values:String){panel.addView(choiceControl(t,settingKey(name,t),values.toList()))}
         fun toggle(t:String){panel.addView(toggleControl(t,settingKey(name,t)))}
         when(name){
-            "Edit"->{pick("Animation","None","Fade","Slide","Zoom","Pop","Typewriter");num("Animation Duration",500,0,5000,"ms",listOf(100,250,500));pick("Transform","None","Rotate 90°","Rotate 180°","Flip H","Flip V","Mirror");panel.addView(button("Move Clip Left","Move clip earlier"){movePreviewClip(currentPreviewIndex,-1)},lp(-1,dp(48)));panel.addView(button("Move Clip Right","Move clip later"){movePreviewClip(currentPreviewIndex,1)},lp(-1,dp(48)));panel.addView(button("Replace Clip","Replace selected timeline clip"){chooseFile("*/*",REQUEST_REPLACE)},lp(-1,dp(48)));panel.addView(button("Duplicate Clip","Duplicate selected clip"){if(previewMediaUris.isNotEmpty()){saveSnapshot();val a=previewMediaUris.toMutableList();a.add(currentPreviewIndex+1,a[currentPreviewIndex]);previewMediaUris=a;savedMediaOrder=a.map{it.toString()};currentPreviewIndex++;saveDraft();render();announce("Clip duplicated.")}},lp(-1,dp(48)));panel.addView(button("Freeze Frame","Create a still image from current video frame"){freezeCurrentFrame()},lp(-1,dp(48)));panel.addView(button("Extract Audio","Extract selected video audio to SFX track"){extractSelectedAudio()},lp(-1,dp(48)));panel.addView(button("Delete Clip","Delete selected timeline clip"){deleteSelectedClip()},lp(-1,dp(48)));pick("Crop","Fit","Fill","Center")}
+            "Edit"->{pick("Animation In","None","Fade","Slide","Zoom","Pop","Typewriter");pick("Animation Out","None","Fade","Slide","Zoom","Pop");pick("Animation Combo","None","Fade + Zoom","Slide + Fade","Pop + Fade");num("Animation Duration",500,0,5000,"ms",listOf(100,250,500));pick("Transform","None","Rotate 90°","Rotate 180°","Flip H","Flip V","Mirror");panel.addView(button("Move Clip Left","Move clip earlier"){movePreviewClip(currentPreviewIndex,-1)},lp(-1,dp(48)));panel.addView(button("Move Clip Right","Move clip later"){movePreviewClip(currentPreviewIndex,1)},lp(-1,dp(48)));panel.addView(button("Replace Clip","Replace selected timeline clip"){chooseFile("*/*",REQUEST_REPLACE)},lp(-1,dp(48)));panel.addView(button("Duplicate Clip","Duplicate selected clip"){if(previewMediaUris.isNotEmpty()){saveSnapshot();val a=previewMediaUris.toMutableList();a.add(currentPreviewIndex+1,a[currentPreviewIndex]);previewMediaUris=a;savedMediaOrder=a.map{it.toString()};currentPreviewIndex++;saveDraft();render();announce("Clip duplicated.")}},lp(-1,dp(48)));panel.addView(button("Freeze Frame","Create a still image from current video frame"){freezeCurrentFrame()},lp(-1,dp(48)));panel.addView(button("Extract Audio","Extract selected video audio to SFX track"){extractSelectedAudio()},lp(-1,dp(48)));panel.addView(button("Delete Clip","Delete selected timeline clip"){deleteSelectedClip()},lp(-1,dp(48)));pick("Crop","Fit","Fill","Center")}
             "Audio"->{num("Volume",100,0,200,"%",listOf(1,5,10));num("Fade In",0,0,30,"s",listOf(1,5,10));num("Fade Out",0,0,30,"s",listOf(1,5,10));num("Pitch",0,-12,12,"st",listOf(1,2,4));toggle("Mute");toggle("Auto Ducking");toggle("Noise Reduction");panel.addView(button(if(isVoiceRecording) "Stop and Save Voiceover" else "Record Voiceover","Record voiceover with countdown and microphone level meter"){if(isVoiceRecording)stopVoiceRecording() else requestVoiceRecording()},lp(-1,dp(48)));panel.addView(ProgressBar(this,null,android.R.attr.progressBarStyleHorizontal).also{recordingMeter=it;it.max=32767;it.progress=0},lp(-1,dp(18)));panel.addView(label(if(isVoiceRecording)"Recording voiceover…" else "Microphone level appears while recording",11,Color.LTGRAY));pick("Quick SFX","Whoosh","Pop","Boom","Click","Ambient")}
             "Text"->{num("Text Size",22,8,120,"sp",listOf(1,5,10));num("Letter Spacing",0,-20,100,"",listOf(1,5,10));num("Line Spacing",100,50,300,"%",listOf(1,5,10));num("Outline",0,0,20,"px",listOf(1,2,5));num("Shadow",0,0,30,"px",listOf(1,2,5));num("Glow",0,0,30,"px",listOf(1,2,5));num("Background Opacity",0,0,100,"%",listOf(1,5,10));num("Corner Radius",0,0,60,"dp",listOf(1,5,10));pick("Font","Noto Sans","Noto Nastaliq Urdu","System");pick("Text Color","White","Yellow","Cyan","Green","Red");pick("Direction","RTL","LTR");pick("Alignment","Start","Center","End");pick("Animation In","None","Fade","Slide","Typewriter","Pop");pick("Animation Out","None","Fade","Slide","Pop");pick("Animation Loop","None","Fade","Pulse");panel.addView(button("Auto Captions (Urdu)","Recognize Urdu speech and add editable captions"){startAutoCaptions()},lp(-1,dp(48)));panel.addView(button("Edit Caption Text","Edit current caption text"){editCaptionText()},lp(-1,dp(48)));panel.addView(button("Export Captions as SRT","Show SRT captions"){saveCaptionsAsSrt()},lp(-1,dp(48)))}
             "Overlay"->{num("Opacity",100,0,100,"%",listOf(1,5,10));num("Mask Feather",0,0,100,"px",listOf(1,5,10));pick("Blend Mode","Normal","Screen","Overlay","Multiply");pick("Mask","None","Circle","Rectangle","Linear");toggle("Remove Background");toggle("Chroma Key");pick("Sticker","None","Star","Heart","Fire","Sparkle")}
@@ -790,6 +791,11 @@ class EditorActivity : Activity() {
         flashOverlay = null
         if(Build.VERSION.SDK_INT>=31)canvasContainer?.setRenderEffect(if(fxPreset=="Blur")RenderEffect.createBlurEffect(7f,7f,Shader.TileMode.CLAMP) else null)
         overlayUri?.let { raw ->
+            val overlayType=contentResolver.getType(Uri.parse(raw))?: ""
+            if(overlayType.startsWith("video/")){
+                val pip=VideoView(this).apply{setVideoURI(Uri.parse(raw));setOnPreparedListener{it.isLooping=true;it.setVolume(0f,0f);start()};contentDescription="Picture in picture video overlay"}
+                overlayVideoView=pip;(canvasContainer?:preview).addView(pip,FrameLayout.LayoutParams(dp(140),dp(140),Gravity.TOP or Gravity.END))
+            }else{
             val bitmap=runCatching { contentResolver.openInputStream(Uri.parse(raw))?.use { android.graphics.BitmapFactory.decodeStream(it,null,android.graphics.BitmapFactory.Options().apply{inSampleSize=4}) } }.getOrNull()
             if(bitmap!=null) (canvasContainer ?: preview).addView(ImageView(this).apply {
                 setImageBitmap(if(toolSettings.optBoolean("overlay.chroma_key",false)||toolSettings.optBoolean("overlay.remove_background",false))applyGreenScreenKey(bitmap) else bitmap)
@@ -799,6 +805,7 @@ class EditorActivity : Activity() {
                 if(mask=="Circle"){outlineProvider=object:android.view.ViewOutlineProvider(){override fun getOutline(view:View,outline:android.graphics.Outline){outline.setOval(0,0,view.width,view.height)}};clipToOutline=true}
                 else if(mask=="Rectangle"){outlineProvider=android.view.ViewOutlineProvider.BACKGROUND;clipToOutline=true}
             },FrameLayout.LayoutParams(dp(140),dp(140),Gravity.TOP or Gravity.END))
+            }
         }
         if(textOverlay.isNotBlank()) (canvasContainer ?: preview).addView(TextView(this).apply {
             text=textOverlay;textSize=textSizeSp.toFloat();setTextColor(when(toolSettings.optString("text.text_color","White")){"Yellow"->Color.YELLOW;"Cyan"->Color.CYAN;"Green"->Color.GREEN;"Red"->Color.RED;else->Color.WHITE});letterSpacing=toolSettings.optInt("text.letter_spacing",0)/100f;setLineSpacing(0f,toolSettings.optInt("text.line_spacing",100)/100f)
@@ -806,7 +813,7 @@ class EditorActivity : Activity() {
             val direction=toolSettings.optString("text.direction","RTL")
             setTextDirection(if(direction=="RTL")View.TEXT_DIRECTION_RTL else View.TEXT_DIRECTION_LTR)
             textAlignment=when(toolSettings.optString("text.alignment","Center")){"Start"->View.TEXT_ALIGNMENT_VIEW_START;"End"->View.TEXT_ALIGNMENT_VIEW_END;else->View.TEXT_ALIGNMENT_CENTER}
-            typeface=if(toolSettings.optString("text.font","Noto Sans")=="Noto Nastaliq Urdu")Typeface.create("serif",Typeface.NORMAL) else Typeface.create("sans-serif",Typeface.NORMAL)
+            typeface=if(toolSettings.optString("text.font","Noto Sans")=="Noto Nastaliq Urdu")runCatching{Typeface.createFromAsset(assets,"fonts/NotoNastaliqUrdu-Regular.ttf")}.getOrElse{Typeface.create("NotoNastaliqUrdu",Typeface.NORMAL)} else Typeface.create("sans-serif",Typeface.NORMAL)
             val outline=toolSettings.optInt("text.outline",0);if(outline>0)setShadowLayer(outline.toFloat(),0f,0f,Color.BLACK)
             gravity=Gravity.CENTER;contentDescription="Text overlay: "+textOverlay
             val bgAlpha=toolSettings.optInt("text.background_opacity",0);if(bgAlpha>0){background=GradientDrawable().apply{setColor(Color.argb((bgAlpha*2.55f).toInt(),0,0,0));cornerRadius=dp(toolSettings.optInt("text.corner_radius",0)).toFloat()};setPadding(dp(12),dp(6),dp(12),dp(6))}
@@ -865,6 +872,7 @@ class EditorActivity : Activity() {
         if(!::preview.isInitialized)return
         val target = canvasContainer ?: preview
         target.removeAllViews()
+        overlayVideoView?.stopPlayback();overlayVideoView=null
         videoView?.let { (it.parent as? ViewGroup)?.removeView(it);target.addView(it,FrameLayout.LayoutParams(-1,-1)) }
         if (videoView == null) imagePreviewView?.let { target.addView(it, FrameLayout.LayoutParams(-1, -1)) }
         addPreviewOverlays()
