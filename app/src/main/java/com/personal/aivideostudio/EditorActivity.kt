@@ -1949,7 +1949,7 @@ class EditorActivity : Activity() {
         }
         if (!ExportCoordinator.tryBegin()) { announce("An export is already running."); return }
         ExportDiagnostics.setExportContext(
-            "Export settings: resolution=$exportResolution, fps=$exportFrameRate, quality=$exportQuality, codec=$exportCodec, bitrate=${exportBitrate()}, clips=${mediaSources.size}, estimatedDurationMs=$estimatedDurationMs, estimatedOutputBytes=$estimatedBytes"
+            "Export settings: resolution=$exportResolution, fps=$exportFrameRate, quality=$exportQuality, codec=$exportCodec, bitrate=${exportBitrate()}, softwareEncoderPreferred=$preferSoftwareEncoder, clips=${mediaSources.size}, estimatedDurationMs=$estimatedDurationMs, estimatedOutputBytes=$estimatedBytes"
         )
         storageWarningConfirmed = false; isExporting = true; exportStartedAtMs = System.currentTimeMillis(); lastAnnouncedExportMilestone = 0
         lastExportProgressAtMs = exportStartedAtMs; lastExportProgressValue = -1; exportStallAlertShown = false; pendingSafeRetry = false
