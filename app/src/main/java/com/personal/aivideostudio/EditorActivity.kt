@@ -1473,7 +1473,7 @@ class EditorActivity : Activity() {
         fun optionRow(title: String, values: List<String>, selected: () -> String, choose: (String) -> Unit) {
             panel.addView(TextView(this).apply { text = title; setTextColor(Color.LTGRAY); textSize = 13f; setPadding(0, dp(10), 0, dp(4)) })
             val row = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
-            values.forEach { value -> row.addView(Button(this@EditorActivity).apply { text = if (selected() == value) "✓ $value" else value; isAllCaps = false; minHeight = dp(48); setTextColor(Color.WHITE); setBackgroundColor(if (selected() == value) 0xff303039.toInt() else 0xff17171c.toInt()); setOnClickListener { choose(value); for (i in 0 until row.childCount) (row.getChildAt(i) as Button).text = if (values[i] == selected()) "✓ ${values[i]}" else values[i]; refreshSummary() } }, LinearLayout.LayoutParams(0, dp(48), 1f)) }
+            values.forEach { value -> row.addView(Button(this@EditorActivity).apply { text = if (selected() == value) "✓ $value" else value; isAllCaps = false; minHeight = dp(48); minWidth = dp(48); contentDescription = "$title: $value"; setTextColor(Color.WHITE); setBackgroundColor(if (selected() == value) 0xff303039.toInt() else 0xff17171c.toInt()); setOnClickListener { choose(value); for (i in 0 until row.childCount) (row.getChildAt(i) as Button).text = if (values[i] == selected()) "✓ ${values[i]}" else values[i]; refreshSummary() } }, LinearLayout.LayoutParams(0, dp(48), 1f)) }
             panel.addView(row)
         }
         optionRow("Resolution", listOf("720p", "1080p", "4K"), { exportResolution }) { exportResolution = it }
