@@ -3,6 +3,8 @@ package com.personal.aivideostudio
 import android.content.Context
 import android.os.Build
 import android.os.Process
+import android.app.ActivityManager
+import android.os.StatFs
 import java.io.File
 import java.io.PrintWriter
 import java.io.StringWriter
@@ -12,6 +14,9 @@ import java.util.Locale
 
 internal object ExportDiagnostics {
     @Volatile private var installed = false
+    @Volatile private var exportContext: String = "Export settings: unavailable"
+
+    fun setExportContext(value: String) { exportContext = value.take(4000) }
 
     @Synchronized
     fun install(context: Context) {
@@ -30,10 +35,11 @@ internal object ExportDiagnostics {
     }
 
     fun write(context: Context, stage: String, error: Throwable) {
-        val folder = File(context.filesDir, "diagnostics").apply { mkdirs() }
-        val target = File(folder, "last-export-crash.txt")
+        val target = File(context.filesDir, "export_crash_log.txt")
         val trace = StringWriter().also { writer -> error.printStackTrace(PrintWriter(writer)) }.toString()
         val stamp = SimpleDateFormat("yyyy-MM-dd HH:mm:ss.SSS Z", Locale.US).format(Date())
+        val memory = runCatching { (context.getSystemService(Context.ACTIVITY_SERVICE) as ActivityManager).let { info -> ActivityManager.MemoryInfo().also { info.getMemoryInfo(it) } } }.getOrNull()
+        val storage = runCatching { StatFs(context.filesDir.absolutePath) }.getOrNull()
         val report = buildString {
             appendLine("Vision Craft Studio export diagnostic")
             appendLine("Time: $stamp")
@@ -41,6 +47,12 @@ internal object ExportDiagnostics {
             appendLine("Device: ${Build.MANUFACTURER} ${Build.MODEL}")
             appendLine("Android SDK: ${Build.VERSION.SDK_INT}")
             appendLine("Thread: ${Thread.currentThread().name}")
+            appendLine("Exception: ${error.javaClass.name}")
+            appendLine("Message: ${error.message ?: "(no message)"}")
+            appendLine("Available RAM: ${memory?.availMem ?: -1} bytes")
+            appendLine("Low RAM device: ${memory?.lowMemory ?: false}")
+            appendLine("Available storage: ${storage?.availableBytes ?: -1} bytes")
+            appendLine(exportContext)
             appendLine("App: ${runCatching { context.packageManager.getPackageInfo(context.packageName, 0).versionName }.getOrNull()}")
             appendLine()
             append(trace)
@@ -49,5 +61,5 @@ internal object ExportDiagnostics {
         target.writeText(report)
     }
 
-    fun lastLog(context: Context): File = File(context.filesDir, "diagnostics/last-export-crash.txt")
+    fun lastLog(context: Context): File = File(context.filesDir, "export_crash_log.txt")
 }
