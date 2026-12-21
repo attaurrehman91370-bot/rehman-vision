@@ -2499,12 +2499,14 @@ class EditorActivity : Activity() {
                 .setEnableFallback(true)
             if (preferSoftwareEncoder && exportCodec == "H.264 Compatible") {
                 encoderBuilder.setVideoEncoderSelector(androidx.media3.transformer.EncoderSelector { mimeType ->
-                    val encoders = androidx.media3.transformer.EncoderUtil.getSupportedEncoders(mimeType)
-                    val softwareEncoders = encoders.filterNot {
-                        androidx.media3.transformer.EncoderUtil.isHardwareAccelerated(it, mimeType)
-                    }
-                    if (softwareEncoders.isNotEmpty()) com.google.common.collect.ImmutableList.copyOf(softwareEncoders)
-                    else androidx.media3.transformer.EncoderSelector.DEFAULT.selectEncoderInfos(mimeType)
+                    runCatching {
+                        val encoders = androidx.media3.transformer.EncoderUtil.getSupportedEncoders(mimeType)
+                        val softwareEncoders = encoders.filterNot {
+                            androidx.media3.transformer.EncoderUtil.isHardwareAccelerated(it, mimeType)
+                        }
+                        if (softwareEncoders.isNotEmpty()) com.google.common.collect.ImmutableList.copyOf(softwareEncoders)
+                        else androidx.media3.transformer.EncoderSelector.DEFAULT.selectEncoderInfos(mimeType)
+                    }.getOrElse { androidx.media3.transformer.EncoderSelector.DEFAULT.selectEncoderInfos(mimeType) }
                 })
             }
             val encoderFactory = encoderBuilder.build()
