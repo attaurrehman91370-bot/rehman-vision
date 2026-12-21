@@ -485,12 +485,6 @@ class EditorActivity : Activity() {
                     chooseFile("audio/*", if (isVoice) REQUEST_VOICE else REQUEST_AUDIO)
                 },lp(-1,dp(44)))
                 panel.addView(label((if (isVoice) "SFX/Voiceover: " else "Music: ") + (selectedUri?.substringAfterLast('/') ?: "Not selected"),11,Color.LTGRAY))
-                panel.addView(toolSlider(if (isVoice) "Voice/SFX Volume" else "Music Volume",0,100,((if (isVoice) voiceVolume else audioVolume)*100).toInt()) {
-                    if (isVoice) voiceVolume=it/100f else audioVolume=it/100f
-                    audioPlayer?.setVolume(if(audioMuted)0f else audioVolume,if(audioMuted)0f else audioVolume)
-                    voicePlayer?.setVolume(if(audioMuted)0f else voiceVolume,if(audioMuted)0f else voiceVolume)
-                    saveDraft()
-                })
                 panel.addView(button(if(audioMuted)"Unmute All Audio" else "Mute All Audio","Toggle all audio tracks") {
                     saveSnapshot()
                     audioMuted=!audioMuted
@@ -513,7 +507,6 @@ class EditorActivity : Activity() {
             "Text" -> {
                 val input=EditText(this).apply { setText(textOverlay);hint="Enter title or caption";setTextColor(Color.WHITE);setHintTextColor(Color.GRAY);minLines=2;contentDescription="Text overlay content" }
                 panel.addView(input,lp(-1,dp(82)))
-                panel.addView(toolSlider("Text size",12,64,textSizeSp){textSizeSp=it;updatePreviewOverlays()})
                 panel.addView(button("Apply Text","Apply caption to preview") { saveSnapshot();textOverlay=input.text.toString();saveDraft();updatePreviewOverlays();announce("Text overlay updated") },lp(-1,dp(42)))
                 panel.addView(button("Clear Text","Remove text overlay") { saveSnapshot();textOverlay="";saveDraft();updatePreviewOverlays();openTool("Text") },lp(-1,dp(42)))
             }
@@ -529,18 +522,11 @@ class EditorActivity : Activity() {
                 panel.addView(button(if(filterPreset==preset)"✓ "+preset else preset,"Select "+preset) { saveSnapshot();filterPreset=preset;saveDraft();updatePreviewOverlays();openTool("Filter") },lp(-1,dp(40)))
             }
             "Adjust" -> {
-                panel.addView(toolSlider("Brightness",-100,100,brightness+100){brightness=it-100;saveDraft();updatePreviewOverlays()})
-                panel.addView(toolSlider("Contrast",0,200,contrast){contrast=it;saveDraft();updatePreviewOverlays()})
-                panel.addView(toolSlider("Saturation",0,200,saturation){saturation=it;saveDraft();updatePreviewOverlays()})
             }
             "Ratio" -> listOf("9:16","16:9","1:1","4:5").forEach { ratio ->
                 panel.addView(button(if(aspectRatio==ratio)"✓ "+ratio else ratio,"Set ratio "+ratio) { saveSnapshot();aspectRatio=ratio;saveDraft();updatePreviewOverlays();openTool("Ratio") },lp(-1,dp(40)))
             }
             "Speed" -> {
-                panel.addView(label("Speed: " + String.format(java.util.Locale.US,"%.2f",playbackSpeed) + "×",12,Color.WHITE))
-                panel.addView(toolSlider("Speed",25,400,(playbackSpeed*100).toInt()) {
-                    playbackSpeed=it/100f;runCatching { videoPlayer?.playbackParams=PlaybackParams().setSpeed(playbackSpeed) };saveDraft()
-                })
             }
         }
         addProControls(name, panel)
