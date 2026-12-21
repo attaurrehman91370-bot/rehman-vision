@@ -83,6 +83,7 @@ class EditorActivity : Activity() {
     private var voicePlayer: MediaPlayer? = null
     private var voiceUri: String? = null
     private var audioTargetTrack = "Music"
+    private var flashOverlay: View? = null
     private var audioUri: String? = null
     private var overlayUri: String? = null
     private var textOverlay = ""
@@ -227,6 +228,7 @@ class EditorActivity : Activity() {
         root.addView(toolbar(), lp(-1, dp(52)))
         sheet?.let { root.addView(it, LinearLayout.LayoutParams(-1, 0, 3f)) }
         applyTransform()
+        applyFadeEffect()
     }
 
     private fun topBar() = LinearLayout(this).apply {
@@ -461,6 +463,7 @@ class EditorActivity : Activity() {
     }
 
     private fun addPreviewOverlays() {
+        flashOverlay = null
         overlayUri?.let { raw ->
             val bitmap=runCatching { contentResolver.openInputStream(Uri.parse(raw))?.use { android.graphics.BitmapFactory.decodeStream(it,null,android.graphics.BitmapFactory.Options().apply{inSampleSize=4}) } }.getOrNull()
             if(bitmap!=null) (canvasContainer ?: preview).addView(ImageView(this).apply {
@@ -472,7 +475,11 @@ class EditorActivity : Activity() {
             gravity=Gravity.CENTER;contentDescription="Text overlay: "+textOverlay
         },FrameLayout.LayoutParams(-1,dp(72),Gravity.BOTTOM or Gravity.CENTER_HORIZONTAL))
         val tint=when(filterPreset){"Warm"->0x22ff8800;"Cool"->0x220066ff;"Mono"->0x33000000;"Sepia"->0x33a56a32;else->Color.TRANSPARENT}
-        (canvasContainer ?: preview).addView(View(this).apply { setBackgroundColor(tint);alpha=when(fxPreset){"Flash"->.18f;"Warm Glow"->.12f;else->1f};isClickable=false },FrameLayout.LayoutParams(-1,-1))
+        (canvasContainer ?: preview).addView(View(this).apply { setBackgroundColor(tint);alpha=if(fxPreset=="Warm Glow") .12f else 1f;isClickable=false },FrameLayout.LayoutParams(-1,-1))
+        if (fxPreset == "Flash") {
+            flashOverlay = View(this).apply { setBackgroundColor(Color.WHITE); alpha = 0f; isClickable = false }
+            (canvasContainer ?: preview).addView(flashOverlay, FrameLayout.LayoutParams(-1, -1))
+        }
         if(brightness!=0) (canvasContainer ?: preview).addView(View(this).apply {
             setBackgroundColor(if(brightness>0)Color.WHITE else Color.BLACK);alpha=kotlin.math.abs(brightness)/300f
         },FrameLayout.LayoutParams(-1,-1))
@@ -1037,14 +1044,21 @@ class EditorActivity : Activity() {
 
     private fun applyFadeEffect() {
         if (!::preview.isInitialized) return
+        val target = canvasContainer ?: preview
+        if (fxPreset == "Flash") {
+            target.alpha = opacity / 100f
+            flashOverlay?.alpha = if (((playhead / 250L) % 8L) == 0L) 0.38f else 0f
+            return
+        }
+        flashOverlay?.alpha = 0f
         if (fxPreset != "Fade" || trimEndMs <= trimStartMs) {
-            (canvasContainer ?: preview).alpha = opacity / 100f
+            target.alpha = opacity / 100f
             return
         }
         val fadeMs = 500f
         val fromStart = ((playhead - trimStartMs) / fadeMs).coerceIn(0f, 1f)
         val toEnd = ((trimEndMs - playhead) / fadeMs).coerceIn(0f, 1f)
-        (canvasContainer ?: preview).alpha = (opacity / 100f) * minOf(fromStart, toEnd)
+        target.alpha = (opacity / 100f) * minOf(fromStart, toEnd)
     }
 
     private fun applyInterpolatedTransform() {
