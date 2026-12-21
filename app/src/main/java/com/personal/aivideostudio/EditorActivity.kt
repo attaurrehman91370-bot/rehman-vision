@@ -671,6 +671,7 @@ class EditorActivity : Activity() {
     }
 
 
+    private fun projectMediaFile(prefix:String,extension:String):File{val dir=File(filesDir,"project-media").apply{mkdirs()};return File(dir,"$prefix-${System.currentTimeMillis()}.$extension")}
     private fun deleteSelectedClip(){
         if(previewMediaUris.size<=1){announce("At least one source clip must remain.");return}
         saveSnapshot();val a=previewMediaUris.toMutableList();a.removeAt(currentPreviewIndex);previewMediaUris=a;currentPreviewIndex=currentPreviewIndex.coerceAtMost(a.lastIndex);savedMediaOrder=a.map{it.toString()};saveDraft();render();announce("Clip deleted.")
@@ -681,14 +682,14 @@ class EditorActivity : Activity() {
             val retriever=MediaMetadataRetriever()
             val bitmap=try{retriever.setDataSource(this,uri);retriever.getFrameAtTime((videoView?.currentPosition?:0).toLong()*1000,MediaMetadataRetriever.OPTION_CLOSEST_SYNC)}finally{retriever.release()}
             if(bitmap==null){announce("Could not capture this frame.");return}
-            val file=File(cacheDir,"freeze-${System.currentTimeMillis()}.jpg")
+            val file=projectMediaFile("freeze-frame","jpg")
             FileOutputStream(file).use{bitmap.compress(Bitmap.CompressFormat.JPEG,94,it)}
             saveSnapshot();val frozen=FileProvider.getUriForFile(this,"${packageName}.fileprovider",file);val a=previewMediaUris.toMutableList();a.add(currentPreviewIndex+1,frozen);previewMediaUris=a;savedMediaOrder=a.map{it.toString()};currentPreviewIndex++;saveDraft();render();announce("Freeze frame inserted as a still clip.")
         }.onFailure{announce("Freeze frame failed: "+(it.message?:"unknown error"))}
     }
     private fun extractSelectedAudio(){
         val uri=previewMediaUris.getOrNull(currentPreviewIndex)?:return
-        val file=File(cacheDir,"extracted-audio-${System.currentTimeMillis()}.m4a")
+        val file=projectMediaFile("extracted-audio","m4a")
         var extractor:MediaExtractor?=null;var muxer:MediaMuxer?=null
         runCatching{
             extractor=MediaExtractor().apply{setDataSource(this@EditorActivity,uri,null)}
@@ -704,7 +705,7 @@ class EditorActivity : Activity() {
     }
     private fun generateSfx(name:String){
         val rate=44100;val seconds=when(name){"Ambient"->2.5;"Whoosh"->1.2;"Boom"->1.4;else->0.45};val count=(rate*seconds).toInt()
-        val file=File(cacheDir,"sfx-${name.lowercase()}-${System.currentTimeMillis()}.wav")
+        val file=projectMediaFile("sfx-${name.lowercase()}","wav")
         runCatching{FileOutputStream(file).use{out->
             fun le16(v:Int){out.write(v and 255);out.write((v shr 8) and 255)}
             fun le32(v:Int){le16(v and 65535);le16(v ushr 16)}
@@ -716,7 +717,7 @@ class EditorActivity : Activity() {
     private fun startVoiceCountdown(){var count=3;val task=object:Runnable{override fun run(){if(count>0){announce(count.toString());count--;recordingHandler.postDelayed(this,1000)}else startVoiceRecorder()}};task.run()}
     private fun startVoiceRecorder(){
         saveSnapshot()
-        val file=File(cacheDir,"voiceover-${System.currentTimeMillis()}.m4a")
+        val file=projectMediaFile("voiceover","m4a")
         runCatching{val r=MediaRecorder();r.setAudioSource(MediaRecorder.AudioSource.MIC);r.setOutputFormat(MediaRecorder.OutputFormat.MPEG_4);r.setAudioEncoder(MediaRecorder.AudioEncoder.AAC);r.setAudioEncodingBitRate(128000);r.setAudioSamplingRate(44100);r.setOutputFile(file.absolutePath);r.prepare();r.start();voiceRecorder=r;voiceRecordingFile=file;isVoiceRecording=true;announce("Recording started");recordingMeterTask=object:Runnable{override fun run(){recordingMeter?.progress=runCatching{voiceRecorder?.maxAmplitude?:0}.getOrDefault(0).coerceIn(0,32767);if(isVoiceRecording)recordingHandler.postDelayed(this,120)}};recordingMeterTask?.run();openTool("Audio")}.onFailure{announce("Could not start voice recording: "+(it.message?:"unknown error"))}
     }
     private fun stopVoiceRecording(){
