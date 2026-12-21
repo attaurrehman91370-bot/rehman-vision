@@ -2023,6 +2023,7 @@ class EditorActivity : Activity() {
             return
         }
         val exportedBytes = file.length()
+        val exportedDurationMs = runCatching { MediaMetadataRetriever().let { retriever -> try { retriever.setDataSource(file.absolutePath); retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_DURATION)?.toLongOrNull() ?: 0L } finally { retriever.release() } } }.getOrDefault(0L)
         var outputUri: Uri? = null
         runCatching {
             if (android.os.Build.VERSION.SDK_INT >= 29) {
@@ -2053,7 +2054,7 @@ class EditorActivity : Activity() {
                 val previewPanel = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(dp(12), dp(8), dp(12), dp(8)); setBackgroundColor(0xff0c0c0f.toInt()) }
                 val videoPreview = VideoView(this).apply { setVideoURI(outputUri); contentDescription = "Preview of exported video"; setOnPreparedListener { player -> player.isLooping = true; player.setVolume(0f, 0f); start() } }
                 previewPanel.addView(videoPreview, LinearLayout.LayoutParams(-1, dp(220)))
-                val info = TextView(this).apply { setTextColor(Color.WHITE); textSize = 13f; text = "${exportedBytes / 1048576f} MB · ${exportResolution} · ${exportFrameRate}fps · MP4 H.264\\nSaved to Movies/VisionCraftStudio"; contentDescription = text }
+                val info = TextView(this).apply { setTextColor(Color.WHITE); textSize = 13f; text = "${exportedBytes / 1048576f} MB · ${exportResolution} · ${exportFrameRate}fps · ${exportedDurationMs / 1000L}s · MP4 H.264\\nSaved to Movies/VisionCraftStudio"; contentDescription = text }
                 previewPanel.addView(info, lp(-1, dp(56)))
                 val dialog = AlertDialog.Builder(this).setTitle("Export complete").setView(previewPanel)
                     .setPositiveButton("Share", null).setNegativeButton("Done", null).create()
