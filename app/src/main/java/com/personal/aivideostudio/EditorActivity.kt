@@ -1172,7 +1172,8 @@ class EditorActivity : Activity() {
                         .build()
                 )
             }
-            val gain = if (audioMuted) 0f else if (rawUri == voiceUri) voiceVolume.coerceIn(0f, 1f) else audioVolume.coerceIn(0f, 1f)
+            val duckMusic=rawUri!=voiceUri&&toolSettings.optBoolean("audio.auto_ducking",false)&&!voiceUri.isNullOrBlank()
+            val gain = if (audioMuted) 0f else if (rawUri == voiceUri) voiceVolume.coerceIn(0f, 1f) else (audioVolume*(if(duckMusic)0.28f else 1f)).coerceIn(0f,1f)
             val processor = ChannelMixingAudioProcessor().apply {
                 putChannelMixingMatrix(ChannelMixingMatrix.create(1, 1).scaleBy(gain))
                 putChannelMixingMatrix(ChannelMixingMatrix.create(2, 2).scaleBy(gain))
