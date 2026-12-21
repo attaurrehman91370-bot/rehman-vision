@@ -988,7 +988,7 @@ class EditorActivity : Activity() {
         val box=LinearLayout(this).apply{orientation=LinearLayout.VERTICAL;setPadding(0,dp(4),0,dp(4))}
         fun display(v:Int)=if(key=="speed.speed")String.format(java.util.Locale.US,"%.1fx",v/100f) else v.toString()+unit
         fun parse(raw:String):Int?=raw.toFloatOrNull()?.let{if(key=="speed.speed")(it*100f).toInt() else it.toInt()}
-        box.addView(label(title,12,Color.WHITE),lp(-1,dp(24)));val preferredStep=getSharedPreferences("vcs_settings",MODE_PRIVATE).getString("accessibility.step_size","5%")?.removeSuffix("%")?.toIntOrNull() ?: 5;var stepSize=pills.minByOrNull { kotlin.math.abs(it-preferredStep) } ?: pills.first()
+        box.addView(label(title,12,Color.WHITE),lp(-1,dp(24)));val usesDefaultStep=activeToolName in setOf("Keyframe","Keyframes","Adjust","Audio","Filter");val preferredStep=if(usesDefaultStep)getSharedPreferences("vcs_settings",MODE_PRIVATE).getString("accessibility.step_size","5%")?.removeSuffix("%")?.toIntOrNull() ?: 5 else pills.first();var stepSize=pills.minByOrNull { kotlin.math.abs(it-preferredStep) } ?: pills.first()
         val row=LinearLayout(this).apply{gravity=Gravity.CENTER_VERTICAL}
         lateinit var readout:Button
         readout=button(display(toolSettings.optInt(key,initial)),title+" exact value. Tap to enter"){
