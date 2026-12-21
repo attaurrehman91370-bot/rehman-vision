@@ -224,6 +224,9 @@ class EditorActivity : Activity() {
     private val splitMarkers = mutableListOf<Long>()
     private var activeTransformer: Transformer? = null
     private var exportDialog: ProgressDialog? = null
+    private var exportProgressBar: ProgressBar? = null
+    private var exportProgressLabel: TextView? = null
+    private var exportPreviewBitmap: Bitmap? = null
     private val exportProgressHandler = Handler(Looper.getMainLooper())
     private val exportProgressTask = object : Runnable {
         override fun run() {
@@ -231,6 +234,8 @@ class EditorActivity : Activity() {
             val holder = ProgressHolder()
             val value = if (transformer.getProgress(holder) == Transformer.PROGRESS_STATE_AVAILABLE) holder.progress.coerceIn(0, 100) else 0
             exportDialog?.progress = value
+            exportProgressBar?.progress = value
+            exportProgressLabel?.text = "Rendering MP4 · $value% · ETA ${exportEta(value)}"
             exportDialog?.setMessage("Rendering MP4 · $value% · ETA ${exportEta(value)}")
             val milestone = when { value >= 90 -> 90; value >= 75 -> 75; value >= 50 -> 50; value >= 25 -> 25; else -> 0 }
             if (milestone > lastAnnouncedExportMilestone) { lastAnnouncedExportMilestone = milestone; announce("Export $milestone percent") }
@@ -1919,8 +1924,18 @@ class EditorActivity : Activity() {
         if (!sfxUri.isNullOrBlank()) sequences.add(buildAudioSequence(sfxUri!!, false, sfxStartMs))
         val composition = Composition.Builder(sequences).build()
 
+        val progressPanel = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(dp(14), dp(8), dp(14), dp(14)); setBackgroundColor(0xff0c0c0f.toInt()) }
+        val previewWidth = preview.width.coerceIn(320, 720)
+        val previewHeight = preview.height.coerceIn(180, 420)
+        exportPreviewBitmap = Bitmap.createBitmap(previewWidth, previewHeight, Bitmap.Config.ARGB_8888).also { preview.draw(Canvas(it)) }
+        progressPanel.addView(ImageView(this).apply { setImageBitmap(exportPreviewBitmap); alpha = 0.38f; scaleType = ImageView.ScaleType.CENTER_CROP; contentDescription = "Dimmed live preview during export" }, lp(-1, dp(170)))
+        exportProgressLabel = TextView(this).apply { setTextColor(Color.WHITE); textSize = 14f; text = "Preparing export · 0%"; contentDescription = "Export progress and estimated time remaining" }
+        progressPanel.addView(exportProgressLabel, lp(-1, dp(48)))
+        exportProgressBar = ProgressBar(this, null, android.R.attr.progressBarStyleHorizontal).apply { max = 100; progress = 0; contentDescription = "Export progress from zero to one hundred percent" }
+        progressPanel.addView(exportProgressBar, lp(-1, dp(12)))
         exportDialog = ProgressDialog(this).apply {
             setTitle("Exporting video")
+            setView(progressPanel)
             setMessage("Preparing your edited video...")
             setProgressStyle(ProgressDialog.STYLE_HORIZONTAL)
             max = 100
@@ -1933,6 +1948,8 @@ class EditorActivity : Activity() {
                 ExportService.finish(applicationContext)
                 exportProgressHandler.removeCallbacks(exportProgressTask)
                 output.delete(); processedFramesDirectory.deleteRecursively()
+                exportProgressBar = null; exportProgressLabel = null
+                exportPreviewBitmap?.let { if (!it.isRecycled) it.recycle() }; exportPreviewBitmap = null
                 announce("Export cancelled"); root.performHapticFeedback(HapticFeedbackConstants.CONFIRM)
                 Toast.makeText(this@EditorActivity, "Export cancelled.", Toast.LENGTH_SHORT).show()
             }
@@ -1945,6 +1962,8 @@ class EditorActivity : Activity() {
                 exportProgressHandler.removeCallbacks(exportProgressTask)
                 exportDialog?.dismiss()
                 exportDialog = null
+                exportProgressBar = null; exportProgressLabel = null
+                exportPreviewBitmap?.let { if (!it.isRecycled) it.recycle() }; exportPreviewBitmap = null
                 processedFramesDirectory.deleteRecursively()
                 overlayBlendBitmap?.takeIf { !it.isRecycled }?.recycle()
                 announce("Export complete, video saved to gallery"); root.performHapticFeedback(HapticFeedbackConstants.CONFIRM)
@@ -1957,6 +1976,8 @@ class EditorActivity : Activity() {
                 exportProgressHandler.removeCallbacks(exportProgressTask)
                 exportDialog?.dismiss()
                 exportDialog = null
+                exportProgressBar = null; exportProgressLabel = null
+                exportPreviewBitmap?.let { if (!it.isRecycled) it.recycle() }; exportPreviewBitmap = null
                 output.delete()
                 processedFramesDirectory.deleteRecursively()
                 overlayBlendBitmap?.takeIf { !it.isRecycled }?.recycle()
