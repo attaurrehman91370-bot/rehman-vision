@@ -1190,7 +1190,40 @@ class EditorActivity : Activity() {
                 val layout=StaticLayout.Builder.obtain(textOverlay,0,textOverlay.length,paint,960).setAlignment(when(toolSettings.optString("text.alignment","Center")){"Start"->Layout.Alignment.ALIGN_NORMAL;"End"->Layout.Alignment.ALIGN_OPPOSITE;else->Layout.Alignment.ALIGN_CENTER}).setTextDirection(if(toolSettings.optString("text.direction","RTL")=="RTL")TextDirectionHeuristics.RTL else TextDirectionHeuristics.LTR).setLineSpacing(0f,toolSettings.optInt("text.line_spacing",100)/100f).setIncludePad(true).build()
                 save();val left=(width-layout.width)/2f;val top=height-layout.height-dp(140).toFloat();val bgAlpha=toolSettings.optInt("text.background_opacity",0);if(bgAlpha>0){val boxPaint=Paint(Paint.ANTI_ALIAS_FLAG).apply{color=Color.argb((bgAlpha*2.55f).toInt(),0,0,0)};drawRoundRect(left-18f,top-8f,left+layout.width+18f,top+layout.height+8f,toolSettings.optInt("text.corner_radius",0).toFloat().coerceAtLeast(0f),toolSettings.optInt("text.corner_radius",0).toFloat().coerceAtLeast(0f),boxPaint)};translate(left,top);val outlineWidth=toolSettings.optInt("text.outline",0).coerceIn(0,20)*2.2f;if(outlineWidth>0f){paint.style=Paint.Style.STROKE;paint.strokeWidth=outlineWidth;paint.strokeJoin=Paint.Join.ROUND;paint.color=Color.BLACK;layout.draw(this)};paint.style=Paint.Style.FILL;paint.color=when(toolSettings.optString("text.text_color","White")){"Yellow"->Color.YELLOW;"Cyan"->Color.CYAN;"Green"->Color.GREEN;"Red"->Color.RED;else->Color.WHITE};layout.draw(this);restore()
             }
-            overlays.add(BitmapOverlay.createStaticBitmapOverlay(textBitmap))
+            val textTotalDurationMs = mediaSources.sumOf { raw -> mediaDurationMs(Uri.parse(raw)).coerceAtLeast(1L) }
+            val textAnimationDurationMs = toolSettings.optInt("text.animation_duration", 500).coerceIn(100, 5000).toLong()
+            val textAnimationIn = toolSettings.optString("text.animation_in", "None")
+            val textAnimationOut = toolSettings.optString("text.animation_out", "None")
+            val textAnimationLoop = toolSettings.optString("text.animation_loop", "None")
+            overlays.add(object : BitmapOverlay() {
+                override fun getBitmap(presentationTimeUs: Long): Bitmap = textBitmap
+                override fun getOverlaySettings(presentationTimeUs: Long): OverlaySettings {
+                    val timeMs = presentationTimeUs / 1000L
+                    var alpha = 1f
+                    var scale = 1f
+                    var anchorX = 0f
+                    var anchorY = 0f
+                    if (textAnimationIn != "None" && timeMs < textAnimationDurationMs) {
+                        val progress = (timeMs.toFloat() / textAnimationDurationMs).coerceIn(0f, 1f)
+                        when (textAnimationIn) {
+                            "Fade", "Typewriter" -> alpha = progress
+                            "Slide" -> anchorX = -0.45f * (1f - progress)
+                            "Pop" -> scale = 0.2f + 0.8f * progress
+                        }
+                    }
+                    if (textAnimationOut != "None" && textTotalDurationMs > 0L && timeMs > textTotalDurationMs - textAnimationDurationMs) {
+                        val progress = ((textTotalDurationMs - timeMs).toFloat() / textAnimationDurationMs).coerceIn(0f, 1f)
+                        when (textAnimationOut) {
+                            "Fade" -> alpha = minOf(alpha, progress)
+                            "Slide" -> anchorX = maxOf(anchorX, 0.45f * (1f - progress))
+                            "Pop" -> scale *= 0.2f + 0.8f * progress
+                        }
+                    }
+                    if (textAnimationLoop == "Pulse") scale *= 1f + kotlin.math.sin(timeMs / 180f) * 0.045f
+                    if (textAnimationLoop == "Fade") alpha *= 0.75f + 0.25f * kotlin.math.sin(timeMs / 240f).toFloat().coerceIn(0f, 1f)
+                    return OverlaySettings.Builder().setAlphaScale(alpha.coerceIn(0f, 1f)).setScale(scale, scale).setOverlayFrameAnchor(anchorX, anchorY).build()
+                }
+            })
         }
         val tintIntensity=filterStrength
         val tintColor = when (filterName) {
