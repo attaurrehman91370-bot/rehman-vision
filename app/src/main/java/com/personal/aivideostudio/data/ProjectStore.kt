@@ -80,6 +80,12 @@ class ProjectStore(private val file: File) {
         Unit
     }
 
+    fun deleteAll() = synchronized(lock) {
+        val list = read()
+        list.forEach { project -> project.thumbnailPath?.let { File(it).delete() } }
+        write(emptyList())
+    }
+
     private fun read(): MutableList<Project> {
         if (!file.exists()) return mutableListOf()
         return try {
