@@ -1598,7 +1598,6 @@ class EditorActivity : Activity() {
         refreshSummary(); panel.addView(summary, lp(-1, dp(72)))
         panel.addView(label("Advanced", 13, Color.LTGRAY), lp(-1, dp(36)))
         panel.addView(button("Test Export (2s)", "Run a two-second H.264 encoder self-test on this device") {
-            dialog.dismiss()
             runEncoderSelfTest()
         }, lp(-1, dp(52)))
         panel.addView(button("Share last crash log", "Share the most recent app or export crash diagnostic") {
@@ -1654,9 +1653,11 @@ class EditorActivity : Activity() {
                 testImage.outputStream().use { bitmap.compress(Bitmap.CompressFormat.PNG, 100, it) }
             } finally { bitmap.recycle() }
             output.delete()
-            val imageItem = MediaItem.Builder().setUri(Uri.fromFile(testImage)).build()
-            val editedItem = EditedMediaItem.Builder(imageItem)
+            val imageItem = MediaItem.Builder()
+                .setUri(Uri.fromFile(testImage))
                 .setImageDurationMs(2_000L)
+                .build()
+            val editedItem = EditedMediaItem.Builder(imageItem)
                 .setFrameRate(30)
                 .setRemoveAudio(true)
                 .build()
