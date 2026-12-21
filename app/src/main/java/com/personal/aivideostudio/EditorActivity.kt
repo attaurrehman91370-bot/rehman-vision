@@ -1219,7 +1219,7 @@ class EditorActivity : Activity() {
                 override fun onStartTrackingTouch(seek:SeekBar?){saveSnapshot()}
                 override fun onStopTrackingTouch(seek:SeekBar?){saveDraft()}
             })
-        },lp(-1,dp(34)))
+        },lp(-1,dp(48)))
         return box
     }
 
