@@ -303,7 +303,7 @@ class EditorActivity : Activity() {
 
     private fun topBar() = LinearLayout(this).apply {
         gravity=Gravity.CENTER_VERTICAL
-        addView(button("Export", "Export project") { exportProject() }, LinearLayout.LayoutParams(0,dp(44),1f))
+        addView(button("Export", "Export project") { exportProject() }, LinearLayout.LayoutParams(0,dp(48),1f))
         addView(button("$exportResolution · Auto FPS ▾","Change export resolution") {
             saveSnapshot()
             exportResolution = when (exportResolution) { "480p" -> "720p"; "720p" -> "1080p"; else -> "480p" }
@@ -311,7 +311,7 @@ class EditorActivity : Activity() {
             render()
             announce("Export resolution set to $exportResolution")
         }, LinearLayout.LayoutParams(0,dp(44),2f))
-        addView(button("✕","Save draft and close editor") { saveDraft(); announce("Draft saved."); finish() }, LinearLayout.LayoutParams(0,dp(44),1f))
+        addView(button("✕","Save draft and close editor") { saveDraft(); announce("Draft saved."); finish() }, LinearLayout.LayoutParams(0,dp(48),1f))
     }
     private fun playback() = LinearLayout(this).apply {
         gravity=Gravity.CENTER_VERTICAL; setBackgroundColor(bg)
@@ -369,7 +369,7 @@ class EditorActivity : Activity() {
             } else {
                 row.addView(clip,lp(dp(220),dp(34)))
             }
-            rows.addView(row,lp(-1,dp(42)))
+            rows.addView(row,lp(-1,dp(48)))
         }
         scroll.addView(rows)
         addView(scroll,LinearLayout.LayoutParams(-1,0,1f))
@@ -516,7 +516,7 @@ class EditorActivity : Activity() {
                 panel.addView(button("Remove Overlay","Remove overlay image") { saveSnapshot();overlayUri=null;saveDraft();updatePreviewOverlays();openTool("Overlay") },lp(-1,dp(42)))
             }
             "FX" -> listOf("None","Fade","Flash","Vignette","Warm Glow").forEach { preset ->
-                panel.addView(button(if(fxPreset==preset)"✓ "+preset else preset,"Apply "+preset) { saveSnapshot();fxPreset=preset;saveDraft();updatePreviewOverlays();openTool("FX") },lp(-1,dp(40)))
+                panel.addView(button(if(fxPreset==preset)"✓ "+preset else preset,"Apply "+preset) { saveSnapshot();fxPreset=preset;saveDraft();updatePreviewOverlays();openTool("FX") },lp(-1,dp(48)))
             }
             "Filter" -> listOf("Original","Warm","Cool","Mono","Sepia").forEach { preset ->
                 panel.addView(button(if(filterPreset==preset)"✓ "+preset else preset,"Select "+preset) { saveSnapshot();filterPreset=preset;saveDraft();updatePreviewOverlays();openTool("Filter") },lp(-1,dp(40)))
@@ -624,7 +624,7 @@ class EditorActivity : Activity() {
         fun update(delta:Int){val n=(toolSettings.optInt(key,initial)+delta).coerceIn(min,max);putSetting(key,n);readout.text=n.toString()+unit;readout.contentDescription=title+" "+n+unit;announce(title+" "+n+unit)}
         row.addView(button("+","Increase "+title){update(stepSize)},lp(dp(56),dp(52)));row.addView(readout,LinearLayout.LayoutParams(0,dp(52),1f));row.addView(button("−","Decrease "+title){update(-stepSize)},lp(dp(56),dp(52)))
         box.addView(row,lp(-1,dp(54)));val steps=LinearLayout(this).apply{gravity=Gravity.CENTER_VERTICAL};steps.addView(label("Step",10,Color.LTGRAY),lp(dp(42),dp(40)))
-        pills.forEach{amount->steps.addView(button(if(amount==stepSize)"✓ "+amount else amount.toString(),"Set step "+amount){stepSize=amount;for(i in 1 until steps.childCount)(steps.getChildAt(i) as Button).text=if(pills[i-1]==stepSize)"✓ "+stepSize else pills[i-1].toString();announce(title+" step "+amount)},LinearLayout.LayoutParams(0,dp(40),1f))}
+        pills.forEach{amount->steps.addView(button(if(amount==stepSize)"✓ "+amount else amount.toString(),"Set step "+amount){stepSize=amount;for(i in 1 until steps.childCount)(steps.getChildAt(i) as Button).text=if(pills[i-1]==stepSize)"✓ "+stepSize else pills[i-1].toString();announce(title+" step "+amount)},LinearLayout.LayoutParams(0,dp(48),1f))}
         box.addView(steps,lp(-1,dp(42)));return box
     }
     private fun choiceControl(title:String,key:String,options:List<String>):View{
@@ -1256,13 +1256,13 @@ class EditorActivity : Activity() {
         p.addView(control("Opacity",opacity,"%",0,100){opacity=it})
         p.addView(LinearLayout(this).apply {
             gravity=Gravity.CENTER
-            addView(button("Prev ◇","Previous keyframe"){seekFrame(-1)},lp(dp(82),dp(40)))
-            addView(button("Add / Remove","Toggle keyframe"){toggleFrame()},lp(dp(116),dp(40)))
+            addView(button("Prev ◇","Previous keyframe"){seekFrame(-1)},lp(dp(82),dp(48)))
+            addView(button("Add / Remove","Toggle keyframe"){toggleFrame()},lp(dp(116),dp(48)))
             addView(button("Next ◇","Next keyframe"){seekFrame(1)},lp(dp(82),dp(40)))
         },lp(-1,dp(42)))
         p.addView(LinearLayout(this).apply {
             gravity=Gravity.CENTER
-            listOf("Linear","Ease In","Ease Out").forEach { e -> addView(button(e,"$e interpolation"){setEasing(e)},lp(dp(88),dp(38))) }
+            listOf("Linear","Ease In","Ease Out").forEach { e -> addView(button(e,"$e interpolation"){setEasing(e)},lp(dp(88),dp(48))) }
         },lp(-1,dp(40)))
         sheet=ScrollView(this).apply { isFillViewport = true; addView(p) }
         render()
