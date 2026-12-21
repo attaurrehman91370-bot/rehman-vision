@@ -2071,7 +2071,7 @@ class EditorActivity : Activity() {
         currentPreviewIndex = project.optInt("selectedClipIndex", currentPreviewIndex).coerceAtLeast(0)
         project.optJSONArray("mediaOrder")?.let { order ->
             val uris = (0 until order.length()).mapNotNull { runCatching { Uri.parse(order.getString(it)) }.getOrNull() }
-            if (uris.isNotEmpty()) { previewMediaUris.clear(); previewMediaUris.addAll(uris); savedMediaOrder = uris.map { it.toString() }; currentPreviewIndex = currentPreviewIndex.coerceAtMost(uris.lastIndex) }
+            if (uris.isNotEmpty()) { previewMediaUris = uris; savedMediaOrder = uris.map { it.toString() }; currentPreviewIndex = currentPreviewIndex.coerceAtMost(uris.lastIndex) }
         }
         splitMarkers.clear()
         project.optJSONArray("splitMarkers")?.let { a -> for (i in 0 until a.length()) splitMarkers.add(a.optLong(i)) }
