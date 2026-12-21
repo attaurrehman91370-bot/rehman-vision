@@ -729,7 +729,20 @@ class EditorActivity : Activity() {
     }
     private fun addRecognizedCaption(results:Bundle?){val spoken=results?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)?.firstOrNull()?.trim().orEmpty();if(spoken.isBlank())return;saveSnapshot();val captions=toolSettings.optJSONArray("text.captions")?:JSONArray();captions.put(JSONObject().put("startMs",playhead).put("endMs",playhead+3000L).put("text",spoken).put("direction","RTL"));toolSettings.put("text.captions",captions);textOverlay=spoken;saveDraft();updatePreviewOverlays();announce("Urdu caption added: "+spoken)}
     private fun editCaptionText(){val field=EditText(this).apply{setText(textOverlay);setTextDirection(View.TEXT_DIRECTION_RTL);textAlignment=View.TEXT_ALIGNMENT_VIEW_START;minLines=3;setTextColor(Color.WHITE)};AlertDialog.Builder(this).setTitle("Edit Urdu caption").setView(field).setNegativeButton("Cancel",null).setPositiveButton("Save"){_,_->saveSnapshot();textOverlay=field.text.toString();val a=toolSettings.optJSONArray("text.captions")?:JSONArray();a.put(JSONObject().put("startMs",playhead).put("endMs",playhead+3000L).put("text",textOverlay).put("direction",toolSettings.optString("text.direction","RTL")));toolSettings.put("text.captions",a);saveDraft();updatePreviewOverlays();announce("Caption updated")}.show()}
-    private fun saveCaptionsAsSrt(){val a=toolSettings.optJSONArray("text.captions")?:JSONArray();if(a.length()==0){announce("There are no captions to export.");return};fun stamp(ms:Long):String{val v=ms.coerceAtLeast(0);return String.format(java.util.Locale.US,"%02d:%02d:%02d,%03d",v/3600000,(v/60000)%60,(v/1000)%60,v%1000)};val nl=System.lineSeparator();saveSnapshot();val srt=(0 until a.length()).joinToString(nl+nl){n->val o=a.getJSONObject(n);"${n+1}"+nl+stamp(o.optLong("startMs"))+" --> "+stamp(o.optLong("endMs"))+nl+o.optString("text")};toolSettings.put("text.srt",srt);saveDraft();AlertDialog.Builder(this).setTitle("SRT captions").setMessage(srt).setPositiveButton("Done",null).show()}
+    private fun saveCaptionsAsSrt(){
+        val a=toolSettings.optJSONArray("text.captions")?:JSONArray()
+        if(a.length()==0){announce("There are no captions to export.");return}
+        fun stamp(ms:Long):String{val v=ms.coerceAtLeast(0);return String.format(java.util.Locale.US,"%02d:%02d:%02d,%03d",v/3600000,(v/60000)%60,(v/1000)%60,v%1000)}
+        val nl=System.lineSeparator();saveSnapshot()
+        val srt=(0 until a.length()).joinToString(nl+nl){n->val o=a.getJSONObject(n);"${n+1}"+nl+stamp(o.optLong("startMs"))+" --> "+stamp(o.optLong("endMs"))+nl+o.optString("text")}
+        toolSettings.put("text.srt",srt);saveDraft()
+        runCatching{
+            val file=projectMediaFile("captions","srt");file.writeText(srt)
+            val uri=FileProvider.getUriForFile(this,"${packageName}.fileprovider",file)
+            val share=Intent(Intent.ACTION_SEND).apply{type="application/x-subrip";putExtra(Intent.EXTRA_STREAM,uri);addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)}
+            startActivity(Intent.createChooser(share,"Share SRT captions"))
+        }.onFailure{announce("SRT saved but could not be shared: "+(it.message?:"unknown error"))}
+    }
     private fun firstVideoDurationMs(): Int {
         val raw = intent.getStringArrayListExtra(EXTRA_MEDIA_URIS).orEmpty()
             .firstOrNull { contentResolver.getType(Uri.parse(it))?.startsWith("video/") == true }
