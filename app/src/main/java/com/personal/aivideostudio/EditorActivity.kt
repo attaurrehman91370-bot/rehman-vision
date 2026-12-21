@@ -4,6 +4,8 @@ import android.app.Activity
 import android.graphics.Color
 import android.graphics.drawable.GradientDrawable
 import android.os.Bundle
+import android.os.Handler
+import android.os.Looper
 import android.view.Gravity
 import android.view.HapticFeedbackConstants
 import android.view.View
@@ -29,6 +31,18 @@ class EditorActivity : Activity() {
     private lateinit var preview: FrameLayout
     private var videoView: VideoView? = null
     private var playButton: Button? = null
+    private var timeLabel: TextView? = null
+    private val playbackHandler = Handler(Looper.getMainLooper())
+    private val playbackTicker = object : Runnable {
+        override fun run() {
+            val video = videoView
+            if (video != null && video.isPlaying) {
+                playhead = video.currentPosition.toLong()
+                timeLabel?.text = clock(playhead)
+                playbackHandler.postDelayed(this, 250L)
+            }
+        }
+    }
     private var screen = "editor"
     private var playhead = 0L
     private var scale = 100
@@ -134,7 +148,8 @@ class EditorActivity : Activity() {
     }
     private fun playback() = LinearLayout(this).apply {
         gravity=Gravity.CENTER_VERTICAL; setBackgroundColor(bg)
-        addView(label(clock(playhead),12,Color.WHITE),LinearLayout.LayoutParams(0,-1,1f))
+        timeLabel=label(clock(playhead),12,Color.WHITE)
+        addView(timeLabel,LinearLayout.LayoutParams(0,-1,1f))
         addView(button("−1s","Move playhead back one second"){ move(-1000) },lp(dp(48),dp(42)))
         playButton=button("▶","Play preview"){ togglePlayback() }
         addView(playButton,lp(dp(48),dp(42)))
@@ -233,7 +248,7 @@ class EditorActivity : Activity() {
     private fun seekFrame(direction:Int){
         val f=if(direction<0) frames.filter{it.time<playhead}.maxByOrNull{it.time} else frames.filter{it.time>playhead}.minByOrNull{it.time}
         if(f==null){announce("No more keyframes");return}
-        playhead=f.time;scale=f.zoom;xPos=f.x;yPos=f.y;rotation=f.rotation;opacity=f.opacity;videoView?.seekTo(playhead.toInt());saveDraft();applyTransform();refreshSheet()
+        playhead=f.time;scale=f.zoom;xPos=f.x;yPos=f.y;rotation=f.rotation;opacity=f.opacity;videoView?.seekTo(playhead.toInt());timeLabel?.text=clock(playhead);saveDraft();applyTransform();refreshSheet()
     }
     private fun setEasing(e:String){
         selectedEasing=e
@@ -242,7 +257,7 @@ class EditorActivity : Activity() {
         saveDraft();announce("$e interpolation selected")
     }
     private fun split(){ saveSnapshot(); announce("Split point marked at "+clock(playhead)+". Media clip splitting requires an imported source clip.") ; window.decorView.performHapticFeedback(HapticFeedbackConstants.LONG_PRESS) }
-    private fun move(delta:Long){ playhead=(playhead+delta).coerceAtLeast(0);videoView?.seekTo(playhead.toInt());saveDraft();announce("Playhead "+clock(playhead)) }
+    private fun move(delta:Long){ playhead=(playhead+delta).coerceAtLeast(0);videoView?.seekTo(playhead.toInt());timeLabel?.text=clock(playhead);saveDraft();announce("Playhead "+clock(playhead)) }
     private fun attachMediaPreview(): Boolean {
         val uris = intent.getStringArrayListExtra(EXTRA_MEDIA_URIS).orEmpty().map { Uri.parse(it) }
         val video = uris.firstOrNull { contentResolver.getType(it)?.startsWith("video/") == true }
@@ -250,7 +265,7 @@ class EditorActivity : Activity() {
             videoView = VideoView(this).apply {
                 setVideoURI(video)
                 setOnPreparedListener { it.isLooping = false; this@EditorActivity.videoView?.seekTo(playhead.toInt()) }
-                setOnCompletionListener { playButton?.text = "▶"; playButton?.contentDescription = "Play preview" }
+                setOnCompletionListener { playhead = duration.toLong(); timeLabel?.text = clock(playhead); playButton?.text = "▶"; playButton?.contentDescription = "Play preview"; playbackHandler.removeCallbacks(playbackTicker) }
                 contentDescription = "Imported video preview"
             }
             preview.addView(videoView, FrameLayout.LayoutParams(-1, -1))
@@ -265,9 +280,16 @@ class EditorActivity : Activity() {
     private fun togglePlayback() {
         val video = videoView
         if (video == null) { announce("No playable video was found in this project."); return }
-        if (video.isPlaying) video.pause() else video.start()
+        if (video.isPlaying) {
+            video.pause()
+            playbackHandler.removeCallbacks(playbackTicker)
+        } else {
+            video.start()
+            playbackHandler.post(playbackTicker)
+        }
         playButton?.text = if (video.isPlaying) "Ⅱ" else "▶"
         playButton?.contentDescription = if (video.isPlaying) "Pause preview" else "Play preview"
+        announce(if (video.isPlaying) "Preview playing" else "Preview paused")
     }
 
     private fun applyTransform(){ if(::preview.isInitialized){preview.scaleX=scale/100f;preview.scaleY=scale/100f;preview.rotation=rotation.toFloat();preview.alpha=opacity/100f;preview.translationX=dp(xPos).toFloat();preview.translationY=dp(yPos).toFloat()} }
@@ -297,6 +319,6 @@ class EditorActivity : Activity() {
     private fun dp(v:Int)=(v*resources.displayMetrics.density).toInt()
     private fun clock(ms:Long)=String.format("%02d:%02d.%03d",ms/60000,(ms/1000)%60,ms%1000)
     private fun announce(s:String){root.announceForAccessibility(s)}
-    override fun onPause(){videoView?.pause();saveDraft();super.onPause()}
+    override fun onPause(){playbackHandler.removeCallbacks(playbackTicker);videoView?.pause();saveDraft();super.onPause()}
     override fun onBackPressed(){if(sheet!=null)closeSheet()else{saveDraft();super.onBackPressed()}}
 }
