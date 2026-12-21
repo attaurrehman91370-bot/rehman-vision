@@ -1675,8 +1675,12 @@ class EditorActivity : Activity() {
                         .build()
                 )
             }
-            val duckMusic=rawUri!=voiceUri&&toolSettings.optBoolean("audio.auto_ducking",false)&&!voiceUri.isNullOrBlank()
-            val gain = if (audioMuted) 0f else if (rawUri == voiceUri) voiceVolume.coerceIn(0f, 2f) else (audioVolume*(if(duckMusic)0.28f else 1f)).coerceIn(0f,2f)
+            val duckMusic = rawUri == audioUri && toolSettings.optBoolean("audio.auto_ducking", false) && !voiceUri.isNullOrBlank()
+            val gain = if (audioMuted) 0f else when (rawUri) {
+                voiceUri -> voiceVolume.coerceIn(0f, 2f)
+                sfxUri -> sfxVolume.coerceIn(0f, 2f)
+                else -> (audioVolume * (if (duckMusic) 0.28f else 1f)).coerceIn(0f, 2f)
+            }
             val processors = mutableListOf<androidx.media3.common.audio.AudioProcessor>()
             val channelProcessor = ChannelMixingAudioProcessor().apply {
                 putChannelMixingMatrix(ChannelMixingMatrix.create(1, 1).scaleBy(gain))
@@ -1712,6 +1716,7 @@ class EditorActivity : Activity() {
         }
         if (!audioUri.isNullOrBlank()) sequences.add(buildAudioSequence(audioUri!!, true, audioStartMs))
         if (!voiceUri.isNullOrBlank()) sequences.add(buildAudioSequence(voiceUri!!, false, voiceStartMs))
+        if (!sfxUri.isNullOrBlank()) sequences.add(buildAudioSequence(sfxUri!!, false, sfxStartMs))
         val composition = Composition.Builder(sequences).build()
 
         exportDialog = ProgressDialog(this).apply {
