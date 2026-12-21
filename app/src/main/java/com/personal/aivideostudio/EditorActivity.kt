@@ -21,6 +21,7 @@ import android.text.TextPaint
 import android.text.StaticLayout
 import android.text.Layout
 import android.text.TextDirectionHeuristics
+import android.content.Context
 import android.content.Intent
 import android.media.MediaPlayer
 import android.media.MediaMetadataRetriever
@@ -142,6 +143,10 @@ private class FadeEnvelopeProcessor(
 
 @UnstableApi
 class EditorActivity : Activity() {
+    override fun attachBaseContext(newBase: Context) {
+        super.attachBaseContext(AppLocale.wrap(newBase))
+    }
+
     private lateinit var root: LinearLayout
     private lateinit var preview: FrameLayout
     private var canvasContainer: FrameLayout? = null
