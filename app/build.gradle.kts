@@ -3,6 +3,9 @@ plugins {
     id("org.jetbrains.kotlin.android")
 }
 
+val vcsVersionCode = 120252
+val vcsVersionName = "1.2.252"
+
 val releaseStorePath = System.getenv("VCS_RELEASE_KEYSTORE_PATH")
 val releaseStorePassword = System.getenv("VCS_RELEASE_STORE_PASSWORD")
 val releaseKeyAlias = System.getenv("VCS_RELEASE_KEY_ALIAS")
@@ -22,7 +25,13 @@ android {
     }
     buildTypes {
         getByName("release") {
-            isMinifyEnabled = false
+            isMinifyEnabled = true
+            isShrinkResources = true
+            isDebuggable = false
+            proguardFiles(
+                getDefaultProguardFile("proguard-android-optimize.txt"),
+                "proguard-rules.pro"
+            )
             if (releaseSigningReady) signingConfig = signingConfigs.getByName("release")
         }
     }
@@ -34,8 +43,8 @@ android {
         applicationId = "com.personal.aivideostudio"
         minSdk = 26
         targetSdk = 35
-        versionCode = 120251
-        versionName = "1.2.251"
+        versionCode = vcsVersionCode
+        versionName = vcsVersionName
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
@@ -51,6 +60,11 @@ android {
 
     buildFeatures {
         buildConfig = true
+    }
+
+    lint {
+        abortOnError = true
+        checkReleaseBuilds = true
     }
 
     testOptions {
