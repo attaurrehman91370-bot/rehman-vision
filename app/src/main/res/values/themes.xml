@@ -10,6 +10,5 @@
         <item name="android:windowActionModeOverlay">true</item>
         <item name="android:windowNoTitle">true</item>
         <item name="android:windowLayoutInDisplayCutoutMode">shortEdges</item>
-        <item name="android:windowNavigationBarDividerColor">@color/amoled_black</item>
     </style>
 </resources>
