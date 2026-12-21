@@ -1711,6 +1711,21 @@ class EditorActivity : Activity() {
             announce("No exportable media selected.")
             return
         }
+        mediaSources.forEachIndexed { index, raw ->
+            try {
+                val uri = Uri.parse(raw)
+                contentResolver.openAssetFileDescriptor(uri, "r")?.use { descriptor ->
+                    if (descriptor.length == 0L) throw IllegalStateException("Clip ${index + 1} is empty or unreadable.")
+                } ?: throw IllegalStateException("Clip ${index + 1} is no longer accessible.")
+            } catch (failure: Throwable) {
+                runCatching { ExportDiagnostics.write(this, "EXPORT PREFLIGHT CLIP ${index + 1}", failure) }
+                announce("Export stopped. Clip ${index + 1} is unreadable.")
+                AlertDialog.Builder(this).setTitle("Media unavailable")
+                    .setMessage("Clip ${index + 1} cannot be read. Re-import that clip and try again.")
+                    .setPositiveButton("OK", null).show()
+                return
+            }
+        }
         val firstVideoIndexForEstimate = mediaSources.indexOf(sourceVideo)
         val speedForEstimate = playbackSpeed.coerceIn(0.2f, 8f)
         val estimatedDurationMs = mediaSources.mapIndexed { index, raw ->
@@ -1751,7 +1766,33 @@ class EditorActivity : Activity() {
         else { outputHeight = baseSize; outputWidth = (baseSize * ratio).toInt() }
         val evenWidth = (outputWidth / 2) * 2
         val evenHeight = (outputHeight / 2) * 2
-        videoEffects.add(Presentation.createForWidthAndHeight(evenWidth.coerceAtLeast(2), evenHeight.coerceAtLeast(2), Presentation.LAYOUT_SCALE_TO_FIT))
+        val safeWidth = evenWidth.coerceAtLeast(2)
+        val safeHeight = evenHeight.coerceAtLeast(2)
+        val h264Supported = runCatching {
+            android.media.MediaCodecList(android.media.MediaCodecList.REGULAR_CODECS).codecInfos.any { codec ->
+                codec.isEncoder && codec.supportedTypes.any { it.equals(MimeTypes.VIDEO_H264, true) } &&
+                    runCatching {
+                        val caps = codec.getCapabilitiesForType(MimeTypes.VIDEO_H264).videoCapabilities
+                        caps.areSizeAndRateSupported(safeWidth, safeHeight, exportFrameRate.toDouble()) ||
+                            caps.areSizeAndRateSupported(safeHeight, safeWidth, exportFrameRate.toDouble())
+                    }.getOrDefault(false)
+            }
+        }.getOrDefault(false)
+        if (!h264Supported) {
+            val failure = IllegalStateException("No H.264 encoder advertises support for ${safeWidth}x${safeHeight} at ${exportFrameRate}fps.")
+            runCatching { ExportDiagnostics.write(this, "EXPORT CODEC PREFLIGHT", failure) }
+            isExporting = false; ExportCoordinator.finish()
+            window.clearFlags(android.view.WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+            AlertDialog.Builder(this).setTitle("Unsupported export preset")
+                .setMessage("This device does not report H.264 support for the selected resolution and frame rate.")
+                .setNegativeButton("Cancel", null)
+                .setPositiveButton("Retry 720p Safe Mode") { _, _ ->
+                    exportResolution = "720p"; exportFrameRate = 30; exportQuality = "Standard"; saveDraft(); exportProject()
+                }.show()
+            announce("Selected export resolution is not supported by this device. Retry 720p Safe Mode.")
+            return
+        }
+        videoEffects.add(Presentation.createForWidthAndHeight(safeWidth, safeHeight, Presentation.LAYOUT_SCALE_TO_FIT))
         videoEffects.add(FrameDropEffect.createDefaultFrameDropEffect(exportFrameRate.toFloat()))
         val sharpenAmount = toolSettings.optInt("adjust.sharpen", 0).coerceIn(0, 100)
         if (sharpenAmount > 0) videoEffects.add(SharpenEffect(sharpenAmount / 100f))
@@ -2138,9 +2179,18 @@ class EditorActivity : Activity() {
             }
             return sequenceBuilder.setIsLooping(looping).build()
         }
-        if (!audioUri.isNullOrBlank()) sequences.add(buildAudioSequence(audioUri!!, true, audioStartMs))
-        if (!voiceUri.isNullOrBlank()) sequences.add(buildAudioSequence(voiceUri!!, false, voiceStartMs))
-        if (!sfxUri.isNullOrBlank()) sequences.add(buildAudioSequence(sfxUri!!, false, sfxStartMs))
+        if (!audioUri.isNullOrBlank()) {
+            if (hasAudioTrack(Uri.parse(audioUri!!))) sequences.add(buildAudioSequence(audioUri!!, true, audioStartMs))
+            else announce("Selected Music file has no audio track and was skipped.")
+        }
+        if (!voiceUri.isNullOrBlank()) {
+            if (hasAudioTrack(Uri.parse(voiceUri!!))) sequences.add(buildAudioSequence(voiceUri!!, false, voiceStartMs))
+            else announce("Selected Voiceover file has no audio track and was skipped.")
+        }
+        if (!sfxUri.isNullOrBlank()) {
+            if (hasAudioTrack(Uri.parse(sfxUri!!))) sequences.add(buildAudioSequence(sfxUri!!, false, sfxStartMs))
+            else announce("Selected sound effect file has no audio track and was skipped.")
+        }
         val composition = Composition.Builder(sequences).build()
 
         val progressPanel = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(dp(14), dp(8), dp(14), dp(14)); setBackgroundColor(0xff0c0c0f.toInt()) }
