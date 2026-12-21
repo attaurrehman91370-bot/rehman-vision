@@ -539,20 +539,40 @@ class EditorActivity : Activity() {
         toolSettings.put(key,value)
         when(key){
             "ratio.aspect_ratio" -> aspectRatio = value as? String ?: aspectRatio
+            "ratio.canvas_background" -> applyCanvasBackground()
             "speed.speed" -> { playbackSpeed = ((value as? Int ?: 100) / 100f).coerceIn(0.2f,8f); runCatching { videoPlayer?.playbackParams = PlaybackParams().setSpeed(playbackSpeed.coerceIn(0.25f,4f)) } }
-            "speed.speed_preset" -> { playbackSpeed = (value as? String)?.removeSuffix("x")?.toFloatOrNull() ?: playbackSpeed }
-            "filter.filter" -> filterPreset = when(value as? String){ "None" -> "Original"; "B&W" -> "Mono"; "Vintage" -> "Sepia"; "Cinematic" -> "Warm"; "Teal & Orange" -> "Cool"; else -> value as? String ?: filterPreset }
+            "speed.speed_preset" -> { playbackSpeed = (value as? String)?.removeSuffix("x")?.toFloatOrNull() ?: playbackSpeed;runCatching{videoPlayer?.playbackParams=PlaybackParams().setSpeed(playbackSpeed.coerceIn(0.25f,4f))} }
+            "filter.filter" -> filterPreset = when(value as? String){ "None" -> "Original"; "B&W" -> "Mono"; "Vintage" -> "Sepia"; "Cinematic" -> "Warm"; "Teal & Orange" -> "Cool"; "Vivid" -> "Warm"; else -> value as? String ?: filterPreset }
             "fx.video_fx" -> fxPreset = value as? String ?: fxPreset
             "overlay.opacity" -> opacity = (value as? Int ?: opacity).coerceIn(0,100)
             "text.text_size" -> textSizeSp = (value as? Int ?: textSizeSp).coerceIn(8,120)
-            "audio.volume" -> { if(audioTargetTrack=="SFX/Voiceover") voiceVolume=(value as? Int ?: 100)/100f else audioVolume=(value as? Int ?: 100)/100f; audioPlayer?.setVolume(audioVolume,audioVolume); voicePlayer?.setVolume(voiceVolume,voiceVolume) }
-            "audio.mute" -> { audioMuted = value as? Boolean ?: audioMuted; audioPlayer?.setVolume(if(audioMuted)0f else audioVolume,if(audioMuted)0f else audioVolume); voicePlayer?.setVolume(if(audioMuted)0f else voiceVolume,if(audioMuted)0f else voiceVolume); videoPlayer?.setVolume(if(audioMuted)0f else 1f,if(audioMuted)0f else 1f) }
+            "text.direction","text.font","text.alignment","text.outline","text.shadow","text.glow","text.background_opacity","text.corner_radius" -> Unit
+            "audio.volume" -> { if(audioTargetTrack=="SFX/Voiceover") voiceVolume=(value as? Int ?: 100).coerceIn(0,200)/100f else audioVolume=(value as? Int ?: 100).coerceIn(0,200)/100f;applyTrackVolumes() }
+            "audio.mute" -> { audioMuted = value as? Boolean ?: audioMuted;applyTrackVolumes() }
+            "audio.auto_ducking" -> applyTrackVolumes()
             "adjust.brightness" -> brightness = value as? Int ?: brightness
             "adjust.contrast" -> contrast = value as? Int ?: contrast
             "adjust.saturation" -> saturation = value as? Int ?: saturation
+            "adjust.exposure" -> brightness = ((value as? Int ?: 0)+toolSettings.optInt("adjust.brightness",0)).coerceIn(-100,100)
+            "edit.transform" -> applyClipTransform(value as? String ?: "None")
         }
         saveDraft()
         updatePreviewOverlays()
+    }
+    private fun applyTrackVolumes(){
+        val duck=toolSettings.optBoolean("audio.auto_ducking",false)&&voiceUri!=null
+        val music=(if(audioMuted)0f else audioVolume*(if(duck)0.28f else 1f)).coerceIn(0f,1f)
+        val voice=if(audioMuted)0f else voiceVolume.coerceIn(0f,1f)
+        audioPlayer?.setVolume(music,music);voicePlayer?.setVolume(voice,voice);videoView?.setOnPreparedListener{it.setVolume(if(audioMuted)0f else 1f,if(audioMuted)0f else 1f)}
+    }
+    private fun applyClipTransform(value:String){
+        when(value){"Rotate 90°"->rotation=(rotation+90)%360;"Rotate 180°"->rotation=(rotation+180)%360;"Flip H","Mirror"->canvasContainer?.scaleX=-(scale/100f);"Flip V"->canvasContainer?.scaleY=-(scale/100f);"None"->{rotation=0;canvasContainer?.scaleX=scale/100f;canvasContainer?.scaleY=scale/100f}}
+        applyTransform()
+    }
+    private fun applyCanvasBackground(){
+        val v=toolSettings.optString("ratio.canvas_background","Black")
+        val color=when(v){"White"->Color.WHITE;"Gradient 1"->0xff172554.toInt();"Gradient 2"->0xff3b0764.toInt();else->Color.BLACK}
+        canvasContainer?.setBackgroundColor(color)
     }
     private fun numericStepper(title:String,key:String,initial:Int,min:Int,max:Int,unit:String,pills:List<Int>):View{
         val box=LinearLayout(this).apply{orientation=LinearLayout.VERTICAL;setPadding(0,dp(4),0,dp(4))}
@@ -701,10 +721,19 @@ class EditorActivity : Activity() {
             },FrameLayout.LayoutParams(dp(120),dp(120),Gravity.TOP or Gravity.END))
         }
         if(textOverlay.isNotBlank()) (canvasContainer ?: preview).addView(TextView(this).apply {
-            text=textOverlay;textSize=textSizeSp.toFloat();setTextColor(Color.WHITE);setShadowLayer(4f,1f,1f,Color.BLACK);setTextDirection(if(toolSettings.optString("text.direction","RTL")=="RTL")View.TEXT_DIRECTION_RTL else View.TEXT_DIRECTION_LTR)
+            text=textOverlay;textSize=textSizeSp.toFloat();setTextColor(Color.WHITE)
+            val shadow=toolSettings.optInt("text.shadow",4).toFloat();setShadowLayer(shadow,1f,1f,Color.BLACK)
+            val direction=toolSettings.optString("text.direction","RTL")
+            setTextDirection(if(direction=="RTL")View.TEXT_DIRECTION_RTL else View.TEXT_DIRECTION_LTR)
+            textAlignment=when(toolSettings.optString("text.alignment","Center")){"Start"->View.TEXT_ALIGNMENT_VIEW_START;"End"->View.TEXT_ALIGNMENT_VIEW_END;else->View.TEXT_ALIGNMENT_CENTER}
+            typeface=if(toolSettings.optString("text.font","Noto Sans")=="Noto Nastaliq Urdu")Typeface.create("serif",Typeface.NORMAL) else Typeface.create("sans-serif",Typeface.NORMAL)
+            val outline=toolSettings.optInt("text.outline",0);if(outline>0)setShadowLayer(outline.toFloat(),0f,0f,Color.BLACK)
             gravity=Gravity.CENTER;contentDescription="Text overlay: "+textOverlay
-        },FrameLayout.LayoutParams(-1,dp(72),Gravity.BOTTOM or Gravity.CENTER_HORIZONTAL))
-        val tint=when(filterPreset){"Warm"->0x22ff8800;"Cool"->0x220066ff;"Mono"->0x33000000;"Sepia"->0x33a56a32;else->Color.TRANSPARENT}
+            val bgAlpha=toolSettings.optInt("text.background_opacity",0);if(bgAlpha>0){background=GradientDrawable().apply{setColor(Color.argb((bgAlpha*2.55f).toInt(),0,0,0));cornerRadius=dp(toolSettings.optInt("text.corner_radius",0)).toFloat()};setPadding(dp(12),dp(6),dp(12),dp(6))}
+        },FrameLayout.LayoutParams(-1,dp(88),Gravity.BOTTOM or Gravity.CENTER_HORIZONTAL))
+        applyCanvasBackground()
+        val intensity=toolSettings.optInt("filter.intensity",100).coerceIn(0,100)
+        val tint=when(filterPreset){"Warm"->Color.argb((34*intensity/100).coerceAtLeast(0),255,136,0);"Cool"->Color.argb(34*intensity/100,0,102,255);"Mono"->Color.argb(51*intensity/100,0,0,0);"Sepia"->Color.argb(51*intensity/100,165,106,50);else->Color.TRANSPARENT}
         (canvasContainer ?: preview).addView(View(this).apply { setBackgroundColor(tint);alpha=if(fxPreset=="Warm Glow") .12f else 1f;isClickable=false },FrameLayout.LayoutParams(-1,-1))
         if (fxPreset == "Flash") {
             flashOverlay = View(this).apply { setBackgroundColor(Color.WHITE); alpha = 0f; isClickable = false }
