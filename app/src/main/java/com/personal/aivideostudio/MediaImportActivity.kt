@@ -34,6 +34,8 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.core.content.ContextCompat
 import com.personal.aivideostudio.ui.AccessibilityHelper
 import java.util.Locale
+import java.text.SimpleDateFormat
+import java.util.Date
 
 private data class ImportMediaItem(
     val uri: Uri,
@@ -231,7 +233,8 @@ class MediaImportActivity : ComponentActivity() {
         val filterOk = activeFilter == "All" || (activeFilter == "Videos" && item.isVideo) || (activeFilter == "Images" && !item.isVideo)
         val albumOk = activeAlbum == "All Albums" || item.album == activeAlbum
         val query = searchText.trim().lowercase(Locale.getDefault())
-        val searchOk = query.isBlank() || item.name.lowercase(Locale.getDefault()).contains(query) || item.dateAdded.toString().contains(query)
+        val itemDate = SimpleDateFormat("yyyy-MM-dd", Locale.getDefault()).format(Date(item.dateAdded * 1000L))
+        val searchOk = query.isBlank() || item.name.lowercase(Locale.getDefault()).contains(query) || itemDate.contains(query)
         filterOk && albumOk && searchOk
     }
 
