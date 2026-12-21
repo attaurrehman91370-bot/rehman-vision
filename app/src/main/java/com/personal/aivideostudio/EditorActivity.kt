@@ -1481,10 +1481,10 @@ class EditorActivity : Activity() {
         optionRow("Quality", listOf("Standard", "High", "Maximum"), { exportQuality }) { exportQuality = it }
         refreshSummary(); panel.addView(summary, lp(-1, dp(72)))
         val dialog = AlertDialog.Builder(this).setTitle("Export settings").setView(panel).setNegativeButton("Cancel", null).setPositiveButton("Export", null).create()
-        dialog.setOnShowListener { dialog.getButton(AlertDialog.BUTTON_POSITIVE).apply { setTextColor(Color.BLACK); setBackgroundColor(Color.WHITE); minHeight = dp(48); contentDescription = "Start video export"; setOnClickListener { saveDraft(); dialog.dismiss(); exportProject() } }; dialog.getButton(AlertDialog.BUTTON_NEGATIVE).setTextColor(Color.WHITE) }
+        dialog.setOnShowListener { dialog.window?.setBackgroundDrawable(android.graphics.drawable.ColorDrawable(0xff0c0c0f.toInt())); dialog.getButton(AlertDialog.BUTTON_POSITIVE).apply { setTextColor(Color.BLACK); setBackgroundColor(Color.WHITE); minHeight = dp(48); contentDescription = "Start video export"; setOnClickListener { saveDraft(); dialog.dismiss(); exportProject() } }; dialog.getButton(AlertDialog.BUTTON_NEGATIVE).apply { setTextColor(Color.WHITE); minHeight = dp(48) } }
         dialog.show()
     }
-    private fun exportBitrate(): Int { val base = when (exportResolution) { "720p" -> when (exportQuality) { "Standard" -> 3_500_000; "High" -> 6_500_000; else -> 10_000_000 }; "4K" -> when (exportQuality) { "Standard" -> 20_000_000; "High" -> 35_000_000; else -> 50_000_000 }; else -> when (exportQuality) { "Standard" -> 6_000_000; "High" -> 12_000_000; else -> 18_000_000 } }; return if (exportFrameRate == 60) (base * 1.35f).toInt() else base }
+    private fun exportBitrate(): Int { val base = when (exportResolution) { "720p" -> when (exportQuality) { "Standard" -> 3_500_000; "High" -> 6_500_000; else -> 10_000_000 }; "4K" -> when (exportQuality) { "Standard" -> 20_000_000; "High" -> 35_000_000; else -> 50_000_000 }; else -> when (exportQuality) { "Standard" -> 6_000_000; "High" -> 12_000_000; else -> 18_000_000 } }; return if (exportResolution == "1080p" && exportFrameRate == 60) (base * 1.35f).toInt() else base }
     private fun exportEta(progress: Int): String { if (progress <= 0 || exportStartedAtMs <= 0L) return "calculating ETA"; val elapsed = System.currentTimeMillis() - exportStartedAtMs; val remaining = (elapsed.toDouble() * (100 - progress) / progress).toLong().coerceAtLeast(0L); return "${remaining / 60000}m ${(remaining / 1000) % 60}s remaining" }
     private fun exportProject() {
         if (isExporting || activeTransformer != null) { announce("An export is already running."); return }
@@ -1955,6 +1955,7 @@ class EditorActivity : Activity() {
             }
             show()
         }
+        exportDialog?.window?.setBackgroundDrawable(android.graphics.drawable.ColorDrawable(0xff0c0c0f.toInt()))
         val listener = object : Transformer.Listener {
             override fun onCompleted(composition: androidx.media3.transformer.Composition, exportResult: ExportResult) {
                 activeTransformer = null; isExporting = false; this@EditorActivity.window?.clearFlags(android.view.WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
@@ -2013,7 +2014,10 @@ class EditorActivity : Activity() {
             exportDialog?.dismiss()
             exportDialog = null
             output.delete()
-            Toast.makeText(this, "Could not start export: " + (it.message ?: "Unknown error"), Toast.LENGTH_LONG).show()
+            AlertDialog.Builder(this).setTitle("Export could not start").setMessage(it.message ?: "The device encoder could not start this export.")
+                .setNegativeButton("Close", null)
+                .setPositiveButton("Retry 720p") { _, _ -> exportResolution = "720p"; exportFrameRate = 30; exportQuality = "Standard"; saveDraft(); exportProject() }.show()
+            announce("Export could not start. A 720p fallback retry is available.")
         }
     }
 
