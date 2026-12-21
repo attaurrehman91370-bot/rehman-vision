@@ -485,14 +485,6 @@ class EditorActivity : Activity() {
                     chooseFile("audio/*", if (isVoice) REQUEST_VOICE else REQUEST_AUDIO)
                 },lp(-1,dp(44)))
                 panel.addView(label((if (isVoice) "SFX/Voiceover: " else "Music: ") + (selectedUri?.substringAfterLast('/') ?: "Not selected"),11,Color.LTGRAY))
-                panel.addView(button(if(audioMuted)"Unmute All Audio" else "Mute All Audio","Toggle all audio tracks") {
-                    saveSnapshot()
-                    audioMuted=!audioMuted
-                    audioPlayer?.setVolume(if(audioMuted)0f else audioVolume,if(audioMuted)0f else audioVolume)
-                    voicePlayer?.setVolume(if(audioMuted)0f else voiceVolume,if(audioMuted)0f else voiceVolume)
-                    videoPlayer?.setVolume(if(audioMuted)0f else 1f,if(audioMuted)0f else 1f)
-                    saveDraft();openTool("Audio")
-                },lp(-1,dp(42)))
                 panel.addView(button("Remove This Audio Track","Remove selected music or voiceover track") {
                     saveSnapshot()
                     if (isVoice) {
@@ -515,16 +507,7 @@ class EditorActivity : Activity() {
                 panel.addView(label("Image: " + (overlayUri?.substringAfterLast('/') ?: "Not selected"),11,Color.LTGRAY))
                 panel.addView(button("Remove Overlay","Remove overlay image") { saveSnapshot();overlayUri=null;saveDraft();updatePreviewOverlays();openTool("Overlay") },lp(-1,dp(42)))
             }
-            "FX" -> listOf("None","Fade","Flash","Vignette","Warm Glow").forEach { preset ->
-                panel.addView(button(if(fxPreset==preset)"✓ "+preset else preset,"Apply "+preset) { saveSnapshot();fxPreset=preset;saveDraft();updatePreviewOverlays();openTool("FX") },lp(-1,dp(48)))
-            }
-            "Filter" -> listOf("Original","Warm","Cool","Mono","Sepia").forEach { preset ->
-                panel.addView(button(if(filterPreset==preset)"✓ "+preset else preset,"Select "+preset) { saveSnapshot();filterPreset=preset;saveDraft();updatePreviewOverlays();openTool("Filter") },lp(-1,dp(40)))
-            }
             "Adjust" -> {
-            }
-            "Ratio" -> listOf("9:16","16:9","1:1","4:5").forEach { ratio ->
-                panel.addView(button(if(aspectRatio==ratio)"✓ "+ratio else ratio,"Set ratio "+ratio) { saveSnapshot();aspectRatio=ratio;saveDraft();updatePreviewOverlays();openTool("Ratio") },lp(-1,dp(40)))
             }
             "Speed" -> {
             }
