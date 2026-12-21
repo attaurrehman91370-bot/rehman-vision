@@ -1469,7 +1469,7 @@ class EditorActivity : Activity() {
         val panel = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(dp(20), dp(12), dp(20), dp(12)); setBackgroundColor(0xff0c0c0f.toInt()) }
         val summary = TextView(this).apply { setTextColor(Color.WHITE); textSize = 13f; contentDescription = "Estimated MP4 file size and encoding summary" }
         fun estimateBytes(): Long { val sources = previewMediaUris.ifEmpty { intent.getStringArrayListExtra(EXTRA_MEDIA_URIS).orEmpty().map { Uri.parse(it) } }; val duration = sources.sumOf { mediaDurationMs(it).coerceAtLeast(1000L) }.coerceAtLeast(5000L); return (duration * exportBitrate().toLong() / 8000L * 1.12f).toLong() }
-        fun refreshSummary() { val bytes = estimateBytes(); summary.text = "Estimated size: ${String.format(java.util.Locale.US, "%.1f", bytes / 1048576f)} MB\\nMP4 · H.264 video · AAC audio · $exportFrameRate fps · $exportQuality" }
+        fun refreshSummary() { val bytes = estimateBytes(); summary.text = "Estimated size: ${String.format(java.util.Locale.US, "%.1f", bytes / 1048576f)} MB\\nMP4 · H.264 video · AAC audio · ${String.format(java.util.Locale.US, "%.1f", exportBitrate() / 1_000_000f)} Mbps · $exportFrameRate fps · $exportQuality" }
         fun optionRow(title: String, values: List<String>, selected: () -> String, choose: (String) -> Unit) {
             panel.addView(TextView(this).apply { text = title; setTextColor(Color.LTGRAY); textSize = 13f; setPadding(0, dp(10), 0, dp(4)) })
             val row = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
