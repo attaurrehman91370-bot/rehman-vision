@@ -629,7 +629,7 @@ class EditorActivity : Activity() {
                 panel.addView(toggleControl("Noise Suppression for New Voice Recordings","audio.noise_reduction"),lp(-1,dp(48)))
                 panel.addView(label("Uses Android microphone noise suppression when the device supports it.",11,Color.LTGRAY))
                 panel.addView(toggleControl("AI Noise Removal for Imported Audio","audio.noise_removal"),lp(-1,dp(48)))
-                panel.addView(label("RNNoise neural denoising is applied to imported music and voiceover tracks during export. Original files stay unchanged. Preview playback does not yet include this offline pass.",11,Color.LTGRAY))
+                panel.addView(label("RNNoise neural denoising is applied during export. Create Denoised Copy to process a selected track for live preview. The original source file remains unchanged.",11,Color.LTGRAY))
                 panel.addView(label("Adaptive loudness target: -18 dBFS RMS, peak ceiling: -1 dBFS. Source audio is not re-encoded; speed and pitch remain unchanged.",11,Color.LTGRAY))
                 panel.addView(label("Music and SFX/voiceover are separate timeline tracks. Both are mixed into the exported video.",11,Color.LTGRAY))
             }
