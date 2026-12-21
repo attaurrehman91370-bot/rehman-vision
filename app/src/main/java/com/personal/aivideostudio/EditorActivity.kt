@@ -530,6 +530,16 @@ class EditorActivity : Activity() {
             Canvas(tintBitmap).drawColor(if (tintColor != 0) tintColor else 0x22ffbb55)
             overlays.add(BitmapOverlay.createStaticBitmapOverlay(tintBitmap))
         }
+        if (fxPreset == "Vignette") {
+            val vignetteBitmap = Bitmap.createBitmap(1080, 1920, Bitmap.Config.ARGB_8888)
+            val vignettePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                shader = RadialGradient(540f, 960f, 1380f,
+                    intArrayOf(0x00000000, 0x99000000.toInt()),
+                    floatArrayOf(0.52f, 1f), Shader.TileMode.CLAMP)
+            }
+            Canvas(vignetteBitmap).drawRect(0f, 0f, 1080f, 1920f, vignettePaint)
+            overlays.add(BitmapOverlay.createStaticBitmapOverlay(vignetteBitmap))
+        }
         val firstVideoDuration = sourceVideo?.let { raw ->
             runCatching {
                 MediaMetadataRetriever().let { retriever ->
