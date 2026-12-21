@@ -2,23 +2,23 @@ name: Android Build
 
 on:
   push:
-    branches: [ main, 'step-*' ]
+    branches:
+      - main
+      - 'step-*'
   pull_request:
-    branches: [ main ]
+    branches:
+      - main
   workflow_dispatch:
 
 permissions:
   contents: read
-
-concurrency:
-  group: android-build-${{ github.ref }}
-  cancel-in-progress: true
+  actions: read
 
 jobs:
   build:
-    name: Build APK for manual device testing
+    name: Build APK for manual testing
     runs-on: ubuntu-latest
-    timeout-minutes: 20
+    timeout-minutes: 30
     steps:
       - name: Check out source
         uses: actions/checkout@v4
@@ -37,25 +37,16 @@ jobs:
       - name: Build debug APK and run unit tests
         run: gradle --no-daemon clean :app:assembleDebug :app:testDebugUnitTest
 
-      - name: Package APK into ZIP
+      - name: Prepare APK package
         run: |
           mkdir -p package
           cp app/build/outputs/apk/debug/app-debug.apk package/Vision-Craft-Studio-debug.apk
-          cat > package/INSTALL.txt <<'EOF'
-Vision Craft Studio - Debug APK
-1. Extract this ZIP file.
-2. Open Vision-Craft-Studio-debug.apk on your Android device.
-3. Allow installation from this source if Android asks.
-4. Install and test the app manually.
+          printf '%s\\n' 'Vision Craft Studio Debug APK' 'Extract this package and install Vision-Craft-Studio-debug.apk on your Android device.' 'This is a debug build for manual testing.' > package/INSTALL.txt
 
-This is a debug build for testing, not a production release.
-EOF
-          cd package
-          zip -9 ../Vision-Craft-Studio-debug.zip Vision-Craft-Studio-debug.apk INSTALL.txt
-
-      - name: Upload APK ZIP
+      - name: Upload APK package
         uses: actions/upload-artifact@v4
         with:
-          name: Vision-Craft-Studio-debug-ZIP
-          path: Vision-Craft-Studio-debug.zip
+          name: Vision-Craft-Studio-APK-ZIP
+          path: package/
           if-no-files-found: error
+          retention-days: 14
