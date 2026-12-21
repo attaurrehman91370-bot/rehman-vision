@@ -1,6 +1,6 @@
 name: Signed Android Release
 
-on:
+'on':
   push:
     tags:
       - "v*"
@@ -11,7 +11,6 @@ permissions:
 
 jobs:
   signed-release:
-    if: ${{ secrets.VCS_RELEASE_KEYSTORE_BASE64 != '' && secrets.VCS_RELEASE_STORE_PASSWORD != '' && secrets.VCS_RELEASE_KEY_ALIAS != '' && secrets.VCS_RELEASE_KEY_PASSWORD != '' }}
     runs-on: ubuntu-latest
     steps:
       - name: Check out source
@@ -22,6 +21,18 @@ jobs:
         with:
           distribution: temurin
           java-version: '17'
+
+      - name: Validate release signing secrets
+        env:
+          KEYSTORE_BASE64: ${{ secrets.VCS_RELEASE_KEYSTORE_BASE64 }}
+          STORE_PASSWORD: ${{ secrets.VCS_RELEASE_STORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.VCS_RELEASE_KEY_ALIAS }}
+          KEY_PASSWORD: ${{ secrets.VCS_RELEASE_KEY_PASSWORD }}
+        run: |
+          test -n "$KEYSTORE_BASE64"
+          test -n "$STORE_PASSWORD"
+          test -n "$KEY_ALIAS"
+          test -n "$KEY_PASSWORD"
 
       - name: Restore release signing key
         env:
