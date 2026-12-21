@@ -1843,7 +1843,7 @@ class EditorActivity : Activity() {
                             .build()
                     )
                 } else {
-                    mediaBuilder.setImageDurationMs(((segmentEnd - segmentStart) / playbackSpeed.coerceIn(0.2f, 8f)).toLong().coerceAtLeast(500L))
+                    mediaBuilder.setImageDurationMs(((segmentEnd - segmentStart) / playbackSpeed.coerceIn(0.2f, 8f)).toLong().coerceIn(500L, imagePreviewDurationMs))
                 }
                 videoTotalDurationMs += if (isVideo) ((segmentEnd - segmentStart) / playbackSpeed.coerceIn(0.2f, 8f)).toLong() else ((segmentEnd - segmentStart) / playbackSpeed.coerceIn(0.2f, 8f)).toLong()
                 val segmentEffects = videoEffects.toMutableList()
@@ -2423,9 +2423,15 @@ class EditorActivity : Activity() {
 
     private fun clipDurationMs(index: Int): Long {
         if (index !in previewMediaUris.indices) return 0L
-        val duration = mediaDurationMs(previewMediaUris[index])
+        val uri = previewMediaUris[index]
+        val duration = mediaDurationMs(uri)
         val trim = clipTrimFor(index, duration)
-        return ((trim.endMs - trim.startMs).coerceAtLeast(1) / playbackSpeed.coerceIn(0.2f, 8f)).toLong().coerceAtLeast(1L)
+        val sourceDuration = (trim.endMs - trim.startMs).coerceAtLeast(1).toLong()
+        return if ((contentResolver.getType(uri) ?: "").startsWith("image/")) {
+            sourceDuration.coerceAtMost(imagePreviewDurationMs)
+        } else {
+            (sourceDuration / playbackSpeed.coerceIn(0.2f, 8f)).toLong().coerceAtLeast(1L)
+        }
     }
 
     private fun movePreviewClip(index: Int, direction: Int) {
