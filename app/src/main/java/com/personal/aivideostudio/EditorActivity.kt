@@ -1968,14 +1968,11 @@ class EditorActivity : Activity() {
         val ratioParts = aspectRatio.split(":")
         val ratio = if (ratioParts.size == 2) (ratioParts[0].toFloatOrNull() ?: 9f) / (ratioParts[1].toFloatOrNull() ?: 16f) else 9f / 16f
         val baseSize = when (exportResolution) { "720p" -> 720; "4K" -> 2160; else -> 1080 }
-        val outputWidth: Int
-        val outputHeight: Int
-        if (ratio <= 1f) { outputWidth = baseSize; outputHeight = (baseSize / ratio).toInt() }
-        else { outputHeight = baseSize; outputWidth = (baseSize * ratio).toInt() }
-        val evenWidth = (outputWidth / 2) * 2
-        val evenHeight = (outputHeight / 2) * 2
-        val safeWidth = evenWidth.coerceAtLeast(2)
-        val safeHeight = evenHeight.coerceAtLeast(2)
+        val outputDimensions = ExportDimensionCalculator.forAspectRatio(baseSize, ratio)
+        val outputWidth = outputDimensions.width
+        val outputHeight = outputDimensions.height
+        val safeWidth = outputWidth
+        val safeHeight = outputHeight
         val selectedVideoMimeType = if (exportCodec == "H.265/HEVC") MimeTypes.VIDEO_H265 else MimeTypes.VIDEO_H264
         val h264Supported = runCatching {
             android.media.MediaCodecList(android.media.MediaCodecList.REGULAR_CODECS).codecInfos.any { codec ->
