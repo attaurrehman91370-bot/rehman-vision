@@ -30,7 +30,7 @@ jobs:
           gradle-version: '8.9'
 
       - name: Compile debug APK and run unit tests
-        run: gradle --no-daemon :app:assembleDebug :app:testDebugUnitTest
+        run: gradle --no-daemon :app:assembleDebug :app:testDebugUnitTest :app:compileDebugAndroidTestKotlin
 
       - name: Upload debug APK
         if: always()
