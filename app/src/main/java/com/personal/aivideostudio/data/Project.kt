@@ -11,7 +11,8 @@ data class Project(
     val createdAt: Long,
     val editedAt: Long,
     val mediaUris: List<String>,
-    val thumbnailPath: String?
+    val thumbnailPath: String?,
+    val editorStateJson: String? = null
 ) {
     fun toJson(): JSONObject = JSONObject().apply {
         put("id", id)
@@ -21,6 +22,7 @@ data class Project(
         put("editedAt", editedAt)
         put("mediaUris", JSONArray(mediaUris))
         put("thumbnailPath", thumbnailPath ?: JSONObject.NULL)
+        put("editorStateJson", editorStateJson ?: JSONObject.NULL)
     }
 
     companion object {
@@ -37,7 +39,8 @@ data class Project(
                 createdAt = o.optLong("createdAt", 0L),
                 editedAt = o.optLong("editedAt", 0L),
                 mediaUris = uris,
-                thumbnailPath = if (o.isNull("thumbnailPath")) null else o.getString("thumbnailPath")
+                thumbnailPath = if (o.isNull("thumbnailPath")) null else o.getString("thumbnailPath"),
+                editorStateJson = if (o.isNull("editorStateJson") || !o.has("editorStateJson")) null else o.optString("editorStateJson", null)
             )
         }
     }
