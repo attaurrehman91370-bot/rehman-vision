@@ -5,13 +5,9 @@
 
 # ML Kit model loading and internal component discovery.
 -keep class com.google.mlkit.** { *; }
--keep class com.google.android.gms.internal.mlkit_vision_common.** { *; }
-
-# Keep Room entities / generated database accessors if Room is used by a build variant.
+# Keep Room runtime and generated accessors if a Room-backed build variant is added.
 -keep class androidx.room.** { *; }
--keep @androidx.room.Entity class * { *; }
--keep @androidx.room.Dao interface * { *; }
--keep @androidx.room.Database class * { *; }
+-dontwarn androidx.room.**
 
 # Preserve any WebView JavaScript bridge methods.
 -keepclassmembers class * {
