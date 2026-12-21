@@ -713,7 +713,7 @@ class EditorActivity : Activity() {
     private fun startVoiceRecorder(){
         saveSnapshot()
         val file=projectMediaFile("voiceover","m4a")
-        runCatching{val r=MediaRecorder();r.setAudioSource(MediaRecorder.AudioSource.MIC);r.setOutputFormat(MediaRecorder.OutputFormat.MPEG_4);r.setAudioEncoder(MediaRecorder.AudioEncoder.AAC);r.setAudioEncodingBitRate(128000);r.setAudioSamplingRate(44100);r.setOutputFile(file.absolutePath);r.prepare();r.start();voiceRecorder=r;voiceRecordingFile=file;isVoiceRecording=true;announce("Recording started");recordingMeterTask=object:Runnable{override fun run(){recordingMeter?.progress=runCatching{voiceRecorder?.maxAmplitude?:0}.getOrDefault(0).coerceIn(0,32767);if(isVoiceRecording)recordingHandler.postDelayed(this,120)}};recordingMeterTask?.run();openTool("Audio")}.onFailure{announce("Could not start voice recording: "+(it.message?:"unknown error"))}
+        runCatching{val r=MediaRecorder();r.setAudioSource(MediaRecorder.AudioSource.MIC);r.setOutputFormat(MediaRecorder.OutputFormat.MPEG_4);r.setAudioEncoder(MediaRecorder.AudioEncoder.AAC);r.setAudioEncodingBitRate(128000);r.setAudioSamplingRate(44100);r.setOutputFile(file.absolutePath);r.prepare();r.start();voiceRecorder=r;voiceRecordingFile=file;if(toolSettings.optBoolean("audio.noise_reduction",false)&&NoiseSuppressor.isAvailable())runCatching{recordingNoiseSuppressor=NoiseSuppressor.create(r.audioSessionId)};isVoiceRecording=true;announce("Recording started");recordingMeterTask=object:Runnable{override fun run(){recordingMeter?.progress=runCatching{voiceRecorder?.maxAmplitude?:0}.getOrDefault(0).coerceIn(0,32767);if(isVoiceRecording)recordingHandler.postDelayed(this,120)}};recordingMeterTask?.run();openTool("Audio")}.onFailure{announce("Could not start voice recording: "+(it.message?:"unknown error"))}
     }
     private fun stopVoiceRecording(refreshSheet:Boolean=true){
         val file=voiceRecordingFile;runCatching{voiceRecorder?.stop()}.onFailure{announce("Recording was too short or could not be saved.")};runCatching{recordingNoiseSuppressor?.release()};recordingNoiseSuppressor=null;runCatching{voiceRecorder?.release()};voiceRecorder=null;isVoiceRecording=false;recordingMeterTask?.let{recordingHandler.removeCallbacks(it)}
@@ -770,7 +770,7 @@ class EditorActivity : Activity() {
                     val volume=if(audioMuted)0f else (if(isVoice)voiceVolume else audioVolume*(if(duck)0.28f else 1f)).coerceIn(0f,1f)
                     mp.setVolume(volume,volume)
                     val pitch=toolSettings.optInt("audio.pitch",0);runCatching{mp.playbackParams=PlaybackParams().setPitch(Math.pow(2.0,pitch/12.0).toFloat())}
-                    if(toolSettings.optBoolean("audio.noise_reduction",false)&&NoiseSuppressor.isAvailable()){runCatching{recordingNoiseSuppressor?.release();recordingNoiseSuppressor=NoiseSuppressor.create(mp.audioSessionId)}}
+                    
                     val videoPosition = (videoView?.currentPosition ?: trimStartMs) - trimStartMs
                     if (videoView?.isPlaying == true) {
                         mp.seekTo(videoPosition.coerceAtLeast(0))
