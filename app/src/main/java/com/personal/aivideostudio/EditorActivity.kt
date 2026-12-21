@@ -1731,7 +1731,7 @@ class EditorActivity : Activity() {
                 }
                 show()
             }
-            ExportDiagnostics.setExportContext("Export settings: encoder self-test, 320x568, 30fps, H.264, duration=2000ms")
+            ExportDiagnostics.setExportContext(this, "Export settings: encoder self-test, 320x568, 30fps, H.264, duration=2000ms")
             releasePreviewDecodersForExport()
             val listener = object : Transformer.Listener {
                 override fun onCompleted(composition: Composition, exportResult: ExportResult) {
@@ -1915,7 +1915,7 @@ class EditorActivity : Activity() {
                 show()
             }
             exportPreparationDialog = preparingDialog
-            ExportDiagnostics.setExportContext(
+            ExportDiagnostics.setExportContext(this, 
                 "Export settings: preflight, resolution=$exportResolution, fps=$exportFrameRate, codec=$exportCodec, bitrate=${exportBitrate()}, clipCount=${rawUris.size}"
             )
             exportMetadataExecutor.execute {
@@ -2038,7 +2038,7 @@ class EditorActivity : Activity() {
         }
         if (!ExportCoordinator.tryBegin()) { dismissExportPreparationDialog(); announce("An export is already running."); return }
         exportMetadataReady = false
-        ExportDiagnostics.setExportContext(
+        ExportDiagnostics.setExportContext(this, 
             "Export settings: resolution=$exportResolution, fps=$exportFrameRate, quality=$exportQuality, codec=$exportCodec, bitrate=${exportBitrate()}, softwareEncoderPreferred=$preferSoftwareEncoder, clips=${mediaSources.size}, estimatedDurationMs=$estimatedDurationMs, estimatedOutputBytes=$estimatedBytes"
         )
         storageWarningConfirmed = false; isExporting = true; exportStartedAtMs = System.currentTimeMillis(); lastAnnouncedExportMilestone = 0
