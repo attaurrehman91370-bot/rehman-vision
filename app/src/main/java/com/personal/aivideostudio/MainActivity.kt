@@ -125,7 +125,11 @@ class MainActivity : ComponentActivity() {
         AccessibilityHelper.announce(root, if (granted) "Update notifications enabled" else "Notification permission not granted")
     }
     private var notificationsToggleButton: Button? = null
+    private var microphonePermissionStatusRow: View? = null
+    private var microphonePermissionButton: Button? = null
     private val microphonePermissionLauncher = registerForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
+        updateSettingsInfoRow(microphonePermissionStatusRow ?: View(this), if (granted) "Granted" else "Not granted")
+        microphonePermissionButton?.visibility = if (granted) View.GONE else View.VISIBLE
         AccessibilityHelper.announce(root, if (granted) "Microphone permission granted" else "Microphone permission not granted")
     }
     private val themeImagePicker = registerForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri ->
@@ -1050,11 +1054,15 @@ class MainActivity : ComponentActivity() {
             }.onFailure { AccessibilityHelper.announce(root, "Could not open Android app permission settings") }
         }, LinearLayout.LayoutParams(MATCH, dp(48)))
         val microphoneGranted = checkSelfPermission(android.Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED
-        page.addView(settingsInfoRow("Microphone permission", if (microphoneGranted) "Granted" else "Not granted"))
+        microphonePermissionStatusRow = settingsInfoRow("Microphone permission", if (microphoneGranted) "Granted" else "Not granted")
+        page.addView(microphonePermissionStatusRow)
+        microphonePermissionButton = null
         if (!microphoneGranted) {
-            page.addView(settingsButton("Grant Microphone Permission", "Request microphone permission for voice recording") {
+            val micButton = settingsButton("Grant Microphone Permission", "Request microphone permission for voice recording") {
                 microphonePermissionLauncher.launch(android.Manifest.permission.RECORD_AUDIO)
-            }, LinearLayout.LayoutParams(MATCH, dp(48)))
+            }
+            microphonePermissionButton = micButton
+            page.addView(micButton, LinearLayout.LayoutParams(MATCH, dp(48)))
         }
 
         page.addView(settingsSection("Notifications"))
