@@ -60,6 +60,30 @@ class MainActivity : ComponentActivity() {
     private lateinit var importer: MediaImporter
 
     private val ioExecutor = Executors.newSingleThreadExecutor()
+    private var downloadReceiverRegistered = false
+    private val updateDownloadReceiver = object : android.content.BroadcastReceiver() {
+        override fun onReceive(context: android.content.Context?, intent: Intent?) {
+            if (intent?.action != android.app.DownloadManager.ACTION_DOWNLOAD_COMPLETE) return
+            val id = intent.getLongExtra(android.app.DownloadManager.EXTRA_DOWNLOAD_ID, -1L)
+            if (id != settingsPrefs.getLong("update.download_id", -2L)) return
+            val manager = getSystemService(android.app.DownloadManager::class.java)
+            val query = android.app.DownloadManager.Query().setFilterById(id)
+            manager.query(query)?.use { cursor ->
+                if (cursor.moveToFirst()) {
+                    val status = cursor.getInt(cursor.getColumnIndexOrThrow(android.app.DownloadManager.COLUMN_STATUS))
+                    if (status == android.app.DownloadManager.STATUS_SUCCESSFUL) {
+                        val uri = manager.getUriForDownloadedFile(id)
+                        if (uri != null) {
+                            settingsPrefs.edit().putString("update.pending_uri", uri.toString()).apply()
+                            installPendingUpdate()
+                        }
+                    } else if (status == android.app.DownloadManager.STATUS_FAILED) {
+                        AccessibilityHelper.announce(root, "Update download failed")
+                    }
+                }
+            }
+        }
+    }
 
     private var screen = Screen.HOME
     private var tab = Tab.PROJECTS
@@ -153,6 +177,9 @@ class MainActivity : ComponentActivity() {
             }
         })
 
+        if (Build.VERSION.SDK_INT >= 33) registerReceiver(updateDownloadReceiver, android.content.IntentFilter(android.app.DownloadManager.ACTION_DOWNLOAD_COMPLETE), RECEIVER_NOT_EXPORTED)
+        else @Suppress("DEPRECATION") run { registerReceiver(updateDownloadReceiver, android.content.IntentFilter(android.app.DownloadManager.ACTION_DOWNLOAD_COMPLETE)) }
+        downloadReceiverRegistered = true
         showSplash()
     }
 
@@ -189,6 +216,7 @@ class MainActivity : ComponentActivity() {
 
     override fun onResume() {
         super.onResume()
+        if (::store.isInitialized && !settingsPrefs.getString("update.pending_uri", null).isNullOrBlank()) installPendingUpdate()
         if (::store.isInitialized) {
             val id = editorReturnProjectId
             if (id != null) {
@@ -200,8 +228,27 @@ class MainActivity : ComponentActivity() {
     }
 
     override fun onDestroy() {
+        if (downloadReceiverRegistered) runCatching { unregisterReceiver(updateDownloadReceiver) }
         super.onDestroy()
         ioExecutor.shutdown()
+    }
+
+    private fun installPendingUpdate() {
+        val raw = settingsPrefs.getString("update.pending_uri", null) ?: return
+        if (Build.VERSION.SDK_INT >= 26 && !packageManager.canRequestPackageInstalls()) {
+            startActivity(Intent(android.provider.Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES, Uri.parse("package:$packageName")))
+            return
+        }
+        runCatching {
+            val intent = Intent(Intent.ACTION_VIEW).apply {
+                setDataAndType(Uri.parse(raw), "application/vnd.android.package-archive")
+                addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+            }
+            startActivity(intent)
+            settingsPrefs.edit().remove("update.pending_uri").apply()
+        }.onFailure {
+            AccessibilityHelper.announce(root, "Could not open the downloaded update: " + (it.message ?: "unknown error"))
+        }
     }
 
     // ---------------------------------------------------------------- navigation
