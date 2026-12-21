@@ -260,7 +260,7 @@ class EditorActivity : Activity() {
             val row=LinearLayout(this@EditorActivity).apply { gravity=Gravity.CENTER_VERTICAL; setPadding(dp(4),dp(2),dp(4),dp(2)); setBackgroundColor(if(i%2==0) tile else bg) }
             row.addView(label(name,10,Color.WHITE),lp(dp(112),dp(38)))
             val clipTitle = when (i) {
-                0 -> if (intent.getStringArrayListExtra(EXTRA_MEDIA_URIS).orEmpty().isNotEmpty()) "Source clip ◆" else "Add video"
+                0 -> intent.getStringArrayListExtra(EXTRA_MEDIA_URIS).orEmpty().count { raw -> (contentResolver.getType(Uri.parse(raw)) ?: "").let { it.startsWith("video/") || it.startsWith("image/") } }.let { if (it > 0) "$it source clips ◆" else "Add video" }
                 1 -> if (overlayUri != null) "Overlay image ◆" else "Add overlay"
                 2 -> if (textOverlay.isNotBlank()) "Caption ◆" else "Add text"
                 3 -> if (fxPreset != "None" || filterPreset != "Original") "Effects ◆" else "Add FX"
@@ -950,7 +950,15 @@ class EditorActivity : Activity() {
         if (video != null) {
             videoView = VideoView(this).apply {
                 setVideoURI(video)
-                setOnPreparedListener { mp -> mp.isLooping = false; videoPlayer = mp; val d = mp.duration.coerceAtLeast(0); if (trimEndMs <= 0 || trimEndMs > d) trimEndMs = d; this@EditorActivity.videoView?.seekTo(playhead.coerceIn(trimStartMs.toLong(), trimEndMs.toLong()).toInt()); runCatching { mp.playbackParams = PlaybackParams().setSpeed(playbackSpeed) } }
+                setOnPreparedListener { mp ->
+                    mp.isLooping = false
+                    videoPlayer = mp
+                    mp.setVolume(if (audioMuted) 0f else 1f, if (audioMuted) 0f else 1f)
+                    val d = mp.duration.coerceAtLeast(0)
+                    if (trimEndMs <= 0 || trimEndMs > d) trimEndMs = d
+                    this@EditorActivity.videoView?.seekTo(playhead.coerceIn(trimStartMs.toLong(), trimEndMs.toLong()).toInt())
+                    runCatching { mp.playbackParams = PlaybackParams().setSpeed(playbackSpeed) }
+                }
                 setOnCompletionListener { playhead = duration.toLong(); audioPlayer?.pause(); voicePlayer?.pause(); timeLabel?.text = clock(playhead); playButton?.text = "▶"; playButton?.contentDescription = "Play preview"; playbackHandler.removeCallbacks(playbackTicker) }
                 contentDescription = "Imported video preview"
             }
