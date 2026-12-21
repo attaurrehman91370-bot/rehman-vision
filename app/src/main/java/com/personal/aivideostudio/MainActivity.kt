@@ -194,7 +194,8 @@ class MainActivity : ComponentActivity() {
 
     private fun buildHome(): View {
         val projects = store.all()
-        val shown = if (tab == Tab.RECENT) projects.take(RECENT_LIMIT) else projects
+        // Recent: last edited first. Projects: newest created first. Both list every project.
+        val shown = if (tab == Tab.RECENT) projects else projects.sortedByDescending { it.createdAt }
 
         val page = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
@@ -245,22 +246,24 @@ class MainActivity : ComponentActivity() {
             }
             val body = LinearLayout(this).apply {
                 orientation = LinearLayout.VERTICAL
-                setPadding(dp(20), dp(8), dp(20), dp(24))
+                setPadding(dp(16), dp(8), dp(16), dp(24))
             }
-            val gap = dp(16)
-            val itemWidth = (resources.displayMetrics.widthPixels - dp(40) - gap) / 2
-            shown.chunked(2).forEach { pair ->
+            val gap = dp(10)
+            val itemWidth =
+                (resources.displayMetrics.widthPixels - dp(32) - gap * (COLUMNS - 1)) / COLUMNS
+            shown.chunked(COLUMNS).forEach { group ->
                 val row = LinearLayout(this).apply {
                     orientation = LinearLayout.HORIZONTAL
                 }
-                row.addView(projectItem(pair[0], itemWidth), LinearLayout.LayoutParams(itemWidth, WRAP))
-                if (pair.size > 1) {
+                group.forEachIndexed { index, project ->
                     row.addView(
-                        projectItem(pair[1], itemWidth),
-                        LinearLayout.LayoutParams(itemWidth, WRAP).apply { leftMargin = gap }
+                        projectItem(project, itemWidth),
+                        LinearLayout.LayoutParams(itemWidth, WRAP).apply {
+                            if (index > 0) leftMargin = gap
+                        }
                     )
                 }
-                body.addView(row, LinearLayout.LayoutParams(MATCH, WRAP).apply { bottomMargin = dp(16) })
+                body.addView(row, LinearLayout.LayoutParams(MATCH, WRAP).apply { bottomMargin = dp(18) })
             }
             scroll.addView(body, FrameLayout.LayoutParams(MATCH, WRAP))
             page.addView(scroll, LinearLayout.LayoutParams(MATCH, 0, 1f))
@@ -358,37 +361,44 @@ class MainActivity : ComponentActivity() {
                 FrameLayout.LayoutParams(dp(32), dp(32), Gravity.CENTER)
             )
         }
-        val pill = label(duration, 12f, Color.WHITE, false).apply {
-            background = rounded(color(R.color.duration_pill), 10)
-            setPadding(dp(8), dp(3), dp(8), dp(3))
+        val pill = label(duration, 10f, Color.WHITE, false).apply {
+            background = rounded(color(R.color.duration_pill), 8)
+            setPadding(dp(6), dp(2), dp(6), dp(2))
             importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
         }
         thumb.addView(
             pill,
             FrameLayout.LayoutParams(WRAP, WRAP, Gravity.BOTTOM or Gravity.END).apply {
-                setMargins(0, 0, dp(8), dp(8))
+                setMargins(0, 0, dp(6), dp(6))
             }
         )
         column.addView(thumb, LinearLayout.LayoutParams(itemWidth, thumbHeight))
 
+        // Title on its own full-width line; date and the 48dp menu button share the next line.
+        // The menu button overlaps the empty space above/below the small date text so the
+        // 48x48dp touch target stays intact in a narrow 3-column layout.
+        val openClick = View.OnClickListener { openInEditor(project) }
+        val titleView = label(project.title, 13f, Color.WHITE, true).apply {
+            maxLines = 1
+            ellipsize = TextUtils.TruncateAt.END
+            setPadding(dp(2), dp(6), dp(2), 0)
+            importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
+            setOnClickListener(openClick)
+        }
+        column.addView(titleView, LinearLayout.LayoutParams(MATCH, WRAP))
+
         val infoRow = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
-            setPadding(0, dp(6), 0, 0)
         }
-        val info = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-            // The thumbnail already carries the full spoken label, so TalkBack skips this block.
-            importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS
-            setOnClickListener { openInEditor(project) }
-        }
-        val titleView = label(project.title, 15f, Color.WHITE, true).apply {
+        val dateView = label(date, 11f, color(R.color.secondary_text), false).apply {
             maxLines = 1
             ellipsize = TextUtils.TruncateAt.END
+            setPadding(dp(2), 0, 0, 0)
+            importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
+            setOnClickListener(openClick)
         }
-        info.addView(titleView, LinearLayout.LayoutParams(MATCH, WRAP))
-        info.addView(label(date, 12f, color(R.color.secondary_text), false), LinearLayout.LayoutParams(MATCH, WRAP))
-        infoRow.addView(info, LinearLayout.LayoutParams(0, WRAP, 1f))
+        infoRow.addView(dateView, LinearLayout.LayoutParams(0, WRAP, 1f))
 
         val menuButton = ImageView(this).apply {
             setImageResource(R.drawable.ic_more_vert)
@@ -403,7 +413,13 @@ class MainActivity : ComponentActivity() {
             }
         }
         val menuSize = dp(AccessibilityHelper.MIN_TOUCH_TARGET_DP)
-        infoRow.addView(menuButton, LinearLayout.LayoutParams(menuSize, menuSize))
+        infoRow.addView(
+            menuButton,
+            LinearLayout.LayoutParams(menuSize, menuSize).apply {
+                topMargin = -dp(14)
+                bottomMargin = -dp(18)
+            }
+        )
         column.addView(infoRow, LinearLayout.LayoutParams(MATCH, WRAP))
         return column
     }
@@ -637,7 +653,7 @@ class MainActivity : ComponentActivity() {
     companion object {
         private const val MATCH = ViewGroup.LayoutParams.MATCH_PARENT
         private const val WRAP = ViewGroup.LayoutParams.WRAP_CONTENT
-        private const val RECENT_LIMIT = 4
+        private const val COLUMNS = 3
         private const val MENU_RENAME = 1
         private const val MENU_DUPLICATE = 2
         private const val MENU_DELETE = 3
