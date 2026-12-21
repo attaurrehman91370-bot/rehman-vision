@@ -1457,6 +1457,7 @@ class EditorActivity : Activity() {
             if (contrast != 100) videoEffects.add(Contrast(((contrast - 100) / 100f).coerceIn(-1f, 1f)))
         }
 
+        val overlayBlendMode = toolSettings.optString("overlay.blend_mode", "Normal")
         val overlays = mutableListOf<androidx.media3.effect.TextureOverlay>()
         val stickerText = when (toolSettings.optString("overlay.sticker", "None")) { "Star" -> "⭐"; "Heart" -> "❤️"; "Fire" -> "🔥"; "Sparkle" -> "✨"; else -> "" }
         if (stickerText.isNotEmpty()) {
@@ -1580,7 +1581,6 @@ class EditorActivity : Activity() {
             mkdirs()
         }
         val reverseClip = toolSettings.optBoolean("edit.reverse_clip", false)
-        val overlayBlendMode = toolSettings.optString("overlay.blend_mode", "Normal")
         val overlayBlendBitmap = if (overlayBlendMode != "Normal") overlayUri?.takeIf {
             (contentResolver.getType(Uri.parse(it)) ?: "").startsWith("image/")
         }?.let { raw -> runCatching { contentResolver.openInputStream(Uri.parse(raw))?.use { BitmapFactory.decodeStream(it, null, BitmapFactory.Options().apply { inSampleSize = 2 }) } }.getOrNull() } else null
