@@ -62,6 +62,7 @@ class MainActivity : ComponentActivity() {
     private var tab = Tab.PROJECTS
     private var openProject: Project? = null
     private var editorReturnProjectId: String? = null
+    private val selectedRecentIds = linkedSetOf<String>()
 
     private var insetLeft = 0
     private var insetTop = 0
@@ -239,7 +240,25 @@ class MainActivity : ComponentActivity() {
         val headerTitle = label(getString(R.string.recent_projects), 18f, Color.WHITE, true)
         ViewCompat.setAccessibilityHeading(headerTitle, true)
         header.addView(headerTitle, LinearLayout.LayoutParams(0, WRAP, 1f))
-        if (projects.isNotEmpty()) {
+        if (tab == Tab.RECENT && projects.isNotEmpty()) {
+            val selectAll = label("Select All", 14f, color(R.color.secondary_text), false).apply {
+                gravity = Gravity.CENTER
+                minHeight = dp(AccessibilityHelper.MIN_TOUCH_TARGET_DP)
+                minWidth = dp(80)
+                isClickable = true
+                isFocusable = true
+                contentDescription = "Select all recent projects"
+                setOnClickListener {
+                    AccessibilityHelper.tick(this)
+                    selectedRecentIds.clear()
+                    selectedRecentIds.addAll(projects.map { it.id })
+                    render()
+                    AccessibilityHelper.announce(root, "All recent projects selected")
+                }
+            }
+            header.addView(selectAll, LinearLayout.LayoutParams(WRAP, WRAP))
+        }
+        if (projects.isNotEmpty() && tab == Tab.PROJECTS) {
             val seeAll = label(getString(R.string.see_all), 14f, color(R.color.secondary_text), false).apply {
                 gravity = Gravity.CENTER_VERTICAL or Gravity.END
                 minHeight = dp(AccessibilityHelper.MIN_TOUCH_TARGET_DP)
@@ -288,6 +307,35 @@ class MainActivity : ComponentActivity() {
             }
             scroll.addView(body, FrameLayout.LayoutParams(MATCH, WRAP))
             page.addView(scroll, LinearLayout.LayoutParams(MATCH, 0, 1f))
+        }
+        if (tab == Tab.RECENT && selectedRecentIds.isNotEmpty()) {
+            val deleteAll = Button(this).apply {
+                text = "Delete All"
+                contentDescription = "Delete all selected recent projects"
+                isAllCaps = false
+                minHeight = dp(52)
+                minWidth = dp(120)
+                setTextColor(Color.WHITE)
+                background = rounded(color(R.color.button_matte), 12)
+                setOnClickListener {
+                    AccessibilityHelper.tick(this)
+                    AlertDialog.Builder(this@MainActivity)
+                        .setTitle("Delete all recent projects?")
+                        .setMessage("This will permanently delete all selected recent project records.")
+                        .setPositiveButton("Delete All") { _, _ ->
+                            store.deleteAll()
+                            selectedRecentIds.clear()
+                            render()
+                            AccessibilityHelper.announce(root, "All recent projects deleted")
+                        }
+                        .setNegativeButton(R.string.cancel, null)
+                        .show()
+                }
+            }
+            page.addView(deleteAll, LinearLayout.LayoutParams(WRAP, dp(52)).apply {
+                gravity = Gravity.END
+                setMargins(0, dp(8), dp(20), dp(12))
+            })
         }
         return page
     }
@@ -362,7 +410,11 @@ class MainActivity : ComponentActivity() {
             }
             isClickable = true
             isFocusable = true
-            contentDescription = getString(R.string.project_desc, project.title, duration, date)
+            contentDescription = if (tab == Tab.RECENT) "Recent project, last modified $date" else getString(R.string.project_desc, project.title, duration, date)
+            setOnLongClickListener {
+                showDeleteDialog(project)
+                true
+            }
             setOnClickListener {
                 AccessibilityHelper.tick(this)
                 openInEditor(project)
@@ -387,6 +439,7 @@ class MainActivity : ComponentActivity() {
             setPadding(dp(6), dp(2), dp(6), dp(2))
             importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
         }
+        pill.visibility = if (tab == Tab.RECENT) View.GONE else View.VISIBLE
         thumb.addView(
             pill,
             FrameLayout.LayoutParams(WRAP, WRAP, Gravity.BOTTOM or Gravity.END).apply {
@@ -406,6 +459,7 @@ class MainActivity : ComponentActivity() {
             importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
             setOnClickListener(openClick)
         }
+        titleView.visibility = if (tab == Tab.RECENT) View.GONE else View.VISIBLE
         column.addView(titleView, LinearLayout.LayoutParams(MATCH, WRAP))
 
         val infoRow = LinearLayout(this).apply {
