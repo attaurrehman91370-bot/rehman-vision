@@ -1344,10 +1344,7 @@ class EditorActivity : Activity() {
         output: MutableList<EditedMediaItem>
     ) {
         val retriever = MediaMetadataRetriever()
-        val frameDirectory = File(cacheDir, "processed_export_frames").apply {
-            if (exists()) deleteRecursively()
-            mkdirs()
-        }
+        val frameDirectory = File(cacheDir, "processed_export_frames").apply { mkdirs() }
         try {
             retriever.setDataSource(this, uri)
             val stepMs = 100L
@@ -1386,7 +1383,7 @@ class EditorActivity : Activity() {
                             if (overlayBitmap !== overlay) overlayBitmap.recycle()
                         }
                     }
-                    val frameFile = File(frameDirectory, "frame_${index.toString().padStart(6, '0')}.jpg")
+                    val frameFile = File(frameDirectory, "clip_${startMs}_${endMs}_frame_${index.toString().padStart(6, '0')}.jpg")
                     FileOutputStream(frameFile).use { stream ->
                         if (!frame.compress(Bitmap.CompressFormat.JPEG, 88, stream)) {
                             throw IllegalStateException("Could not write a processed video frame.")
@@ -1469,7 +1466,7 @@ class EditorActivity : Activity() {
             val stickerSettings = OverlaySettings.Builder().setScale(0.18f, 0.18f).setOverlayFrameAnchor(0.08f, 0.08f).build()
             overlays.add(BitmapOverlay.createStaticBitmapOverlay(stickerBitmap, stickerSettings))
         }
-        overlayUri?.let { raw ->
+        overlayUri?.takeIf { overlayBlendMode == "Normal" }?.let { raw ->
             val bitmap = if (toolSettings.optBoolean("overlay.remove_background", false) && backgroundRemovalUri == raw) backgroundRemovedBitmap else runCatching {
                 contentResolver.openInputStream(Uri.parse(raw))?.use {
                     android.graphics.BitmapFactory.decodeStream(it, null, android.graphics.BitmapFactory.Options().apply { inSampleSize = 2 })
@@ -1578,12 +1575,22 @@ class EditorActivity : Activity() {
         val fxBitmap = if (fxPreset == "Fade" || fxPreset == "Flash") {
             Bitmap.createBitmap(1080, 1920, Bitmap.Config.ARGB_8888).also { Canvas(it).drawColor(if (fxPreset == "Fade") Color.BLACK else Color.WHITE) }
         } else null
+        val processedFramesDirectory = File(cacheDir, "processed_export_frames").apply {
+            if (exists()) deleteRecursively()
+            mkdirs()
+        }
+        val reverseClip = toolSettings.optBoolean("edit.reverse_clip", false)
+        val overlayBlendMode = toolSettings.optString("overlay.blend_mode", "Normal")
+        val overlayBlendBitmap = if (overlayBlendMode != "Normal") overlayUri?.takeIf {
+            (contentResolver.getType(Uri.parse(it)) ?: "").startsWith("image/")
+        }?.let { raw -> runCatching { contentResolver.openInputStream(Uri.parse(raw))?.use { BitmapFactory.decodeStream(it) } }.getOrNull() } else null
         val videoItems = mutableListOf<EditedMediaItem>()
         var videoTotalDurationMs = 0L
         var sequenceOffsetMs = 0L
         mediaSources.forEachIndexed { mediaIndex, raw ->
             val uri = Uri.parse(raw)
             val isVideo = contentResolver.getType(uri)?.startsWith("video/") == true
+            val useFramePipeline = isVideo && (reverseClip || (overlayBlendBitmap != null && overlayBlendMode != "Normal"))
             val duration = if (isVideo) {
                 if (raw == sourceVideo) firstVideoDuration else runCatching {
                     MediaMetadataRetriever().let { retriever ->
@@ -1705,7 +1712,7 @@ class EditorActivity : Activity() {
                         }
                     })))
                 }
-                val speedPair = if (isVideo && (playbackSpeed != 1f || toolSettings.optString("speed.speed_curve", "None") != "None") && !audioMuted && hasSourceAudio) {
+                val speedPair = if (isVideo && !useFramePipeline && (playbackSpeed != 1f || toolSettings.optString("speed.speed_curve", "None") != "None") && !audioMuted && hasSourceAudio) {
                     Effects.createExperimentalSpeedChangingEffect(object : SpeedProvider {
                         override fun getSpeed(timeUs: Long):Float {
                             val base=playbackSpeed.coerceIn(0.2f,8f)
@@ -1720,13 +1727,19 @@ class EditorActivity : Activity() {
                     })
                 } else null
                 if (speedPair != null) segmentEffects.add(speedPair.second)
-                if (isVideo && playbackSpeed != 1f && (audioMuted || !hasSourceAudio)) segmentEffects.add(SpeedChangeEffect(playbackSpeed.coerceIn(0.2f, 8f)))
-                val item = EditedMediaItem.Builder(mediaBuilder.build())
-                    .setFrameRate(30)
-                    .setRemoveAudio(isVideo && audioMuted)
-                    .setEffects(Effects(speedPair?.let { listOf(it.first) }.orEmpty(), segmentEffects))
-                    .build()
-                videoItems.add(item)
+                if (isVideo && !useFramePipeline && playbackSpeed != 1f && (audioMuted || !hasSourceAudio)) segmentEffects.add(SpeedChangeEffect(playbackSpeed.coerceIn(0.2f, 8f)))
+                if (useFramePipeline) {
+                    appendProcessedVideoFrames(uri, segmentStart, segmentEnd, reverseClip, overlayBlendMode,
+                        overlayBlendBitmap, toolSettings.optInt("overlay.opacity", 100), segmentEffects,
+                        playbackSpeed, videoItems)
+                } else {
+                    val item = EditedMediaItem.Builder(mediaBuilder.build())
+                        .setFrameRate(30)
+                        .setRemoveAudio(isVideo && audioMuted)
+                        .setEffects(Effects(speedPair?.let { listOf(it.first) }.orEmpty(), segmentEffects))
+                        .build()
+                    videoItems.add(item)
+                }
             }
             sequenceOffsetMs += ((clipEnd - clipStart) / playbackSpeed.coerceIn(0.2f, 8f)).toLong()
         }
