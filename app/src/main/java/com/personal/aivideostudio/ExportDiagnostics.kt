@@ -61,5 +61,41 @@ internal object ExportDiagnostics {
         target.writeText(report)
     }
 
+    fun capturePreviousProcessExit(context: Context) {
+        if (Build.VERSION.SDK_INT < 30) return
+        try {
+            val manager = context.getSystemService(Context.ACTIVITY_SERVICE) as ActivityManager
+            val exit = manager.getHistoricalProcessExitReasons(context.packageName, 0, 8)
+                .firstOrNull {
+                    it.reason == android.app.ApplicationExitInfo.REASON_CRASH_NATIVE ||
+                        it.reason == android.app.ApplicationExitInfo.REASON_CRASH ||
+                        it.reason == android.app.ApplicationExitInfo.REASON_LOW_MEMORY ||
+                        it.reason == android.app.ApplicationExitInfo.REASON_ANR
+                } ?: return
+            val trace = runCatching {
+                exit.traceInputStream?.use { input ->
+                    val buffer = ByteArray(65_536)
+                    val count = input.read(buffer)
+                    if (count > 0) String(buffer, 0, count, Charsets.UTF_8) else ""
+                }.orEmpty()
+            }.getOrDefault("")
+            val target = lastLog(context)
+            target.appendText(buildString {
+                appendLine()
+                appendLine("Previous process exit captured on next launch")
+                appendLine("Exit timestamp: ${exit.timestamp}")
+                appendLine("Exit reason: ${exit.reason}")
+                appendLine("Description: ${exit.description ?: "(none)"}")
+                appendLine("Importance: ${exit.importance}")
+                if (trace.isNotBlank()) {
+                    appendLine("System trace:")
+                    appendLine(trace)
+                }
+            })
+        } catch (failure: Throwable) {
+            runCatching { write(context, "PREVIOUS PROCESS EXIT CAPTURE", failure) }
+        }
+    }
+
     fun lastLog(context: Context): File = File(context.filesDir, "export_crash_log.txt")
 }
