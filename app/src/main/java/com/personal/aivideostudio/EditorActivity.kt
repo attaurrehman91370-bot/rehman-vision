@@ -48,6 +48,7 @@ import androidx.media3.common.audio.GainProcessor
 import androidx.media3.common.audio.SonicAudioProcessor
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.effect.BitmapOverlay
+import androidx.media3.effect.AlphaScale
 import androidx.media3.effect.Contrast
 import androidx.media3.effect.GaussianBlur
 import androidx.media3.effect.HslAdjustment
@@ -1192,6 +1193,25 @@ class EditorActivity : Activity() {
         }
         val videoSequence = EditedMediaItemSequence.Builder(videoItems).build()
         val sequences = mutableListOf(videoSequence)
+        overlayUri?.let { raw ->
+            val overlay = Uri.parse(raw)
+            if (contentResolver.getType(overlay)?.startsWith("video/") == true) {
+                val overlayDuration = mediaDurationMs(overlay).coerceAtLeast(1L)
+                val overlayEnd = minOf(overlayDuration, videoTotalDurationMs.coerceAtLeast(1L))
+                val overlayMedia = MediaItem.Builder().setUri(overlay).setClippingConfiguration(
+                    MediaItem.ClippingConfiguration.Builder().setStartPositionMs(0).setEndPositionMs(overlayEnd).build()
+                ).build()
+                val overlayTransform = object : MatrixTransformation {
+                    override fun getMatrix(presentationTimeUs: Long): Matrix = Matrix().apply {
+                        setScale(0.45f, 0.45f)
+                        postTranslate(0.25f, 0.25f)
+                    }
+                }
+                val overlayEffects = Effects(emptyList(), listOf(overlayTransform, AlphaScale(toolSettings.optInt("overlay.opacity", 100).coerceIn(0, 100) / 100f)))
+                val overlayItem = EditedMediaItem.Builder(overlayMedia).setRemoveAudio(true).setEffects(overlayEffects).build()
+                sequences.add(EditedMediaItemSequence.Builder(overlayItem).setIsLooping(overlayDuration < videoTotalDurationMs).build())
+            }
+        }
         fun buildAudioSequence(rawUri: String, looping: Boolean): EditedMediaItemSequence {
             val audioMediaBuilder = MediaItem.Builder().setUri(Uri.parse(rawUri))
             if (videoTotalDurationMs > 0L) {
