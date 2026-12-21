@@ -1,0 +1,5 @@
+<resources>
+    <!-- Accessibility token: every interactive element must be at least this size. -->
+    <dimen name="min_touch_target">48dp</dimen>
+    <dimen name="screen_padding">24dp</dimen>
+</resources>

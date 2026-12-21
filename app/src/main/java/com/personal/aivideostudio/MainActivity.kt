@@ -5,7 +5,6 @@ import android.graphics.Color
 import android.graphics.drawable.GradientDrawable
 import android.os.Build
 import android.os.Bundle
-import android.view.HapticFeedbackConstants
 import android.view.View
 import android.view.ViewGroup
 import android.view.WindowManager
@@ -15,6 +14,7 @@ import android.widget.TextView
 import androidx.core.view.ViewCompat
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
+import com.personal.aivideostudio.ui.AccessibilityHelper
 
 class MainActivity : Activity() {
 
@@ -26,10 +26,6 @@ class MainActivity : Activity() {
 
     private lateinit var screenContainer: LinearLayout
     private var currentScreen = Screen.HOME
-
-    companion object {
-        private const val MIN_TOUCH_TARGET_DP = 48
-    }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -141,7 +137,7 @@ class MainActivity : Activity() {
             }
         }
 
-        screenContainer.announceForAccessibility(titleText)
+        AccessibilityHelper.announce(screenContainer, titleText)
     }
 
     private fun addActionButton(
@@ -153,8 +149,8 @@ class MainActivity : Activity() {
             text = getString(labelResource)
             contentDescription = accessibilityLabel
             isAllCaps = false
-            minHeight = dp(MIN_TOUCH_TARGET_DP)
-            minWidth = dp(MIN_TOUCH_TARGET_DP)
+            minHeight = dp(AccessibilityHelper.MIN_TOUCH_TARGET_DP)
+            minWidth = dp(AccessibilityHelper.MIN_TOUCH_TARGET_DP)
             setTextColor(Color.WHITE)
             background = GradientDrawable().apply {
                 setColor(Color.BLACK)
@@ -162,14 +158,14 @@ class MainActivity : Activity() {
                 cornerRadius = dp(8).toFloat()
             }
             setOnClickListener {
-                performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
+                AccessibilityHelper.tick(this)
                 action()
             }
         }
 
         val params = LinearLayout.LayoutParams(
             ViewGroup.LayoutParams.MATCH_PARENT,
-            dp(MIN_TOUCH_TARGET_DP)
+            dp(AccessibilityHelper.MIN_TOUCH_TARGET_DP)
         )
         params.topMargin = dp(12)
         screenContainer.addView(button, params)
