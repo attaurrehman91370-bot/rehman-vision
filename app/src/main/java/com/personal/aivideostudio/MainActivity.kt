@@ -1083,6 +1083,22 @@ class MainActivity : ComponentActivity() {
         page.addView(settingsInfoRow("App name", "Vision Craft Studio"))
         page.addView(settingsInfoRow("Version", "${BuildConfig.VERSION_NAME}  ·  Code ${BuildConfig.VERSION_CODE}"))
         page.addView(settingsInfoRow("Package ID", "com.personal.aivideostudio"))
+        page.addView(settingsButton("Share Export Diagnostic Log", "Share the latest saved export failure report") {
+            val report = File(filesDir, "export_crash_log.txt")
+            if (!report.exists() || report.length() == 0L) {
+                AccessibilityHelper.announce(root, "No export diagnostic log is available.")
+            } else {
+                runCatching {
+                    val uri = androidx.core.content.FileProvider.getUriForFile(this, "$packageName.fileprovider", report)
+                    val share = Intent(Intent.ACTION_SEND).apply {
+                        type = "text/plain"
+                        putExtra(Intent.EXTRA_STREAM, uri)
+                        addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                    }
+                    startActivity(Intent.createChooser(share, "Share export diagnostic log"))
+                }.onFailure { AccessibilityHelper.announce(root, "Could not share export diagnostic log.") }
+            }
+        }, LinearLayout.LayoutParams(MATCH, dp(48)).apply { topMargin = dp(6) })
         page.addView(settingsButton("Check for App Updates", "Check for a newer app version") { checkForAppUpdate() }, LinearLayout.LayoutParams(MATCH, dp(48)).apply { topMargin = dp(6) })
 
         scroll.addView(page, ViewGroup.LayoutParams(MATCH, WRAP))
