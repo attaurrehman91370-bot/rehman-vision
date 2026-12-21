@@ -128,14 +128,14 @@ class MediaImportActivity : ComponentActivity() {
         if (Build.VERSION.SDK_INT >= 34) {
             root.addView(button("Manage Selected Media", "Manage Android photo and video access") {
                 runCatching { startActivity(Intent(android.provider.Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:$packageName"))) }
-            }, LinearLayout.LayoutParams(-1, dp(44)).apply { bottomMargin = dp(4) })
+            }, LinearLayout.LayoutParams(-1, dp(48)).apply { bottomMargin = dp(4) })
         }
         val filters = LinearLayout(this).apply { gravity = Gravity.CENTER; orientation = LinearLayout.HORIZONTAL }
         listOf("All", "Videos", "Images").forEach { filter ->
             filters.addView(button(filter, "Show $filter") {
                 activeFilter = filter
                 refreshGrid()
-            }, LinearLayout.LayoutParams(0, dp(44), 1f).apply { rightMargin = dp(4) })
+            }, LinearLayout.LayoutParams(0, dp(48), 1f).apply { rightMargin = dp(4) })
         }
         root.addView(filters)
         val albumScroll = HorizontalScrollView(this).apply { isHorizontalScrollBarEnabled = false }
@@ -248,8 +248,8 @@ class MediaImportActivity : ComponentActivity() {
         val row = scroll.getChildAt(0) as? LinearLayout ?: return
         row.removeAllViews()
         val albums = listOf("All Albums") + allItems.map { it.album }.distinct().sorted()
-        row.addView(button("Albums  ▦", "Open album grid") { showAlbumGrid(albums) }, LinearLayout.LayoutParams(-2, dp(42)).apply { rightMargin = dp(6) })
-        row.addView(button(activeAlbum, "Current album filter: $activeAlbum") { showAlbumGrid(albums) }, LinearLayout.LayoutParams(-2, dp(42)))
+        row.addView(button("Albums  ▦", "Open album grid") { showAlbumGrid(albums) }, LinearLayout.LayoutParams(-2, dp(48)).apply { rightMargin = dp(6) })
+        row.addView(button(activeAlbum, "Current album filter: $activeAlbum") { showAlbumGrid(albums) }, LinearLayout.LayoutParams(-2, dp(48)))
     }
 
     private fun showAlbumGrid(albums: List<String>) {
