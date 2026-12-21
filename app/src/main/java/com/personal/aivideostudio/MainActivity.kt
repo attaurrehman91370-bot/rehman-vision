@@ -13,6 +13,7 @@ import android.widget.FrameLayout
 import android.widget.HorizontalScrollView
 import android.widget.LinearLayout
 import android.widget.SeekBar
+import android.widget.ScrollView
 import android.widget.TextView
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
@@ -31,7 +32,8 @@ class MainActivity : Activity() {
     private var rotation = 0
     private var opacity = 100
     private var step = 1
-    private var sheet: LinearLayout? = null
+    private var sheet: View? = null
+    private var selectedEasing = "Linear"
     private val frames = mutableListOf<Frame>()
     private val undo = ArrayDeque<State>()
     private val redo = ArrayDeque<State>()
@@ -190,7 +192,7 @@ class MainActivity : Activity() {
             gravity=Gravity.CENTER
             listOf("Linear","Ease In","Ease Out").forEach { e -> addView(button(e,"$e interpolation"){setEasing(e)},lp(dp(88),dp(38))) }
         },lp(-1,dp(40)))
-        sheet=p
+        sheet=ScrollView(this).apply { isFillViewport = true; addView(p) }
         render()
     }
 
@@ -201,8 +203,8 @@ class MainActivity : Activity() {
         box.addView(SeekBar(this).apply {
             this.max=max-min; progress=value-min; contentDescription="$name slider"
             setOnSeekBarChangeListener(object:SeekBar.OnSeekBarChangeListener {
-                override fun onProgressChanged(s:SeekBar?,v:Int,user:Boolean) { if(user){saveSnapshot();change(min+v);readout.text="$name: "+(min+v)+unit;applyTransform();announce("$name "+(min+v)+unit)} }
-                override fun onStartTrackingTouch(s:SeekBar?) {}
+                override fun onProgressChanged(s:SeekBar?,v:Int,user:Boolean) { if(user){change(min+v);readout.text="$name: "+(min+v)+unit;applyTransform();announce("$name "+(min+v)+unit)} }
+                override fun onStartTrackingTouch(s:SeekBar?) { saveSnapshot() }
                 override fun onStopTrackingTouch(s:SeekBar?) { saveDraft() }
             })
         },lp(-1,dp(30)))
@@ -218,7 +220,7 @@ class MainActivity : Activity() {
     private fun toggleFrame(){
         saveSnapshot()
         val index=frames.indexOfFirst{it.time==playhead}
-        if(index>=0) frames.removeAt(index) else frames.add(Frame(playhead,scale,xPos,yPos,rotation,opacity,"Linear"))
+        if(index>=0) frames.removeAt(index) else frames.add(Frame(playhead,scale,xPos,yPos,rotation,opacity,selectedEasing))
         frames.sortBy{it.time};saveDraft();announce(if(index>=0)"Keyframe removed" else "Keyframe added");refreshSheet()
     }
     private fun seekFrame(direction:Int){
@@ -227,6 +229,7 @@ class MainActivity : Activity() {
         playhead=f.time;scale=f.zoom;xPos=f.x;yPos=f.y;rotation=f.rotation;opacity=f.opacity;applyTransform();refreshSheet()
     }
     private fun setEasing(e:String){
+        selectedEasing=e
         val i=frames.indexOfFirst{it.time==playhead}
         if(i>=0) frames[i]=frames[i].copy(easing=e)
         saveDraft();announce("$e interpolation selected")
@@ -242,11 +245,11 @@ class MainActivity : Activity() {
     private fun saveDraft(){
         val a=JSONArray()
         frames.forEach{a.put(JSONObject().put("timeMs",it.time).put("scale",it.zoom).put("posX",it.x).put("posY",it.y).put("rotation",it.rotation).put("opacity",it.opacity).put("easing",it.easing))}
-        getSharedPreferences("vcs_editor_draft",MODE_PRIVATE).edit().putString("keyframes",a.toString()).putLong("playhead",playhead).putInt("scale",scale).putInt("x",xPos).putInt("y",yPos).putInt("rotation",rotation).putInt("opacity",opacity).apply()
+        getSharedPreferences("vcs_editor_draft",MODE_PRIVATE).edit().putString("keyframes",a.toString()).putLong("playhead",playhead).putInt("scale",scale).putInt("x",xPos).putInt("y",yPos).putInt("rotation",rotation).putInt("opacity",opacity).putString("selectedEasing",selectedEasing).apply()
     }
     private fun loadDraft(){
         val p=getSharedPreferences("vcs_editor_draft",MODE_PRIVATE)
-        playhead=p.getLong("playhead",0);scale=p.getInt("scale",100);xPos=p.getInt("x",0);yPos=p.getInt("y",0);rotation=p.getInt("rotation",0);opacity=p.getInt("opacity",100)
+        playhead=p.getLong("playhead",0);scale=p.getInt("scale",100);xPos=p.getInt("x",0);yPos=p.getInt("y",0);rotation=p.getInt("rotation",0);opacity=p.getInt("opacity",100);selectedEasing=p.getString("selectedEasing","Linear") ?: "Linear"
         runCatching{val a=JSONArray(p.getString("keyframes","[]"));for(i in 0 until a.length()){val o=a.getJSONObject(i);frames.add(Frame(o.getLong("timeMs"),o.getInt("scale"),o.getInt("posX"),o.getInt("posY"),o.getInt("rotation"),o.getInt("opacity"),o.optString("easing","Linear")))}}
     }
     private fun button(text:String,desc:String,click:()->Unit)=Button(this).apply{
