@@ -734,10 +734,10 @@ class EditorActivity : Activity() {
         val file=projectMediaFile("voiceover","m4a")
         runCatching{val r=MediaRecorder();r.setAudioSource(MediaRecorder.AudioSource.MIC);r.setOutputFormat(MediaRecorder.OutputFormat.MPEG_4);r.setAudioEncoder(MediaRecorder.AudioEncoder.AAC);r.setAudioEncodingBitRate(128000);r.setAudioSamplingRate(44100);r.setOutputFile(file.absolutePath);r.prepare();r.start();voiceRecorder=r;voiceRecordingFile=file;isVoiceRecording=true;announce("Recording started");recordingMeterTask=object:Runnable{override fun run(){recordingMeter?.progress=runCatching{voiceRecorder?.maxAmplitude?:0}.getOrDefault(0).coerceIn(0,32767);if(isVoiceRecording)recordingHandler.postDelayed(this,120)}};recordingMeterTask?.run();openTool("Audio")}.onFailure{announce("Could not start voice recording: "+(it.message?:"unknown error"))}
     }
-    private fun stopVoiceRecording(){
+    private fun stopVoiceRecording(refreshSheet:Boolean=true){
         val file=voiceRecordingFile;runCatching{voiceRecorder?.stop()}.onFailure{announce("Recording was too short or could not be saved.")};runCatching{recordingNoiseSuppressor?.release()};recordingNoiseSuppressor=null;runCatching{voiceRecorder?.release()};voiceRecorder=null;isVoiceRecording=false;recordingMeterTask?.let{recordingHandler.removeCallbacks(it)}
         if(file!=null&&file.exists()&&file.length()>1024)runCatching{voiceUri=FileProvider.getUriForFile(this,"${packageName}.fileprovider",file).toString();prepareAudioTrack(Uri.parse(voiceUri),true);saveDraft();announce("Voiceover saved to SFX and Voiceover track.")}.onFailure{announce("Voiceover could not be added to timeline.")}else announce("No usable recording was created.")
-        openTool("Audio")
+        if(refreshSheet)openTool("Audio")
     }
     private fun startAutoCaptions(){
         if(checkSelfPermission(Manifest.permission.RECORD_AUDIO)!=PackageManager.PERMISSION_GRANTED){requestPermissions(arrayOf(Manifest.permission.RECORD_AUDIO),8105);return}
@@ -1730,7 +1730,7 @@ class EditorActivity : Activity() {
     private fun dp(v:Int)=(v*resources.displayMetrics.density).toInt()
     private fun clock(ms:Long)=String.format("%02d:%02d.%03d",ms/60000,(ms/1000)%60,ms%1000)
     private fun announce(s:String){root.announceForAccessibility(s)}
-    override fun onPause(){previewPlaying=false;playbackHandler.removeCallbacks(playbackTicker);videoView?.pause();audioPlayer?.pause();voicePlayer?.pause();playButton?.text="▶";playButton?.contentDescription="Play preview";saveDraft();super.onPause()}
-    override fun onDestroy(){playbackHandler.removeCallbacks(playbackTicker);exportProgressHandler.removeCallbacks(exportProgressTask);activeTransformer?.cancel();videoView?.stopPlayback();videoView=null;audioPlayer?.release();audioPlayer=null;voicePlayer?.release();voicePlayer=null;runCatching{recordingNoiseSuppressor?.release()};recordingNoiseSuppressor=null;runCatching{voiceRecorder?.release()};voiceRecorder=null;speechRecognizer?.destroy();speechRecognizer=null;recordingHandler.removeCallbacksAndMessages(null);super.onDestroy()}
+    override fun onPause(){if(isVoiceRecording)stopVoiceRecording(false);previewPlaying=false;playbackHandler.removeCallbacks(playbackTicker);videoView?.pause();audioPlayer?.pause();voicePlayer?.pause();playButton?.text="▶";playButton?.contentDescription="Play preview";saveDraft();super.onPause()}
+    override fun onDestroy(){if(isVoiceRecording)stopVoiceRecording(false);shakeAnimator?.cancel();playbackHandler.removeCallbacks(playbackTicker);exportProgressHandler.removeCallbacks(exportProgressTask);activeTransformer?.cancel();videoView?.stopPlayback();videoView=null;audioPlayer?.release();audioPlayer=null;voicePlayer?.release();voicePlayer=null;runCatching{recordingNoiseSuppressor?.release()};recordingNoiseSuppressor=null;runCatching{voiceRecorder?.release()};voiceRecorder=null;speechRecognizer?.destroy();speechRecognizer=null;recordingHandler.removeCallbacksAndMessages(null);super.onDestroy()}
     override fun onBackPressed(){if(sheet!=null)closeSheet()else{saveDraft();super.onBackPressed()}}
 }
