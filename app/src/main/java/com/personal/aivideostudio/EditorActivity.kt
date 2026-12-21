@@ -385,7 +385,6 @@ class EditorActivity : Activity() {
         super.onCreate(savedInstanceState)
         ExportDiagnostics.install(this)
         val previousProcessFailureDetected = ExportDiagnostics.capturePreviousProcessExit(this)
-        registerAudioInterruptionReceiver()
         window.statusBarColor = bg
         window.navigationBarColor = bg
         WindowCompat.setDecorFitsSystemWindows(window, false)
@@ -401,6 +400,7 @@ class EditorActivity : Activity() {
             setPadding(dp(8), dp(6), dp(8), dp(6))
         }
         setContentView(root)
+        registerAudioInterruptionReceiver()
         ViewCompat.setOnApplyWindowInsetsListener(root) { v, ins ->
             val b = ins.getInsets(WindowInsetsCompat.Type.systemBars())
             v.setPadding(dp(8)+b.left, dp(6)+b.top, dp(8)+b.right, dp(6)+b.bottom)
@@ -1883,6 +1883,7 @@ class EditorActivity : Activity() {
     private var previewDecodersReleasedForExport = false
 
     private fun releasePreviewDecodersForExport() {
+        abandonPreviewAudioFocus()
         previewPlaying = false
         playbackHandler.removeCallbacks(playbackTicker)
         videoView?.let { runCatching { it.pause(); it.stopPlayback() } }
@@ -3209,7 +3210,7 @@ class EditorActivity : Activity() {
         if (noisyReceiverRegistered) return
         try {
             val filter = android.content.IntentFilter(android.media.AudioManager.ACTION_AUDIO_BECOMING_NOISY)
-            if (Build.VERSION.SDK_INT >= 33) registerReceiver(noisyReceiver, filter, RECEIVER_NOT_EXPORTED)
+            if (Build.VERSION.SDK_INT >= 33) registerReceiver(noisyReceiver, filter, android.content.Context.RECEIVER_NOT_EXPORTED)
             else @Suppress("DEPRECATION") registerReceiver(noisyReceiver, filter)
             noisyReceiverRegistered = true
         } catch (failure: Throwable) {
@@ -3255,6 +3256,7 @@ class EditorActivity : Activity() {
     private fun pausePreviewForAudioInterruption(reason: String) {
         if (!previewPlaying) return
         previewPlaying = false
+        abandonPreviewAudioFocus()
         playbackHandler.removeCallbacks(playbackTicker)
         videoView?.pause()
         videoPlayer?.pause()
