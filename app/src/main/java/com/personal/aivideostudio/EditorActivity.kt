@@ -690,8 +690,10 @@ class EditorActivity : Activity() {
             addView(panel)
         }
         attachSheetToEditor()
-        panel.getChildAt(0)?.requestFocus()
-        panel.getChildAt(0)?.sendAccessibilityEvent(android.view.accessibility.AccessibilityEvent.TYPE_VIEW_FOCUSED)
+        val header = panel.getChildAt(0) as? ViewGroup
+        val firstControl = header?.getChildAt(0) ?: panel.getChildAt(0)
+        firstControl?.requestFocus()
+        firstControl?.sendAccessibilityEvent(android.view.accessibility.AccessibilityEvent.TYPE_VIEW_FOCUSED)
     }
 
     private fun settingKey(tool:String,name:String)=tool.lowercase().replace(" ","_")+"."+name.lowercase().replace(" ","_").replace("/","_")
@@ -2244,7 +2246,12 @@ class EditorActivity : Activity() {
 
     private fun openSheet() {
         sheetTriggerLabel="Keyframe ◇";activeToolName="Keyframe"
-        sheet?.let { (it.parent as? ViewGroup)?.removeView(it); sheet=null; render(); return }
+        sheet?.let {
+            (it.parent as? ViewGroup)?.removeView(it)
+            sheet=null
+            val editorFrame = root.getChildAt(0) as? FrameLayout
+            editorFrame?.getChildAt(0)?.importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_AUTO
+        }
         val p=LinearLayout(this).apply { orientation=LinearLayout.VERTICAL; setPadding(dp(7),dp(5),dp(7),dp(5)); setBackgroundColor(bg) }
         p.addView(LinearLayout(this).apply {
             gravity=Gravity.CENTER_VERTICAL
@@ -2281,8 +2288,10 @@ class EditorActivity : Activity() {
             addView(p)
         }
         attachSheetToEditor()
-        p.getChildAt(0)?.requestFocus()
-        p.getChildAt(0)?.sendAccessibilityEvent(android.view.accessibility.AccessibilityEvent.TYPE_VIEW_FOCUSED)
+        val header = p.getChildAt(0) as? ViewGroup
+        val firstControl = header?.getChildAt(0) ?: p.getChildAt(0)
+        firstControl?.requestFocus()
+        firstControl?.sendAccessibilityEvent(android.view.accessibility.AccessibilityEvent.TYPE_VIEW_FOCUSED)
     }
 
     private fun control(name:String,value:Int,unit:String,min:Int,max:Int,change:(Int)->Unit):View {
@@ -2791,19 +2800,31 @@ class EditorActivity : Activity() {
     private fun saveDraft(){
         val a=JSONArray()
         frames.forEach{a.put(JSONObject().put("timeMs",it.time).put("scale",it.zoom).put("posX",it.x).put("posY",it.y).put("rotation",it.rotation).put("opacity",it.opacity).put("easing",it.easing))}
-        draftPreferences().edit().putString("keyframes",a.toString()).putLong("playhead",playhead).putInt("scale",scale).putInt("x",xPos).putInt("y",yPos).putInt("rotation",rotation).putInt("opacity",opacity).putString("selectedEasing",selectedEasing).putInt("trimStartMs",trimStartMs).putInt("trimEndMs",trimEndMs).putFloat("playbackSpeed",playbackSpeed).putFloat("audioVolume",audioVolume).putBoolean("audioMuted",audioMuted).putString("audioUri",audioUri).putString("voiceUri",voiceUri).putString("exportResolution",exportResolution).putInt("exportFrameRate",exportFrameRate).putString("exportQuality",exportQuality).putFloat("voiceVolume",voiceVolume).putLong("audioStartMs",audioStartMs).putLong("voiceStartMs",voiceStartMs).putString("sfxUri",sfxUri).putFloat("sfxVolume",sfxVolume).putLong("sfxStartMs",sfxStartMs).putString("overlayUri",overlayUri).putString("textOverlay",textOverlay).putInt("textSizeSp",textSizeSp).putString("aspectRatio",aspectRatio).putString("filterPreset",filterPreset).putString("fxPreset",fxPreset).putInt("brightness",brightness).putInt("contrast",contrast).putInt("saturation",saturation) .putString("splitMarkers",JSONArray(splitMarkers).toString()).putString("clipTrims",JSONObject().apply { clipTrims.forEach { (key, trim) -> put(key, JSONObject().put("start", trim.startMs).put("end", trim.endMs)) } }.toString()).putString("mediaOrder",JSONArray(previewMediaUris.map { it.toString() }).toString()).putString("clipSplits",JSONObject().apply { clipSplits.forEach { (key, points) -> put(key, JSONArray(points)) } }.toString()).putString("toolSettings",toolSettings.toString()).putString("projectJson",projectJson().toString()).apply()
-        val projectId = intent.getStringExtra(EXTRA_PROJECT_ID)
         val stateJson = projectJson().toString()
+        draftPreferences().edit().putString("keyframes",a.toString()).putLong("playhead",playhead).putInt("scale",scale).putInt("x",xPos).putInt("y",yPos).putInt("rotation",rotation).putInt("opacity",opacity).putString("selectedEasing",selectedEasing).putInt("trimStartMs",trimStartMs).putInt("trimEndMs",trimEndMs).putFloat("playbackSpeed",playbackSpeed).putFloat("audioVolume",audioVolume).putBoolean("audioMuted",audioMuted).putString("audioUri",audioUri).putString("voiceUri",voiceUri).putString("exportResolution",exportResolution).putInt("exportFrameRate",exportFrameRate).putString("exportQuality",exportQuality).putFloat("voiceVolume",voiceVolume).putLong("audioStartMs",audioStartMs).putLong("voiceStartMs",voiceStartMs).putString("sfxUri",sfxUri).putFloat("sfxVolume",sfxVolume).putLong("sfxStartMs",sfxStartMs).putString("overlayUri",overlayUri).putString("textOverlay",textOverlay).putInt("textSizeSp",textSizeSp).putString("aspectRatio",aspectRatio).putString("filterPreset",filterPreset).putString("fxPreset",fxPreset).putInt("brightness",brightness).putInt("contrast",contrast).putInt("saturation",saturation) .putString("splitMarkers",JSONArray(splitMarkers).toString()).putString("clipTrims",JSONObject().apply { clipTrims.forEach { (key, trim) -> put(key, JSONObject().put("start", trim.startMs).put("end", trim.endMs)) } }.toString()).putString("mediaOrder",JSONArray(previewMediaUris.map { it.toString() }).toString()).putString("clipSplits",JSONObject().apply { clipSplits.forEach { (key, points) -> put(key, JSONArray(points)) } }.toString()).putString("toolSettings",toolSettings.toString()).putString("projectJson",stateJson).apply()
+        val projectId = intent.getStringExtra(EXTRA_PROJECT_ID)
         if (!projectId.isNullOrBlank()) {
-            runCatching { ProjectStore(File(filesDir, "projects.json")).updateEditorState(projectId, stateJson) }
             draftWriteHandler.removeCallbacksAndMessages(null)
-            draftWriteHandler.postDelayed({ draftWriteExecutor.execute { runCatching { draftDatabase.save(projectId, 2, stateJson) } } }, 350L)
+            draftWriteHandler.postDelayed({
+                runCatching {
+                    draftWriteExecutor.execute {
+                        runCatching { ProjectStore(File(filesDir, "projects.json")).updateEditorState(projectId, stateJson) }
+                        runCatching { draftDatabase.save(projectId, 2, stateJson) }
+                    }
+                }
+            }, 120L)
         }
         persistDraftUriPermissions()
     }
     private fun persistDraftUriPermissions() {
         val uris = (previewMediaUris.map { it.toString() } + savedMediaOrder + listOfNotNull(audioUri, voiceUri, sfxUri, overlayUri)).distinct()
-        uris.forEach { raw -> runCatching { contentResolver.takePersistableUriPermission(Uri.parse(raw), Intent.FLAG_GRANT_READ_URI_PERMISSION) } }
+        runCatching {
+            draftWriteExecutor.execute {
+                uris.forEach { raw ->
+                    runCatching { contentResolver.takePersistableUriPermission(Uri.parse(raw), Intent.FLAG_GRANT_READ_URI_PERMISSION) }
+                }
+            }
+        }
     }
     private fun draftPreferences() = getSharedPreferences("vcs_editor_draft_"+(intent.getStringExtra(EXTRA_PROJECT_ID) ?: "unsaved"), MODE_PRIVATE)
     private fun loadDraft(){
@@ -2906,7 +2927,20 @@ class EditorActivity : Activity() {
     private fun dp(v:Int)=(v*resources.displayMetrics.density).toInt()
     private fun clock(ms:Long)=String.format("%02d:%02d.%03d",ms/60000,(ms/1000)%60,ms%1000)
     private fun announce(s:String){if(getSharedPreferences("vcs_settings",MODE_PRIVATE).getBoolean("accessibility.announcements",true))root.announceForAccessibility(s)}
-    override fun onPause(){cancelVoiceCountdown();if(isVoiceRecording)stopVoiceRecording(false);saveDraft();val pid=intent.getStringExtra(EXTRA_PROJECT_ID);if(!pid.isNullOrBlank()){val snapshot=projectJson().toString();draftWriteHandler.removeCallbacksAndMessages(null);draftWriteExecutor.execute{runCatching{draftDatabase.save(pid,2,snapshot)}}};previewPlaying=false;playbackHandler.removeCallbacks(playbackTicker);videoView?.pause();audioPlayer?.pause();voicePlayer?.pause();sfxPlayer?.pause();playButton?.text="▶";playButton?.contentDescription="Play preview";saveDraft();super.onPause()}
+    override fun onPause(){
+        cancelVoiceCountdown()
+        if(isVoiceRecording) stopVoiceRecording(false)
+        previewPlaying=false
+        playbackHandler.removeCallbacks(playbackTicker)
+        videoView?.pause()
+        audioPlayer?.pause()
+        voicePlayer?.pause()
+        sfxPlayer?.pause()
+        playButton?.text="▶"
+        playButton?.contentDescription="Play preview"
+        saveDraft()
+        super.onPause()
+    }
     override fun onDestroy(){draftWriteHandler.removeCallbacksAndMessages(null);draftWriteExecutor.execute{runCatching{draftDatabase.close()}};draftWriteExecutor.shutdown();backgroundRemovalExecutor.shutdownNow();previewFrameExecutor.shutdownNow();runCatching{previewFrameRetriever?.release()};previewFrameRetriever=null;previewBlendOverlayBitmap?.let{if(!it.isRecycled)it.recycle()};previewBlendOverlayBitmap=null;cancelVoiceCountdown();if(isVoiceRecording)stopVoiceRecording(false);shakeAnimator?.cancel();playbackHandler.removeCallbacks(playbackTicker);exportProgressHandler.removeCallbacks(exportProgressTask);videoView?.stopPlayback();videoView=null;audioPlayer?.release();audioPlayer=null;voicePlayer?.release();voicePlayer=null;sfxPlayer?.release();sfxPlayer=null;runCatching{recordingNoiseSuppressor?.release()};recordingNoiseSuppressor=null;runCatching{voiceRecorder?.release()};voiceRecorder=null;speechRecognizer?.destroy();speechRecognizer=null;recordingHandler.removeCallbacksAndMessages(null);if(selfieSegmenterLazy.isInitialized())runCatching{selfieSegmenter.close()};backgroundRemovedBitmap?.recycle();super.onDestroy()}
     override fun onBackPressed(){if(sheet!=null)closeSheet()else super.onBackPressed()}
 }
