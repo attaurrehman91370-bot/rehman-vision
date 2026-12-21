@@ -1936,7 +1936,10 @@ class EditorActivity : Activity() {
                         if (type.startsWith("video/")) audioTracks[raw] = hasAudioTrack(uri)
                     }
                     listOfNotNull(audioUri, voiceUri, sfxUri).distinct().forEach { raw ->
-                        audioTracks[raw] = hasAudioTrack(Uri.parse(raw))
+                        val audioContentUri = Uri.parse(raw)
+                        contentResolver.openAssetFileDescriptor(audioContentUri, "r")?.use { }
+                            ?: throw SecurityException("Selected audio file is no longer accessible.")
+                        audioTracks[raw] = hasAudioTrack(audioContentUri)
                     }
                     overlayUri?.let { raw ->
                         val uri = Uri.parse(raw)
