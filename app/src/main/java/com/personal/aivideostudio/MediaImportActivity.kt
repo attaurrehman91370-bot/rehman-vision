@@ -383,10 +383,27 @@ class MediaImportActivity : ComponentActivity() {
     }
 
     private fun loadThumbnail(item: ImportMediaItem): Bitmap? = runCatching {
-        if (Build.VERSION.SDK_INT >= 29) contentResolver.loadThumbnail(item.uri, android.util.Size(dp(160), dp(120)), null)
-        else if (item.isVideo) {
-            MediaMetadataRetriever().let { retriever -> try { retriever.setDataSource(this, item.uri); retriever.getFrameAtTime(0) } finally { retriever.release() } }
-        } else contentResolver.openInputStream(item.uri)?.use { BitmapFactory.decodeStream(it, null, BitmapFactory.Options().apply { inSampleSize = 4 }) }
+        if (Build.VERSION.SDK_INT >= 29) {
+            contentResolver.loadThumbnail(item.uri, android.util.Size(dp(160), dp(120)), null)
+        } else if (item.isVideo) {
+            MediaMetadataRetriever().let { retriever ->
+                try {
+                    retriever.setDataSource(this, item.uri)
+                    if (Build.VERSION.SDK_INT >= 27) retriever.getScaledFrameAtTime(0L, MediaMetadataRetriever.OPTION_CLOSEST_SYNC, dp(160), dp(120))
+                    else retriever.getFrameAtTime(0L)
+                } finally {
+                    retriever.release()
+                }
+            }
+        } else {
+            val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+            contentResolver.openInputStream(item.uri)?.use { BitmapFactory.decodeStream(it, null, bounds) }
+            var sample = 1
+            while (maxOf(bounds.outWidth, bounds.outHeight) / sample > dp(320)) sample *= 2
+            contentResolver.openInputStream(item.uri)?.use {
+                BitmapFactory.decodeStream(it, null, BitmapFactory.Options().apply { inSampleSize = sample })
+            }
+        }
     }.getOrNull()
 
     private fun formatDuration(ms: Long): String = String.format(Locale.US, "%d:%02d", ms / 60000, (ms / 1000) % 60)
