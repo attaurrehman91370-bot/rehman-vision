@@ -330,7 +330,8 @@ class EditorActivity : Activity() {
         }
         scroll.addView(rows)
         addView(scroll,LinearLayout.LayoutParams(-1,0,1f))
-        addView(label("◇  Keyframes: "+frames.size+"     ✂ Splits: "+splitMarkers.size+"     Playhead: "+clock(playhead),11,Color.LTGRAY),lp(-1,dp(25)))
+        val activeSplitCount = previewMediaUris.getOrNull(currentPreviewIndex)?.toString()?.let { clipSplits[it]?.size } ?: splitMarkers.size
+        addView(label("◇  Keyframes: "+frames.size+"     ✂ Splits: "+activeSplitCount+"     Playhead: "+clock(playhead),11,Color.LTGRAY),lp(-1,dp(25)))
     }
     private fun toolbar() = HorizontalScrollView(this).apply {
         isHorizontalScrollBarEnabled=false
@@ -396,11 +397,19 @@ class EditorActivity : Activity() {
                 val localPlayhead = currentPreviewSourceStartMs + ((playhead - currentClipTimelineStartMs).coerceAtLeast(0) * playbackSpeed.coerceIn(0.25f,4f)).toLong()
                 panel.addView(label("Clip ${currentPreviewIndex + 1} · Playhead: " + clock(playhead),12,Color.WHITE))
                 panel.addView(button("Add Split Here","Add split marker to selected clip at playhead") {
+                    if (selectedUri == null || contentResolver.getType(Uri.parse(selectedUri))?.startsWith("video/") != true) {
+                        announce("Split is available for video clips only.")
+                        return@button
+                    }
                     saveSnapshot()
                     if (selectedSplits.none { kotlin.math.abs(it-localPlayhead)<80 }) selectedSplits.add(localPlayhead)
                     selectedSplits.sort();saveDraft();announce("Split marker added to selected clip");openTool("Split")
                 },lp(-1,dp(44)))
                 panel.addView(button("Remove Nearest Split","Remove closest split from selected clip") {
+                    if (selectedUri == null || contentResolver.getType(Uri.parse(selectedUri))?.startsWith("video/") != true) {
+                        announce("Split is available for video clips only.")
+                        return@button
+                    }
                     val n=selectedSplits.minByOrNull { kotlin.math.abs(it-localPlayhead) }
                     if(n!=null){saveSnapshot();selectedSplits.remove(n);saveDraft();openTool("Split")}else announce("No split markers on this clip")
                 },lp(-1,dp(44)))
