@@ -2348,7 +2348,12 @@ class EditorActivity : Activity() {
             if (hasAudioTrack(Uri.parse(sfxUri!!))) sequences.add(buildAudioSequence(sfxUri!!, false, sfxStartMs))
             else announce("Selected sound effect file has no audio track and was skipped.")
         }
-        val composition = Composition.Builder(sequences).build()
+        val compositionBuilder = Composition.Builder(sequences)
+        if (Build.VERSION.SDK_INT >= 29) {
+            // Convert HDR inputs to SDR for a broadly compatible H.264/HEVC share export.
+            compositionBuilder.setHdrMode(Composition.HDR_MODE_TONE_MAP_HDR_TO_SDR_USING_OPEN_GL)
+        }
+        val composition = compositionBuilder.build()
 
         val progressPanel = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(dp(14), dp(8), dp(14), dp(14)); setBackgroundColor(0xff0c0c0f.toInt()) }
         val previewWidth = preview.width.coerceIn(320, 720)
