@@ -1079,7 +1079,8 @@ class MainActivity : ComponentActivity() {
         isAllCaps = false
         minHeight = dp(48)
         setTextColor(themeTextColor())
-        background = rounded(if (settingsPrefs.getString("theme.mode", "Dark") == "Light") 0xffe5e5e5.toInt() else 0xff202027.toInt(), 10)
+        minWidth = dp(48)
+        background = rounded(if (settingsPrefs.getString("theme.mode", "Dark") == "Light") 0xffe5e5e5.toInt() else 0xff141417.toInt(), 10)
         setOnClickListener {
             if (settingsPrefs.getBoolean("accessibility.haptics", true)) AccessibilityHelper.tick(this)
             action()
@@ -1133,7 +1134,7 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun themeTextColor(): Int = if (settingsPrefs.getString("theme.mode", "Dark") == "Light") Color.BLACK else Color.WHITE
-    private fun themeSecondaryText(): Int = if (settingsPrefs.getString("theme.mode", "Dark") == "Light") 0xff555555.toInt() else Color.LTGRAY
+    private fun themeSecondaryText(): Int = if (settingsPrefs.getString("theme.mode", "Dark") == "Light") 0xff555555.toInt() else 0xff8e8e93.toInt()
 
     private fun notifyUpdateAvailable(tag: String) {
         runCatching {
