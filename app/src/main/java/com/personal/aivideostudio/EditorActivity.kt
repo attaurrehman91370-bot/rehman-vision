@@ -503,7 +503,26 @@ class EditorActivity : Activity() {
     }
 
     private fun settingKey(tool:String,name:String)=tool.lowercase().replace(" ","_")+"."+name.lowercase().replace(" ","_").replace("/","_")
-    private fun putSetting(key:String,value:Any){saveSnapshot();toolSettings.put(key,value);saveDraft();updatePreviewOverlays()}
+    private fun putSetting(key:String,value:Any){
+        saveSnapshot()
+        toolSettings.put(key,value)
+        when(key){
+            "ratio.aspect_ratio" -> aspectRatio = value as? String ?: aspectRatio
+            "speed.speed" -> { playbackSpeed = ((value as? Int ?: 100) / 100f).coerceIn(0.2f,8f); runCatching { videoPlayer?.playbackParams = PlaybackParams().setSpeed(playbackSpeed.coerceIn(0.25f,4f)) } }
+            "speed.speed_preset" -> { playbackSpeed = (value as? String)?.removeSuffix("x")?.toFloatOrNull() ?: playbackSpeed }
+            "filter.filter" -> filterPreset = when(value as? String){ "None" -> "Original"; "B&W" -> "Mono"; "Vintage" -> "Sepia"; "Cinematic" -> "Warm"; "Teal & Orange" -> "Cool"; else -> value as? String ?: filterPreset }
+            "fx.video_fx" -> fxPreset = value as? String ?: fxPreset
+            "overlay.opacity" -> opacity = (value as? Int ?: opacity).coerceIn(0,100)
+            "text.text_size" -> textSizeSp = (value as? Int ?: textSizeSp).coerceIn(8,120)
+            "audio.volume" -> { if(audioTargetTrack=="SFX/Voiceover") voiceVolume=(value as? Int ?: 100)/100f else audioVolume=(value as? Int ?: 100)/100f; audioPlayer?.setVolume(audioVolume,audioVolume); voicePlayer?.setVolume(voiceVolume,voiceVolume) }
+            "audio.mute" -> { audioMuted = value as? Boolean ?: audioMuted; audioPlayer?.setVolume(if(audioMuted)0f else audioVolume,if(audioMuted)0f else audioVolume); voicePlayer?.setVolume(if(audioMuted)0f else voiceVolume,if(audioMuted)0f else voiceVolume); videoPlayer?.setVolume(if(audioMuted)0f else 1f,if(audioMuted)0f else 1f) }
+            "adjust.brightness" -> brightness = value as? Int ?: brightness
+            "adjust.contrast" -> contrast = value as? Int ?: contrast
+            "adjust.saturation" -> saturation = value as? Int ?: saturation
+        }
+        saveDraft()
+        updatePreviewOverlays()
+    }
     private fun numericStepper(title:String,key:String,initial:Int,min:Int,max:Int,unit:String,pills:List<Int>):View{
         val box=LinearLayout(this).apply{orientation=LinearLayout.VERTICAL;setPadding(0,dp(4),0,dp(4))}
         box.addView(label(title,12,Color.WHITE),lp(-1,dp(24)));var stepSize=pills.first()
