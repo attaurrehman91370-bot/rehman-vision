@@ -1487,6 +1487,40 @@ class EditorActivity : Activity() {
     private fun exportBitrate(): Int { val base = when (exportResolution) { "720p" -> when (exportQuality) { "Standard" -> 3_500_000; "High" -> 6_500_000; else -> 10_000_000 }; "4K" -> when (exportQuality) { "Standard" -> 20_000_000; "High" -> 35_000_000; else -> 50_000_000 }; else -> when (exportQuality) { "Standard" -> 6_000_000; "High" -> 12_000_000; else -> 18_000_000 } }; return if (exportResolution == "1080p" && exportFrameRate == 60) (base * 1.35f).toInt() else base }
     private fun exportEta(progress: Int): String { if (progress <= 0 || exportStartedAtMs <= 0L) return "calculating ETA"; val elapsed = System.currentTimeMillis() - exportStartedAtMs; val remaining = (elapsed.toDouble() * (100 - progress) / progress).toLong().coerceAtLeast(0L); return "${remaining / 60000}m ${(remaining / 1000) % 60}s remaining" }
     private fun exportProject() {
+        try {
+            exportProjectInternal()
+        } catch (error: Throwable) {
+            isExporting = false
+            runCatching { activeTransformer?.cancel() }
+            activeTransformer = null
+            ExportCoordinator.finish()
+            window.clearFlags(android.view.WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+            ExportService.finish(applicationContext)
+            exportProgressHandler.removeCallbacks(exportProgressTask)
+            runCatching { exportDialog?.dismiss() }
+            exportDialog = null
+            exportProgressBar = null
+            exportProgressLabel = null
+            exportPreviewBitmap?.let { if (!it.isRecycled) it.recycle() }
+            exportPreviewBitmap = null
+            runCatching { cleanupIncompleteExports() }
+            announce("Export preparation failed. Retry at 720p, 30fps, Standard quality.")
+            AlertDialog.Builder(this)
+                .setTitle("Export could not be prepared")
+                .setMessage(error.message ?: "The device ran out of memory or could not prepare the video.")
+                .setNegativeButton("Close", null)
+                .setPositiveButton("Retry 720p") { _, _ ->
+                    exportResolution = "720p"
+                    exportFrameRate = 30
+                    exportQuality = "Standard"
+                    saveDraft()
+                    exportProject()
+                }
+                .show()
+        }
+    }
+
+    private fun exportProjectInternal() {
         if (isExporting || activeTransformer != null) { announce("An export is already running."); return }
         val backgroundUri = overlayUri
         if (backgroundUri != null && toolSettings.optBoolean("overlay.remove_background", false) && contentResolver.getType(Uri.parse(backgroundUri))?.startsWith("image/") == true && (backgroundRemovalUri != backgroundUri || backgroundRemovedBitmap == null)) {
