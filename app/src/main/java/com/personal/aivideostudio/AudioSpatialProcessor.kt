@@ -46,25 +46,34 @@ class AudioSpatialProcessor(
         val tapC = (sampleRate * 0.071f).toInt().coerceIn(1, delayLength - 1)
 
         while (inputBuffer.remaining() >= channels * 2) {
-            val dry = FloatArray(channels) { inputBuffer.short.toFloat() / 32768f }
-            val wet = FloatArray(channels)
-            for (c in 0 until channels) {
-                val line = delayLines[c]
-                fun read(delay: Int): Float = line[(writeFrame - delay + delayLength) % delayLength]
-                val echoSample = read(echoDelay)
-                val room = read(tapA) * 0.38f + read(tapB) * 0.27f + read(tapC) * 0.18f
-                wet[c] = dry[c] + echoSample * (echo * 0.48f) + room * (reverb * 0.52f)
-                line[writeFrame] = (dry[c] + echoSample * 0.24f + room * (reverb * 0.12f)).coerceIn(-1.5f, 1.5f)
+            val leftDry = inputBuffer.short.toFloat() / 32768f
+            val rightDry = if (channels == 2) inputBuffer.short.toFloat() / 32768f else leftDry
+            val leftLine = delayLines[0]
+            val leftEcho = leftLine[(writeFrame - echoDelay + delayLength) % delayLength]
+            val leftRoom = leftLine[(writeFrame - tapA + delayLength) % delayLength] * 0.38f +
+                leftLine[(writeFrame - tapB + delayLength) % delayLength] * 0.27f +
+                leftLine[(writeFrame - tapC + delayLength) % delayLength] * 0.18f
+            var leftWet = leftDry + leftEcho * (echo * 0.48f) + leftRoom * (reverb * 0.52f)
+            leftLine[writeFrame] = (leftDry + leftEcho * 0.24f + leftRoom * (reverb * 0.12f)).coerceIn(-1.5f, 1.5f)
+
+            var rightWet = leftWet
+            if (channels == 2) {
+                val rightLine = delayLines[1]
+                val rightEcho = rightLine[(writeFrame - echoDelay + delayLength) % delayLength]
+                val rightRoom = rightLine[(writeFrame - tapA + delayLength) % delayLength] * 0.38f +
+                    rightLine[(writeFrame - tapB + delayLength) % delayLength] * 0.27f +
+                    rightLine[(writeFrame - tapC + delayLength) % delayLength] * 0.18f
+                rightWet = rightDry + rightEcho * (echo * 0.48f) + rightRoom * (reverb * 0.52f)
+                rightLine[writeFrame] = (rightDry + rightEcho * 0.24f + rightRoom * (reverb * 0.12f)).coerceIn(-1.5f, 1.5f)
+                if (stereoWidthPercent != 100) {
+                    val mid = (leftWet + rightWet) * 0.5f
+                    val side = (leftWet - rightWet) * 0.5f * width
+                    leftWet = mid + side
+                    rightWet = mid - side
+                }
             }
-            if (channels == 2 && stereoWidthPercent != 100) {
-                val mid = (wet[0] + wet[1]) * 0.5f
-                val side = (wet[0] - wet[1]) * 0.5f * width
-                wet[0] = mid + side
-                wet[1] = mid - side
-            }
-            for (c in 0 until channels) {
-                output.putShort((wet[c].coerceIn(-0.999f, 0.999f) * 32767f).toInt().toShort())
-            }
+            output.putShort((leftWet.coerceIn(-0.999f, 0.999f) * 32767f).toInt().toShort())
+            if (channels == 2) output.putShort((rightWet.coerceIn(-0.999f, 0.999f) * 32767f).toInt().toShort())
             writeFrame = (writeFrame + 1) % delayLength
         }
         output.flip()
