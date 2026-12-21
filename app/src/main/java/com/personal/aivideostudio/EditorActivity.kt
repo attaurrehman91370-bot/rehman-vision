@@ -361,6 +361,34 @@ class EditorActivity : Activity() {
         },FrameLayout.LayoutParams(-1,-1))
     }
 
+    private fun applyAspectRatio() {
+        if (!::preview.isInitialized || preview.width <= 0 || preview.height <= 0) return
+        val parts = aspectRatio.split(":")
+        val ratio = if (parts.size == 2) {
+            (parts[0].toFloatOrNull() ?: 9f) / (parts[1].toFloatOrNull() ?: 16f)
+        } else 9f / 16f
+        val availableW = preview.width
+        val availableH = preview.height
+        val canvasW: Int
+        val canvasH: Int
+        if (availableW.toFloat() / availableH > ratio) {
+            canvasH = availableH
+            canvasW = (availableH * ratio).toInt()
+        } else {
+            canvasW = availableW
+            canvasH = (availableW / ratio).toInt()
+        }
+        for (index in 0 until preview.childCount) {
+            val child = preview.getChildAt(index)
+            val params = child.layoutParams as? FrameLayout.LayoutParams
+                ?: FrameLayout.LayoutParams(canvasW, canvasH)
+            params.width = canvasW
+            params.height = canvasH
+            if (params.gravity == 0) params.gravity = Gravity.CENTER
+            child.layoutParams = params
+        }
+    }
+
     private fun updatePreviewOverlays() {
         if(!::preview.isInitialized)return
         preview.removeAllViews()
