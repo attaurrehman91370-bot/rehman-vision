@@ -10,10 +10,15 @@ on:
 permissions:
   contents: read
 
+concurrency:
+  group: android-build-${{ github.ref }}
+  cancel-in-progress: true
+
 jobs:
   build:
     name: Compile and test
     runs-on: ubuntu-latest
+    timeout-minutes: 40
     steps:
       - name: Check out source
         uses: actions/checkout@v4
@@ -29,26 +34,54 @@ jobs:
         with:
           gradle-version: '8.9'
 
-      - name: Compile debug APK and run unit tests
-        run: gradle --no-daemon :app:assembleDebug :app:testDebugUnitTest
+      - name: Clean build debug APK and run unit tests
+        run: gradle --no-daemon clean :app:assembleDebug :app:testDebugUnitTest
 
-      - name: Launch app in Android emulator
+      - name: Launch app and run instrumentation tests in Android emulator
         uses: reactivecircus/android-emulator-runner@v2
         env:
           ANDROID_I_WANT_MY_TCG: "yes"
         with:
-          api-level: 35
+          api-level: 34
           arch: x86_64
           profile: pixel_2
           emulator-boot-timeout: 900
           emulator-options: -no-window -no-audio -no-boot-anim -gpu swiftshader_indirect -no-snapshot
-          disable-animations: true
+          disable-animations: false
           script: |
+            set -euo pipefail
             adb devices -l
             adb wait-for-device
-            adb shell 'until [ "$(getprop sys.boot_completed)" = "1" ]; do sleep 2; done'
-            adb shell input keyevent 82
-            gradle --no-daemon :app:connectedDebugAndroidTest
+
+            # Wait for the emulator to become fully online, not merely visible to ADB.
+            for attempt in $(seq 1 90); do
+              state="$(adb get-state 2>/dev/null || true)"
+              if [ "$state" = "device" ]; then
+                boot="$(adb shell getprop sys.boot_completed 2>/dev/null | tr -d '\r' || true)"
+                if [ "$boot" = "1" ]; then
+                  break
+                fi
+              fi
+              if [ "$attempt" -eq 90 ]; then
+                echo "Emulator did not become fully online."
+                adb devices -l || true
+                exit 1
+              fi
+              sleep 2
+            done
+
+            adb shell getprop ro.build.version.release
+            adb shell getprop ro.build.version.sdk
+            adb shell am force-stop com.personal.aivideostudio || true
+            adb shell am start -W -n com.personal.aivideostudio/.MainActivity
+            sleep 5
+            adb shell pidof com.personal.aivideostudio
+
+            if ! gradle --no-daemon :app:connectedDebugAndroidTest; then
+              echo "Instrumentation test failed. Recent Android error log:"
+              adb logcat -d -t 2000 '*:E' || true
+              exit 1
+            fi
 
       - name: Upload debug APK
         if: always()
