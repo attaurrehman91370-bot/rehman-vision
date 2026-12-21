@@ -370,7 +370,7 @@ class MainActivity : ComponentActivity() {
             val scroll = ScrollView(this).apply {
                 isVerticalScrollBarEnabled = false
                 overScrollMode = View.OVER_SCROLL_NEVER
-                setBackgroundColor(Color.BLACK)
+                setBackgroundColor(Color.TRANSPARENT)
             }
             val body = LinearLayout(this).apply {
                 orientation = LinearLayout.VERTICAL
@@ -657,6 +657,8 @@ class MainActivity : ComponentActivity() {
 
     private fun createProject(uris: List<Uri>) {
         AccessibilityHelper.announce(root, getString(R.string.announce_creating))
+        val progress = AlertDialog.Builder(this).setTitle("Importing media").setMessage("Preparing selected items...").setCancelable(false).create()
+        progress.show()
         ioExecutor.execute {
             val project: Project? = try {
                 val created = importer.import(uris)
@@ -666,6 +668,7 @@ class MainActivity : ComponentActivity() {
                 null
             }
             runOnUiThread {
+                progress.dismiss()
                 if (isFinishing || isDestroyed) return@runOnUiThread
                 if (project == null) {
                     Toast.makeText(this, R.string.import_failed, Toast.LENGTH_LONG).show()
@@ -876,11 +879,18 @@ class MainActivity : ComponentActivity() {
             runOnUiThread {
                 if (isFinishing || isDestroyed) return@runOnUiThread
                 result.onSuccess { (tag, url) ->
-                    val latest = tag.removePrefix("v").toBigDecimalOrNull()
-                    val current = BuildConfig.VERSION_NAME.removePrefix("v").toBigDecimalOrNull()
+                    fun versionParts(value: String) = value.removePrefix("v").substringBefore("-").split(".").map { it.toIntOrNull() ?: 0 }
+                    fun newerVersion(remote: String, local: String): Boolean {
+                        val a = versionParts(remote); val b = versionParts(local)
+                        for (index in 0 until maxOf(a.size, b.size)) {
+                            val left = a.getOrElse(index) { 0 }; val right = b.getOrElse(index) { 0 }
+                            if (left != right) return left > right
+                        }
+                        return false
+                    }
                     if (url.isNullOrBlank()) {
                         AlertDialog.Builder(this).setTitle("App Update").setMessage("No APK release is available yet.").setPositiveButton("OK", null).show()
-                    } else if (latest != null && current != null && latest > current) {
+                    } else if (newerVersion(tag, BuildConfig.VERSION_NAME)) {
                         AlertDialog.Builder(this).setTitle("Update available").setMessage("Version $tag is available.").setNegativeButton(R.string.cancel, null).setPositiveButton("Download") { _, _ ->
                             val request = android.app.DownloadManager.Request(Uri.parse(url)).setTitle("Vision Craft Studio update").setDescription("Downloading update APK").setNotificationVisibility(android.app.DownloadManager.Request.VISIBILITY_VISIBLE_NOTIFY_COMPLETED).setDestinationInExternalFilesDir(this, android.os.Environment.DIRECTORY_DOWNLOADS, "VisionCraftStudio-update.apk")
                             val manager = getSystemService(android.app.DownloadManager::class.java)
