@@ -29,6 +29,7 @@ android {
 
     namespace = "com.personal.aivideostudio"
     compileSdk = 37
+    compileSdkMinor = 0
 
     defaultConfig {
         applicationId = "com.personal.aivideostudio"
