@@ -3,7 +3,30 @@ plugins {
     id("org.jetbrains.kotlin.android")
 }
 
+val releaseStorePath = System.getenv("VCS_RELEASE_KEYSTORE_PATH")
+val releaseStorePassword = System.getenv("VCS_RELEASE_STORE_PASSWORD")
+val releaseKeyAlias = System.getenv("VCS_RELEASE_KEY_ALIAS")
+val releaseKeyPassword = System.getenv("VCS_RELEASE_KEY_PASSWORD")
+val releaseSigningReady = listOf(releaseStorePath, releaseStorePassword, releaseKeyAlias, releaseKeyPassword).all { !it.isNullOrBlank() }
+
 android {
+    signingConfigs {
+        create("release") {
+            if (releaseSigningReady) {
+                storeFile = file(releaseStorePath!!)
+                storePassword = releaseStorePassword
+                keyAlias = releaseKeyAlias
+                keyPassword = releaseKeyPassword
+            }
+        }
+    }
+    buildTypes {
+        getByName("release") {
+            isMinifyEnabled = false
+            if (releaseSigningReady) signingConfig = signingConfigs.getByName("release")
+        }
+    }
+
     namespace = "com.personal.aivideostudio"
     compileSdk = 35
 
