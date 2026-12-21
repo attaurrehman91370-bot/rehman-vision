@@ -548,7 +548,7 @@ class EditorActivity : Activity() {
                 panel.addView(button("Remove This Audio Track","Remove selected music or voiceover track") {
                     saveSnapshot()
                     if (isVoice) {
-                        voiceUri=null;voiceStartMs=0L;voicePlayer?.release();voicePlayer=null
+                        voiceUri=null;voiceStartMs=0L;voiceDurationMs=0L;voicePlayer?.release();voicePlayer=null
                     } else {
                         audioUri=null;audioStartMs=0L;audioPlayer?.release();audioPlayer=null
                     }
