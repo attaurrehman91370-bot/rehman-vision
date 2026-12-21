@@ -1583,7 +1583,18 @@ class EditorActivity : Activity() {
         val reverseClip = toolSettings.optBoolean("edit.reverse_clip", false)
         val overlayBlendBitmap = if (overlayBlendMode != "Normal") overlayUri?.takeIf {
             (contentResolver.getType(Uri.parse(it)) ?: "").startsWith("image/")
-        }?.let { raw -> runCatching { contentResolver.openInputStream(Uri.parse(raw))?.use { BitmapFactory.decodeStream(it, null, BitmapFactory.Options().apply { inSampleSize = 2 }) } }.getOrNull() } else null
+        }?.let { raw ->
+            val removeBackground = toolSettings.optBoolean("overlay.remove_background", false)
+            val decoded = if (removeBackground && backgroundRemovalUri == raw) backgroundRemovedBitmap else runCatching {
+                contentResolver.openInputStream(Uri.parse(raw))?.use {
+                    BitmapFactory.decodeStream(it, null, BitmapFactory.Options().apply { inSampleSize = 2 })
+                }
+            }.getOrNull()
+            decoded?.let { source ->
+                val keyed = if (!removeBackground && toolSettings.optBoolean("overlay.chroma_key", false)) applyGreenScreenKey(source) else source
+                applyOverlayMask(keyed)
+            }
+        } else null
         val videoItems = mutableListOf<EditedMediaItem>()
         var videoTotalDurationMs = 0L
         var sequenceOffsetMs = 0L
@@ -1847,6 +1858,7 @@ class EditorActivity : Activity() {
                 exportProgressHandler.removeCallbacks(exportProgressTask)
                 exportDialog?.dismiss()
                 exportDialog = null
+                processedFramesDirectory.deleteRecursively()
                 overlayBlendBitmap?.takeIf { !it.isRecycled }?.recycle()
                 publishExport(output)
             }
@@ -1858,6 +1870,7 @@ class EditorActivity : Activity() {
                 exportDialog?.dismiss()
                 exportDialog = null
                 output.delete()
+                processedFramesDirectory.deleteRecursively()
                 overlayBlendBitmap?.takeIf { !it.isRecycled }?.recycle()
                 Toast.makeText(this@EditorActivity, "Export failed: " + (exportException.message ?: "Unsupported media or effect"), Toast.LENGTH_LONG).show()
                 announce("Video export failed.")
