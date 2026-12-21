@@ -1592,9 +1592,9 @@ class EditorActivity : Activity() {
             values.forEach { value -> row.addView(Button(this@EditorActivity).apply { text = if (selected() == value) "✓ $value" else value; isAllCaps = false; minHeight = dp(48); minWidth = dp(48); contentDescription = "$title: $value"; setTextColor(Color.WHITE); setBackgroundColor(if (selected() == value) 0xff303039.toInt() else 0xff17171c.toInt()); setOnClickListener { choose(value); for (i in 0 until row.childCount) (row.getChildAt(i) as Button).text = if (values[i] == selected()) "✓ ${values[i]}" else values[i]; refreshSummary() } }, LinearLayout.LayoutParams(0, dp(48), 1f)) }
             panel.addView(row)
         }
-        optionRow("Resolution", listOf("720p", "1080p", "4K"), { exportResolution }) { exportResolution = it }
-        optionRow("Frame rate", listOf("24fps", "30fps", "60fps"), { "${exportFrameRate}fps" }) { exportFrameRate = it.removeSuffix("fps").toInt() }
-        optionRow("Quality", listOf("Standard", "High", "Maximum"), { exportQuality }) { exportQuality = it }
+        optionRow("Resolution", listOf("720p", "1080p", "4K"), { exportResolution }) { exportResolution = it; exportBitrateOverride = 0 }
+        optionRow("Frame rate", listOf("24fps", "30fps", "60fps"), { "${exportFrameRate}fps" }) { exportFrameRate = it.removeSuffix("fps").toInt(); exportBitrateOverride = 0 }
+        optionRow("Quality", listOf("Standard", "High", "Maximum"), { exportQuality }) { exportQuality = it; exportBitrateOverride = 0 }
         refreshSummary(); panel.addView(summary, lp(-1, dp(72)))
         panel.addView(button("Share last crash log", "Share the most recent app or export crash diagnostic") {
             shareExportDiagnostic()
@@ -1834,7 +1834,7 @@ class EditorActivity : Activity() {
                 .setMessage("This device does not report H.264 support for the selected resolution and frame rate.")
                 .setNegativeButton("Cancel", null)
                 .setPositiveButton("Retry 720p Safe Mode") { _, _ ->
-                    exportResolution = "720p"; exportFrameRate = 30; exportQuality = "Standard"; saveDraft(); exportProject()
+                    exportResolution = "720p"; exportFrameRate = 30; exportQuality = "Standard"; exportBitrateOverride = 4_000_000; saveDraft(); exportProject()
                 }.show()
             announce("Selected export resolution is not supported by this device. Retry 720p Safe Mode.")
             return
