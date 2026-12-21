@@ -151,7 +151,7 @@ class EditorActivity : Activity() {
         timeLabel=label(clock(playhead),12,Color.WHITE)
         addView(timeLabel,LinearLayout.LayoutParams(0,-1,1f))
         addView(button("−1s","Move playhead back one second"){ move(-1000) },lp(dp(48),dp(42)))
-        playButton=button("▶","Play preview"){ togglePlayback() }
+        playButton=button(if(videoView?.isPlaying == true) "Ⅱ" else "▶",if(videoView?.isPlaying == true) "Pause preview" else "Play preview"){ togglePlayback() }
         addView(playButton,lp(dp(48),dp(42)))
         addView(button("+1s","Move playhead forward one second"){ move(1000) },lp(dp(48),dp(42)))
         addView(button("↶","Undo"){ undoEdit() },lp(dp(42),dp(42)))
@@ -259,6 +259,12 @@ class EditorActivity : Activity() {
     private fun split(){ saveSnapshot(); announce("Split point marked at "+clock(playhead)+". Media clip splitting requires an imported source clip.") ; window.decorView.performHapticFeedback(HapticFeedbackConstants.LONG_PRESS) }
     private fun move(delta:Long){ playhead=(playhead+delta).coerceAtLeast(0);videoView?.seekTo(playhead.toInt());timeLabel?.text=clock(playhead);saveDraft();announce("Playhead "+clock(playhead)) }
     private fun attachMediaPreview(): Boolean {
+        val existingVideo = videoView
+        if (existingVideo != null) {
+            (existingVideo.parent as? ViewGroup)?.removeView(existingVideo)
+            preview.addView(existingVideo, FrameLayout.LayoutParams(-1, -1))
+            return true
+        }
         val uris = intent.getStringArrayListExtra(EXTRA_MEDIA_URIS).orEmpty().map { Uri.parse(it) }
         val video = uris.firstOrNull { contentResolver.getType(it)?.startsWith("video/") == true }
         if (video != null) {
