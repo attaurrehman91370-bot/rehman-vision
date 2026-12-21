@@ -74,6 +74,8 @@ class MainActivity : ComponentActivity() {
     private lateinit var importer: MediaImporter
 
     private val ioExecutor = Executors.newSingleThreadExecutor()
+    private var cachedThemeImageUri: String? = null
+    private var cachedThemeImageBitmap: Bitmap? = null
     private val thumbnailExecutor = Executors.newFixedThreadPool(2)
     private val thumbnailHandler = Handler(Looper.getMainLooper())
     private val thumbnailRequests = ConcurrentHashMap.newKeySet<String>()
@@ -260,6 +262,9 @@ class MainActivity : ComponentActivity() {
         if (downloadReceiverRegistered) runCatching { unregisterReceiver(updateDownloadReceiver) }
         super.onDestroy()
         ioExecutor.shutdown()
+        cachedThemeImageBitmap?.recycle()
+        cachedThemeImageBitmap = null
+        cachedThemeImageUri = null
         thumbnailExecutor.shutdownNow()
         thumbnailRequests.clear()
     }
@@ -965,10 +970,30 @@ class MainActivity : ComponentActivity() {
         else -> 0xff0c0c0f.toInt()
     }
 
+    private fun loadThemeBackgroundBitmap(rawUri: String): Bitmap? {
+        if (cachedThemeImageUri == rawUri && cachedThemeImageBitmap?.isRecycled == false) return cachedThemeImageBitmap
+        val decoded = runCatching {
+            val uri = Uri.parse(rawUri)
+            val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+            contentResolver.openInputStream(uri)?.use { BitmapFactory.decodeStream(it, null, bounds) }
+            var sample = 1
+            while (maxOf(bounds.outWidth, bounds.outHeight) / sample > 1440) sample *= 2
+            contentResolver.openInputStream(uri)?.use {
+                BitmapFactory.decodeStream(it, null, BitmapFactory.Options().apply { inSampleSize = sample })
+            }
+        }.getOrNull()
+        if (decoded != null) {
+            cachedThemeImageBitmap?.takeIf { it !== decoded }?.recycle()
+            cachedThemeImageUri = rawUri
+            cachedThemeImageBitmap = decoded
+        }
+        return decoded
+    }
+
     private fun themeBackgroundDrawable(): android.graphics.drawable.Drawable {
         val slot = settingsPrefs.getInt("theme.active_slot", -1)
         val uri = if (settingsPrefs.getString("theme.mode", "Dark") == "Custom" && slot in 0..4) settingsPrefs.getString("theme.slot.$slot", null) else null
-        val bitmap = uri?.let { raw -> runCatching { contentResolver.openInputStream(Uri.parse(raw))?.use { BitmapFactory.decodeStream(it) } }.getOrNull() }
+        val bitmap = uri?.let { loadThemeBackgroundBitmap(it) }
         return if (bitmap != null) BitmapDrawable(resources, bitmap).also { it.alpha = 170 } else android.graphics.drawable.ColorDrawable(themeBackgroundColor())
     }
 
