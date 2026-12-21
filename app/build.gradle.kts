@@ -64,7 +64,7 @@ dependencies {
 
     implementation("androidx.media3:media3-exoplayer:1.5.1")
     implementation("androidx.media3:media3-transformer:1.5.1")
-    implementation("cn.enaium.rnnoise:rnnoise-kmp:1.0.2-fixed.0.2.0")
+    implementation("cn.enaium.rnnoise:rnnoise-kmp:1.0.0")
     implementation("com.google.mlkit:segmentation-selfie:16.0.0-beta6")
 
     testImplementation("junit:junit:4.13.2")
