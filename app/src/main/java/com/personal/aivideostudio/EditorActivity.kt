@@ -433,7 +433,7 @@ class EditorActivity : Activity() {
         root.contentDescription = getString(com.personal.aivideostudio.R.string.app_name)
         root.gravity = Gravity.CENTER
         root.addView(label(getString(com.personal.aivideostudio.R.string.home_title), 24, Color.WHITE), lp(-1, dp(64)))
-        root.addView(label("Create and edit videos", 14, Color.LTGRAY), lp(-1, dp(44)))
+        root.addView(label("Create and edit videos", 14, Color.LTGRAY), lp(-1, dp(48)))
         root.addView(button("New Project", "Open video editor") {
             screen = "editor"
             render()
@@ -442,7 +442,7 @@ class EditorActivity : Activity() {
             screen = "settings"
             render()
         }, lp(-1, dp(52)))
-        root.addView(label("Vision Craft Studio", 11, Color.GRAY), lp(-1, dp(40)))
+        root.addView(label("Vision Craft Studio", 11, Color.GRAY), lp(-1, dp(48)))
     }
 
     private fun renderSettings() {
@@ -461,7 +461,7 @@ class EditorActivity : Activity() {
         root.gravity = Gravity.TOP
         val editorFrame = FrameLayout(this).apply { setBackgroundColor(Color.BLACK) }
         val base = LinearLayout(this).apply { orientation=LinearLayout.VERTICAL; setBackgroundColor(Color.BLACK) }
-        base.addView(topBar(), lp(-1, dp(46)))
+        base.addView(topBar(), lp(-1, dp(48)))
         preview = FrameLayout(this).apply {
             setBackgroundColor(Color.BLACK)
             contentDescription = "Video preview for " + (intent.getStringExtra(EXTRA_PROJECT_TITLE) ?: "new project") + ". Playback and editing preview."
@@ -491,19 +491,19 @@ class EditorActivity : Activity() {
     private fun topBar() = LinearLayout(this).apply {
         gravity=Gravity.CENTER_VERTICAL
         addView(button("↑", "Open export settings") { showExportSettings() }.apply { background = GradientDrawable().apply { setColor(Color.WHITE); shape = GradientDrawable.OVAL }; setTextColor(Color.BLACK); textSize = 18f; minWidth = dp(48); minHeight = dp(48) }, LinearLayout.LayoutParams(0,dp(48),1f))
-        addView(button("$exportResolution · ${exportFrameRate}fps ▾","Open export settings") { showExportSettings() }.apply { background = GradientDrawable().apply { setColor(0xff17171c.toInt()); cornerRadius = dp(22).toFloat() } }, LinearLayout.LayoutParams(0,dp(44),2f))
+        addView(button("$exportResolution · ${exportFrameRate}fps ▾","Open export settings") { showExportSettings() }.apply { background = GradientDrawable().apply { setColor(0xff17171c.toInt()); cornerRadius = dp(22).toFloat() } }, LinearLayout.LayoutParams(0,dp(48),2f))
         addView(button("✕","Save draft and close editor") { saveDraft(); announce("Draft saved."); finish() }, LinearLayout.LayoutParams(0,dp(48),1f))
     }
     private fun playback() = LinearLayout(this).apply {
         gravity=Gravity.CENTER_VERTICAL; setBackgroundColor(bg)
         timeLabel=label(clock(playhead),12,Color.WHITE)
         addView(timeLabel,LinearLayout.LayoutParams(0,-1,1f))
-        addView(button("−1s","Move playhead back one second"){ move(-1000) },lp(dp(48),dp(42)))
+        addView(button("−1s","Move playhead back one second"){ move(-1000) },lp(dp(48),dp(48)))
         playButton=button(if(videoView?.isPlaying == true) "Ⅱ" else "▶",if(videoView?.isPlaying == true) "Pause preview" else "Play preview"){ togglePlayback() }
-        addView(playButton,lp(dp(48),dp(42)))
-        addView(button("+1s","Move playhead forward one second"){ move(1000) },lp(dp(48),dp(42)))
-        addView(button("↶","Undo"){ undoEdit() },lp(dp(42),dp(42)))
-        addView(button("↷","Redo"){ redoEdit() },lp(dp(42),dp(42)))
+        addView(playButton,lp(dp(48),dp(48)))
+        addView(button("+1s","Move playhead forward one second"){ move(1000) },lp(dp(48),dp(48)))
+        addView(button("↶","Undo"){ undoEdit() },lp(dp(48),dp(48)))
+        addView(button("↷","Redo"){ redoEdit() },lp(dp(48),dp(48)))
     }
     private fun timeline() = LinearLayout(this).apply {
         orientation=LinearLayout.VERTICAL; setBackgroundColor(bg)
@@ -521,7 +521,7 @@ class EditorActivity : Activity() {
         visibleTrackIndices.forEachIndexed { visibleIndex, i ->
             val name = tracks[i]
             val row=LinearLayout(this@EditorActivity).apply { gravity=Gravity.CENTER_VERTICAL; setPadding(dp(4),dp(2),dp(4),dp(2)); setBackgroundColor(if(visibleIndex%2==0) tile else bg) }
-            row.addView(label(name,10,Color.WHITE),lp(dp(112),dp(38)))
+            row.addView(label(name,10,Color.WHITE),lp(dp(112),dp(48)))
             val clipTitle = when (i) {
                 0 -> intent.getStringArrayListExtra(EXTRA_MEDIA_URIS).orEmpty().count { raw -> (contentResolver.getType(Uri.parse(raw)) ?: "").let { it.startsWith("video/") || it.startsWith("image/") } }.let { if (it > 0) "$it source clips ◆" else "Add video" }
                 1 -> if (overlayUri != null) "Overlay image ◆" else "Add overlay"
@@ -561,7 +561,7 @@ class EditorActivity : Activity() {
                 row.addView(clip,lp(dp(220),dp(34)))
             }
             rows.addView(row,lp(-1,dp(48)))
-            if (i == 0 && frames.isNotEmpty()) rows.addView(keyframeTimelineRow(), lp(-1, dp(42)))
+            if (i == 0 && frames.isNotEmpty()) rows.addView(keyframeTimelineRow(), lp(-1, dp(48)))
         }
         scroll.addView(rows)
         addView(scroll,LinearLayout.LayoutParams(-1,0,1f))
@@ -617,7 +617,7 @@ class EditorActivity : Activity() {
             isHorizontalScrollBarEnabled = true
             addView(markerStrip)
             contentDescription = "Keyframe timeline. " + frames.size + " keyframes. Swipe horizontally to browse."
-        }, LinearLayout.LayoutParams(0, dp(38), 1f))
+        }, LinearLayout.LayoutParams(0, dp(48), 1f))
     }
 
     private fun toolbar() = HorizontalScrollView(this).apply {
@@ -627,7 +627,7 @@ class EditorActivity : Activity() {
             listOf("Edit","Split","Keyframe ◇","Audio","Text","Overlay","FX","Filter","Adjust","Ratio","Speed").forEach { name ->
                 addView(button(name,"$name tool") {
                     when(name) { "Split" -> openTool("Split"); "Keyframe ◇" -> openSheet(); "Audio" -> { audioTargetTrack = "Music"; openTool("Audio") }; else -> openTool(name) }
-                },lp(dp(if(name=="Keyframe ◇") 100 else 72),dp(44)))
+                },lp(dp(if(name=="Keyframe ◇") 100 else 72),dp(48)))
             }
         })
     }
@@ -678,7 +678,7 @@ class EditorActivity : Activity() {
                     currentPreviewSourceEndMs = duration.toLong()
                     videoView?.seekTo(0)
                     saveDraft();openTool("Edit")
-                }, lp(-1,dp(42)))
+                }, lp(-1,dp(48)))
                 panel.addView(label("Trim is saved separately for each selected clip and applied during export.",11,Color.LTGRAY))
             }
             "Split" -> {
@@ -694,7 +694,7 @@ class EditorActivity : Activity() {
                     saveSnapshot()
                     if (selectedSplits.none { kotlin.math.abs(it-localPlayhead)<80 }) selectedSplits.add(localPlayhead)
                     selectedSplits.sort();saveDraft();announce("Split marker added to selected clip");openTool("Split")
-                },lp(-1,dp(44)))
+                },lp(-1,dp(48)))
                 panel.addView(button("Remove Nearest Split","Remove closest split from selected clip") {
                     if (selectedUri == null || contentResolver.getType(Uri.parse(selectedUri))?.startsWith("video/") != true) {
                         announce("Split is available for video clips only.")
@@ -702,7 +702,7 @@ class EditorActivity : Activity() {
                     }
                     val n=selectedSplits.minByOrNull { kotlin.math.abs(it-localPlayhead) }
                     if(n!=null){saveSnapshot();selectedSplits.remove(n);saveDraft();openTool("Split")}else announce("No split markers on this clip")
-                },lp(-1,dp(44)))
+                },lp(-1,dp(48)))
                 panel.addView(label("Split markers: " + selectedSplits.joinToString { clock(it) },11,Color.LTGRAY))
                 panel.addView(label("Split markers are stored per clip and applied during export.",11,Color.LTGRAY))
             }
@@ -712,7 +712,7 @@ class EditorActivity : Activity() {
                 val request = when (trackTitle) { "Voiceover" -> REQUEST_VOICE; "SFX" -> REQUEST_SFX; else -> REQUEST_AUDIO }
                 panel.addView(button("Choose $trackTitle Audio", "Choose audio for the $trackTitle track") {
                     chooseFile("audio/*", request)
-                },lp(-1,dp(44)))
+                },lp(-1,dp(48)))
                 panel.addView(label("$trackTitle: " + (selectedUri?.substringAfterLast('/') ?: "Not selected"),11,Color.LTGRAY))
                 panel.addView(button("Remove This Audio Track","Remove selected $trackTitle track") {
                     saveSnapshot()
@@ -722,25 +722,25 @@ class EditorActivity : Activity() {
                         else -> { audioUri=null;audioStartMs=0L;audioPlayer?.release();audioPlayer=null }
                     }
                     saveDraft();openTool("Audio")
-                },lp(-1,dp(42)))
+                },lp(-1,dp(48)))
                 listOf("Music", "Voiceover", "SFX").forEach { track ->
                     panel.addView(button(if (audioTargetTrack == track) "✓ $track" else track, "Edit $track track") {
                         audioTargetTrack = track
                         openTool("Audio")
-                    },lp(-1,dp(38)))
+                    },lp(-1,dp(48)))
                 }
                 panel.addView(label("Music, Voiceover and SFX are independent timeline tracks.",11,Color.LTGRAY))
             }
             "Text" -> {
                 val input=EditText(this).apply { setText(textOverlay);hint="Enter title or caption";setTextColor(Color.WHITE);setHintTextColor(Color.GRAY);minLines=2;contentDescription="Text overlay content" }
                 panel.addView(input,lp(-1,dp(82)))
-                panel.addView(button("Apply Text","Apply caption to preview") { saveSnapshot();textOverlay=input.text.toString();saveDraft();updatePreviewOverlays();announce("Text overlay updated") },lp(-1,dp(42)))
-                panel.addView(button("Clear Text","Remove text overlay") { saveSnapshot();textOverlay="";saveDraft();updatePreviewOverlays();openTool("Text") },lp(-1,dp(42)))
+                panel.addView(button("Apply Text","Apply caption to preview") { saveSnapshot();textOverlay=input.text.toString();saveDraft();updatePreviewOverlays();announce("Text overlay updated") },lp(-1,dp(48)))
+                panel.addView(button("Clear Text","Remove text overlay") { saveSnapshot();textOverlay="";saveDraft();updatePreviewOverlays();openTool("Text") },lp(-1,dp(48)))
             }
             "Overlay" -> {
                 panel.addView(button("Choose Photo / Video Overlay","Choose media for PiP overlay track") { chooseFile("*/*",REQUEST_OVERLAY) },lp(-1,dp(48)))
                 panel.addView(label("Image: " + (overlayUri?.substringAfterLast('/') ?: "Not selected"),11,Color.LTGRAY))
-                panel.addView(button("Remove Overlay","Remove overlay image") { saveSnapshot();overlayUri=null;saveDraft();updatePreviewOverlays();openTool("Overlay") },lp(-1,dp(42)))
+                panel.addView(button("Remove Overlay","Remove overlay image") { saveSnapshot();overlayUri=null;saveDraft();updatePreviewOverlays();openTool("Overlay") },lp(-1,dp(48)))
             }
             "Adjust" -> {
             }
@@ -996,7 +996,7 @@ class EditorActivity : Activity() {
         }
         fun update(delta:Int){val n=(toolSettings.optInt(key,initial)+delta).coerceIn(min,max);putSetting(key,n);readout.text=display(n);readout.contentDescription=title+" "+display(n);announce(title+" "+display(n))}
         row.addView(button("+","Increase "+title){update(stepSize)},lp(dp(56),dp(52)));row.addView(readout,LinearLayout.LayoutParams(0,dp(52),1f));row.addView(button("−","Decrease "+title){update(-stepSize)},lp(dp(56),dp(52)))
-        box.addView(row,lp(-1,dp(54)));val steps=LinearLayout(this).apply{gravity=Gravity.CENTER_VERTICAL};steps.addView(label("Step",10,Color.LTGRAY),lp(dp(42),dp(48)))
+        box.addView(row,lp(-1,dp(54)));val steps=LinearLayout(this).apply{gravity=Gravity.CENTER_VERTICAL};steps.addView(label("Step",10,Color.LTGRAY),lp(dp(48),dp(48)))
         pills.forEach{amount->steps.addView(button(if(amount==stepSize)"✓ "+amount else amount.toString(),"Set step "+amount){stepSize=amount;for(i in 1 until steps.childCount)(steps.getChildAt(i) as Button).text=if(pills[i-1]==stepSize)"✓ "+stepSize else pills[i-1].toString();announce(title+" step "+amount)},LinearLayout.LayoutParams(0,dp(48),1f))}
         box.addView(steps,lp(-1,dp(50)));return box
     }
@@ -2770,9 +2770,9 @@ class EditorActivity : Activity() {
         val p=LinearLayout(this).apply { orientation=LinearLayout.VERTICAL; setPadding(dp(7),dp(5),dp(7),dp(5)); setBackgroundColor(bg) }
         p.addView(LinearLayout(this).apply {
             gravity=Gravity.CENTER_VERTICAL
-            addView(button("Reset","Reset values"){ saveSnapshot(); scale=100;xPos=0;yPos=0;this@EditorActivity.rotation=0;opacity=100;refreshSheet() },LinearLayout.LayoutParams(0,dp(40),1f))
-            addView(label("KEYFRAME",14,Color.WHITE).apply{gravity=Gravity.CENTER},LinearLayout.LayoutParams(0,dp(40),2f))
-            addView(button("Done","Close keyframe panel"){ closeSheet() },LinearLayout.LayoutParams(0,dp(40),1f))
+            addView(button("Reset","Reset values"){ saveSnapshot(); scale=100;xPos=0;yPos=0;this@EditorActivity.rotation=0;opacity=100;refreshSheet() },LinearLayout.LayoutParams(0,dp(48),1f))
+            addView(label("KEYFRAME",14,Color.WHITE).apply{gravity=Gravity.CENTER},LinearLayout.LayoutParams(0,dp(48),2f))
+            addView(button("Done","Close keyframe panel"){ closeSheet() },LinearLayout.LayoutParams(0,dp(48),1f))
         },lp(-1,dp(50)))
         p.addView(LinearLayout(this).apply {
             gravity=Gravity.CENTER
@@ -2787,12 +2787,12 @@ class EditorActivity : Activity() {
             gravity=Gravity.CENTER
             addView(button("Prev ◇","Previous keyframe"){seekFrame(-1)},lp(dp(82),dp(48)))
             addView(button("Add / Remove","Toggle keyframe"){toggleFrame()},lp(dp(116),dp(48)))
-            addView(button("Next ◇","Next keyframe"){seekFrame(1)},lp(dp(82),dp(40)))
-        },lp(-1,dp(42)))
+            addView(button("Next ◇","Next keyframe"){seekFrame(1)},lp(dp(82),dp(48)))
+        },lp(-1,dp(48)))
         p.addView(LinearLayout(this).apply {
             gravity=Gravity.CENTER
             listOf("Linear","Ease In","Ease Out").forEach { e -> addView(button(e,"$e interpolation"){setEasing(e)},lp(dp(88),dp(48))) }
-        },lp(-1,dp(40)))
+        },lp(-1,dp(48)))
         sheet=ScrollView(this).apply {
             isFillViewport = true
             isFocusable = true
@@ -2825,7 +2825,7 @@ class EditorActivity : Activity() {
         row.addView(button("−","Decrease "+name){applyValue(readout.text.toString().removeSuffix(unit).toIntOrNull()?.minus(activeStep)?:value-activeStep)},lp(dp(56),dp(52)))
         box.addView(row,lp(-1,dp(54)))
         val pills=LinearLayout(this).apply{gravity=Gravity.CENTER}
-        listOf(1,5,10).forEach{n->pills.addView(button(if(n==activeStep)"✓ "+n else n.toString(),"Set "+name+" step to "+n){activeStep=n;step=n;for(i in 0 until pills.childCount)(pills.getChildAt(i) as Button).text=if(listOf(1,5,10)[i]==n)"✓ "+n else listOf(1,5,10)[i].toString();announce(name+" step "+n)},LinearLayout.LayoutParams(0,dp(44),1f))}
+        listOf(1,5,10).forEach{n->pills.addView(button(if(n==activeStep)"✓ "+n else n.toString(),"Set "+name+" step to "+n){activeStep=n;step=n;for(i in 0 until pills.childCount)(pills.getChildAt(i) as Button).text=if(listOf(1,5,10)[i]==n)"✓ "+n else listOf(1,5,10)[i].toString();announce(name+" step "+n)},LinearLayout.LayoutParams(0,dp(48),1f))}
         box.addView(pills,lp(-1,dp(50)));return box
     }
     private fun attachSheetToEditor() {
