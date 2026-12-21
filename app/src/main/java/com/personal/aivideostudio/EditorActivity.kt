@@ -276,6 +276,23 @@ class EditorActivity : Activity() {
     private var timelineProgressBar: ProgressBar? = null
     private var timelineTotalDurationMs = 1L
     private val playbackHandler = Handler(Looper.getMainLooper())
+    private var audioFocusRequest: android.media.AudioFocusRequest? = null
+    private var noisyReceiverRegistered = false
+    private val audioFocusListener = android.media.AudioManager.OnAudioFocusChangeListener { change ->
+        when (change) {
+            android.media.AudioManager.AUDIOFOCUS_LOSS,
+            android.media.AudioManager.AUDIOFOCUS_LOSS_TRANSIENT,
+            android.media.AudioManager.AUDIOFOCUS_LOSS_TRANSIENT_CAN_DUCK -> pausePreviewForAudioInterruption("Audio focus was interrupted.")
+            android.media.AudioManager.AUDIOFOCUS_GAIN -> announce("Audio focus restored. Press Play to resume preview.")
+        }
+    }
+    private val noisyReceiver = object : android.content.BroadcastReceiver() {
+        override fun onReceive(context: android.content.Context?, intent: android.content.Intent?) {
+            if (intent?.action == android.media.AudioManager.ACTION_AUDIO_BECOMING_NOISY) {
+                pausePreviewForAudioInterruption("Headphones were disconnected. Preview paused.")
+            }
+        }
+    }
     private var previewMediaUris: List<Uri> = emptyList()
     private var savedMediaOrder: List<String> = emptyList()
     private var currentPreviewIndex = 0
@@ -368,6 +385,7 @@ class EditorActivity : Activity() {
         super.onCreate(savedInstanceState)
         ExportDiagnostics.install(this)
         val previousProcessFailureDetected = ExportDiagnostics.capturePreviousProcessExit(this)
+        registerAudioInterruptionReceiver()
         window.statusBarColor = bg
         window.navigationBarColor = bg
         WindowCompat.setDecorFitsSystemWindows(window, false)
@@ -3135,6 +3153,7 @@ class EditorActivity : Activity() {
         val next = currentPreviewIndex + 1
         if (next >= previewMediaUris.size) {
             previewPlaying = false
+            abandonPreviewAudioFocus()
             audioPlayer?.pause()
             voicePlayer?.pause()
             sfxPlayer?.pause()
@@ -3186,6 +3205,68 @@ class EditorActivity : Activity() {
         }
     }
 
+    private fun registerAudioInterruptionReceiver() {
+        if (noisyReceiverRegistered) return
+        try {
+            val filter = android.content.IntentFilter(android.media.AudioManager.ACTION_AUDIO_BECOMING_NOISY)
+            if (Build.VERSION.SDK_INT >= 33) registerReceiver(noisyReceiver, filter, RECEIVER_NOT_EXPORTED)
+            else @Suppress("DEPRECATION") registerReceiver(noisyReceiver, filter)
+            noisyReceiverRegistered = true
+        } catch (failure: Throwable) {
+            runCatching { ExportDiagnostics.write(this, "AUDIO INTERRUPTION RECEIVER", failure) }
+        }
+    }
+
+    private fun requestPreviewAudioFocus(): Boolean {
+        return try {
+            val manager = getSystemService(android.media.AudioManager::class.java) ?: return true
+            if (Build.VERSION.SDK_INT >= 26) {
+                val attributes = android.media.AudioAttributes.Builder()
+                    .setUsage(android.media.AudioAttributes.USAGE_MEDIA)
+                    .setContentType(android.media.AudioAttributes.CONTENT_TYPE_MOVIE)
+                    .build()
+                val request = android.media.AudioFocusRequest.Builder(android.media.AudioManager.AUDIOFOCUS_GAIN)
+                    .setAudioAttributes(attributes)
+                    .setOnAudioFocusChangeListener(audioFocusListener, playbackHandler)
+                    .setWillPauseWhenDucked(true)
+                    .build()
+                audioFocusRequest = request
+                manager.requestAudioFocus(request) == android.media.AudioManager.AUDIOFOCUS_REQUEST_GRANTED
+            } else {
+                @Suppress("DEPRECATION")
+                manager.requestAudioFocus(audioFocusListener, android.media.AudioManager.STREAM_MUSIC, android.media.AudioManager.AUDIOFOCUS_GAIN) ==
+                    android.media.AudioManager.AUDIOFOCUS_REQUEST_GRANTED
+            }
+        } catch (failure: Throwable) {
+            runCatching { ExportDiagnostics.write(this, "REQUEST PREVIEW AUDIO FOCUS", failure) }
+            false
+        }
+    }
+
+    private fun abandonPreviewAudioFocus() {
+        runCatching {
+            val manager = getSystemService(android.media.AudioManager::class.java) ?: return
+            if (Build.VERSION.SDK_INT >= 26) audioFocusRequest?.let { manager.abandonAudioFocusRequest(it) }
+            else @Suppress("DEPRECATION") manager.abandonAudioFocus(audioFocusListener)
+            audioFocusRequest = null
+        }
+    }
+
+    private fun pausePreviewForAudioInterruption(reason: String) {
+        if (!previewPlaying) return
+        previewPlaying = false
+        playbackHandler.removeCallbacks(playbackTicker)
+        videoView?.pause()
+        videoPlayer?.pause()
+        audioPlayer?.pause()
+        voicePlayer?.pause()
+        sfxPlayer?.pause()
+        playButton?.text = "▶"
+        playButton?.contentDescription = "Play preview"
+        updateTimelinePlaybackIndicator()
+        announce(reason)
+    }
+
     private fun togglePlayback() {
         if (previewMediaUris.isEmpty()) {
             announce("No playable media was found in this project.")
@@ -3198,7 +3279,12 @@ class EditorActivity : Activity() {
             voicePlayer?.pause()
             sfxPlayer?.pause()
             playbackHandler.removeCallbacks(playbackTicker)
+            abandonPreviewAudioFocus()
         } else {
+            if (!requestPreviewAudioFocus()) {
+                announce("Audio focus is unavailable. Preview was not started.")
+                return
+            }
             previewPlaying = true
             if (processedPreviewView != null) {
                 imagePreviewBaseTime = playhead
@@ -3447,6 +3533,7 @@ class EditorActivity : Activity() {
         if(isVoiceRecording) stopVoiceRecording(false)
         previewPlaying=false
         playbackHandler.removeCallbacks(playbackTicker)
+        abandonPreviewAudioFocus()
         videoView?.pause()
         audioPlayer?.pause()
         voicePlayer?.pause()
@@ -3456,6 +3543,6 @@ class EditorActivity : Activity() {
         saveDraft()
         super.onPause()
     }
-    override fun onDestroy(){draftWriteHandler.removeCallbacksAndMessages(null);draftWriteExecutor.execute{runCatching{draftDatabase.close()}};draftWriteExecutor.shutdown();exportMetadataExecutor.shutdownNow();runCatching{exportPreparationDialog?.dismiss()};exportPreparationDialog=null;backgroundRemovalExecutor.shutdownNow();previewFrameExecutor.shutdownNow();runCatching{previewFrameRetriever?.release()};previewFrameRetriever=null;previewBlendOverlayBitmap?.let{if(!it.isRecycled)it.recycle()};previewBlendOverlayBitmap=null;cancelVoiceCountdown();if(isVoiceRecording)stopVoiceRecording(false);shakeAnimator?.cancel();playbackHandler.removeCallbacks(playbackTicker);exportProgressHandler.removeCallbacks(exportProgressTask);videoView?.stopPlayback();videoView=null;audioPlayer?.release();audioPlayer=null;voicePlayer?.release();voicePlayer=null;sfxPlayer?.release();sfxPlayer=null;runCatching{recordingNoiseSuppressor?.release()};recordingNoiseSuppressor=null;runCatching{voiceRecorder?.release()};voiceRecorder=null;speechRecognizer?.destroy();speechRecognizer=null;recordingHandler.removeCallbacksAndMessages(null);if(selfieSegmenterLazy.isInitialized())runCatching{selfieSegmenter.close()};backgroundRemovedBitmap?.recycle();super.onDestroy()}
+    override fun onDestroy(){if(noisyReceiverRegistered)runCatching{unregisterReceiver(noisyReceiver)};noisyReceiverRegistered=false;abandonPreviewAudioFocus();draftWriteHandler.removeCallbacksAndMessages(null);draftWriteExecutor.execute{runCatching{draftDatabase.close()}};draftWriteExecutor.shutdown();exportMetadataExecutor.shutdownNow();runCatching{exportPreparationDialog?.dismiss()};exportPreparationDialog=null;backgroundRemovalExecutor.shutdownNow();previewFrameExecutor.shutdownNow();runCatching{previewFrameRetriever?.release()};previewFrameRetriever=null;previewBlendOverlayBitmap?.let{if(!it.isRecycled)it.recycle()};previewBlendOverlayBitmap=null;cancelVoiceCountdown();if(isVoiceRecording)stopVoiceRecording(false);shakeAnimator?.cancel();playbackHandler.removeCallbacks(playbackTicker);exportProgressHandler.removeCallbacks(exportProgressTask);videoView?.stopPlayback();videoView=null;audioPlayer?.release();audioPlayer=null;voicePlayer?.release();voicePlayer=null;sfxPlayer?.release();sfxPlayer=null;runCatching{recordingNoiseSuppressor?.release()};recordingNoiseSuppressor=null;runCatching{voiceRecorder?.release()};voiceRecorder=null;speechRecognizer?.destroy();speechRecognizer=null;recordingHandler.removeCallbacksAndMessages(null);if(selfieSegmenterLazy.isInitialized())runCatching{selfieSegmenter.close()};backgroundRemovedBitmap?.recycle();super.onDestroy()}
     override fun onBackPressed(){if(sheet!=null)closeSheet()else super.onBackPressed()}
 }
