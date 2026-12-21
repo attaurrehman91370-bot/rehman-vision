@@ -684,7 +684,7 @@ class EditorActivity : Activity() {
                 segmentEffects.add(OverlayEffect(listOf(object : BitmapOverlay() {
                     override fun getBitmap(presentationTimeUs: Long) = opacityBitmap
                     override fun getOverlaySettings(presentationTimeUs: Long): OverlaySettings {
-                        val values = transformAt(segmentStart + presentationTimeUs / 1000L)
+                        val values = transformAt(clipTimelineOffset + segmentStart + presentationTimeUs / 1000L)
                         return OverlaySettings.Builder().setAlphaScale(1f - values.opacity.coerceIn(0, 100) / 100f).build()
                     }
                 })))
@@ -720,7 +720,6 @@ class EditorActivity : Activity() {
                     .build()
                 videoItems.add(item)
             }
-        }
             sequenceOffsetMs += ((clipEnd - clipStart) / playbackSpeed.coerceIn(0.25f, 4f)).toLong()
         }
         if (videoItems.isEmpty()) {
