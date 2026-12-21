@@ -221,7 +221,7 @@ class MainActivity : ComponentActivity() {
         super.onResume()
         if (::store.isInitialized) {
             checkCompletedUpdateDownload()
-            if (!settingsPrefs.getString("update.pending_uri", null).isNullOrBlank()) installPendingUpdate()
+            if (!settingsPrefs.getString("update.pending_uri", null).isNullOrBlank() && (Build.VERSION.SDK_INT < 26 || packageManager.canRequestPackageInstalls())) installPendingUpdate()
         }
         if (::store.isInitialized) {
             val id = editorReturnProjectId
@@ -293,9 +293,17 @@ class MainActivity : ComponentActivity() {
     private fun installPendingUpdate() {
         val raw = settingsPrefs.getString("update.pending_uri", null) ?: return
         if (Build.VERSION.SDK_INT >= 26 && !packageManager.canRequestPackageInstalls()) {
-            startActivity(Intent(android.provider.Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES, Uri.parse("package:$packageName")))
+            if (!settingsPrefs.getBoolean("update.install_permission_requested", false)) {
+                settingsPrefs.edit().putBoolean("update.install_permission_requested", true).apply()
+                startActivity(Intent(android.provider.Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES, Uri.parse("package:$packageName")))
+            } else {
+                AlertDialog.Builder(this).setTitle("Install permission required").setMessage("Enable Allow from this source in Android Settings, then return to the app to continue the update.").setPositiveButton("Open Settings") { _, _ ->
+                    startActivity(Intent(android.provider.Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES, Uri.parse("package:$packageName")))
+                }.setNegativeButton(R.string.cancel, null).show()
+            }
             return
         }
+        settingsPrefs.edit().putBoolean("update.install_permission_requested", false).apply()
         val backup = runCatching { createPreUpdateBackup() }.getOrElse { error ->
             AlertDialog.Builder(this).setTitle("Update backup failed").setMessage(error.message ?: "The project backup could not be created. Update installation was stopped.").setPositiveButton("OK", null).show()
             return
