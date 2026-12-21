@@ -2101,7 +2101,14 @@ class EditorActivity : Activity() {
         aspectRatio = project.optString("ratio", aspectRatio)
         playbackSpeed = project.optDouble("speed", playbackSpeed.toDouble()).toFloat()
         exportResolution = project.optString("exportResolution", exportResolution)
-        project.optJSONObject("toolSettings")?.let { saved -> toolSettings.keys().toList().forEach { toolSettings.remove(it) }; saved.keys().forEach { key -> toolSettings.put(key, saved.get(key)) } }
+        project.optJSONObject("toolSettings")?.let { saved ->
+            val existingKeys = mutableListOf<String>()
+            val existingIterator = toolSettings.keys()
+            while (existingIterator.hasNext()) existingKeys.add(existingIterator.next())
+            existingKeys.forEach { key -> toolSettings.remove(key) }
+            val savedIterator = saved.keys()
+            while (savedIterator.hasNext()) { val key = savedIterator.next(); toolSettings.put(key, saved.get(key)) }
+        }
     }
 
     private fun appThemeTextColor(original: Int): Int =
