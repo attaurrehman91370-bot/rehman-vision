@@ -34,6 +34,7 @@ import java.nio.ByteOrder
 import com.google.mlkit.vision.common.InputImage
 import com.google.mlkit.vision.segmentation.Segmentation
 import com.google.mlkit.vision.segmentation.selfie.SelfieSegmenterOptions
+import com.personal.aivideostudio.data.ProjectStore
 import android.graphics.Matrix
 import android.graphics.RadialGradient
 import android.graphics.Shader
@@ -2030,25 +2031,79 @@ class EditorActivity : Activity() {
         val trims=JSONObject().apply{clipTrims.forEach{(key,value)->put(key,JSONObject().put("startMs",value.startMs).put("endMs",value.endMs))}}
         val splits=JSONObject().apply{clipSplits.forEach{(key,value)->put(key,JSONArray(value))}}
         val keyframes=JSONArray().apply{frames.forEach{put(JSONObject().put("timeMs",it.time).put("zoom",it.zoom).put("x",it.x).put("y",it.y).put("rotation",it.rotation).put("opacity",it.opacity).put("easing",it.easing))}}
-        return JSONObject().put("schemaVersion",1).put("playheadMs",playhead).put("mediaOrder",JSONArray(previewMediaUris.map{it.toString()})).put("keyframes",keyframes).put("trimStartMs",trimStartMs).put("trimEndMs",trimEndMs).put("clipTrims",trims).put("clipSplits",splits).put("audio",JSONObject().put("musicUri",audioUri).put("voiceUri",voiceUri).put("musicVolume",audioVolume).put("voiceVolume",voiceVolume).put("muted",audioMuted)).put("overlayUri",overlayUri).put("text",JSONObject().put("content",textOverlay).put("sizeSp",textSizeSp).put("captions",toolSettings.optJSONArray("text.captions")?:JSONArray()).put("srt",toolSettings.optString("text.srt",""))).put("filter",filterPreset).put("fx",fxPreset).put("adjust",JSONObject().put("brightness",brightness).put("contrast",contrast).put("saturation",saturation)).put("ratio",aspectRatio).put("speed",playbackSpeed).put("exportResolution",exportResolution).put("toolSettings",JSONObject(toolSettings.toString()))
+        return JSONObject().put("schemaVersion",2).put("playheadMs",playhead).put("selectedClipIndex",currentPreviewIndex).put("mediaOrder",JSONArray(previewMediaUris.map{it.toString()})).put("keyframes",keyframes).put("trimStartMs",trimStartMs).put("trimEndMs",trimEndMs).put("scale",scale).put("x",xPos).put("y",yPos).put("rotation",rotation).put("opacity",opacity).put("selectedEasing",selectedEasing).put("splitMarkers",JSONArray(splitMarkers)).put("clipTrims",trims).put("clipSplits",splits).put("audio",JSONObject().put("musicUri",audioUri).put("voiceUri",voiceUri).put("musicVolume",audioVolume).put("voiceVolume",voiceVolume).put("muted",audioMuted)).put("overlayUri",overlayUri).put("text",JSONObject().put("content",textOverlay).put("sizeSp",textSizeSp).put("captions",toolSettings.optJSONArray("text.captions")?:JSONArray()).put("srt",toolSettings.optString("text.srt",""))).put("filter",filterPreset).put("fx",fxPreset).put("adjust",JSONObject().put("brightness",brightness).put("contrast",contrast).put("saturation",saturation)).put("ratio",aspectRatio).put("speed",playbackSpeed).put("exportResolution",exportResolution).put("toolSettings",JSONObject(toolSettings.toString()))
     }
     private fun saveDraft(){
         val a=JSONArray()
         frames.forEach{a.put(JSONObject().put("timeMs",it.time).put("scale",it.zoom).put("posX",it.x).put("posY",it.y).put("rotation",it.rotation).put("opacity",it.opacity).put("easing",it.easing))}
         draftPreferences().edit().putString("keyframes",a.toString()).putLong("playhead",playhead).putInt("scale",scale).putInt("x",xPos).putInt("y",yPos).putInt("rotation",rotation).putInt("opacity",opacity).putString("selectedEasing",selectedEasing).putInt("trimStartMs",trimStartMs).putInt("trimEndMs",trimEndMs).putFloat("playbackSpeed",playbackSpeed).putFloat("audioVolume",audioVolume).putBoolean("audioMuted",audioMuted).putString("audioUri",audioUri).putString("voiceUri",voiceUri).putString("exportResolution",exportResolution).putFloat("voiceVolume",voiceVolume).putString("overlayUri",overlayUri).putString("textOverlay",textOverlay).putInt("textSizeSp",textSizeSp).putString("aspectRatio",aspectRatio).putString("filterPreset",filterPreset).putString("fxPreset",fxPreset).putInt("brightness",brightness).putInt("contrast",contrast).putInt("saturation",saturation) .putString("splitMarkers",JSONArray(splitMarkers).toString()).putString("clipTrims",JSONObject().apply { clipTrims.forEach { (key, trim) -> put(key, JSONObject().put("start", trim.startMs).put("end", trim.endMs)) } }.toString()).putString("mediaOrder",JSONArray(previewMediaUris.map { it.toString() }).toString()).putString("clipSplits",JSONObject().apply { clipSplits.forEach { (key, points) -> put(key, JSONArray(points)) } }.toString()).putString("toolSettings",toolSettings.toString()).putString("projectJson",projectJson().toString()).apply()
+        val projectId = intent.getStringExtra(EXTRA_PROJECT_ID)
+        if (!projectId.isNullOrBlank()) runCatching {
+            ProjectStore(File(filesDir, "projects.json")).updateEditorState(projectId, projectJson().toString())
+        }
     }
     private fun draftPreferences() = getSharedPreferences("vcs_editor_draft_"+(intent.getStringExtra(EXTRA_PROJECT_ID) ?: "unsaved"), MODE_PRIVATE)
     private fun loadDraft(){
         val p=draftPreferences()
+        val projectId = intent.getStringExtra(EXTRA_PROJECT_ID)
+        if (!projectId.isNullOrBlank()) {
+            val stored = runCatching { ProjectStore(File(filesDir, "projects.json")).get(projectId)?.editorStateJson }.getOrNull()
+            if (!stored.isNullOrBlank()) p.edit().putString("projectJson", stored).apply()
+        }
         playhead=p.getLong("playhead",0);scale=p.getInt("scale",100);xPos=p.getInt("x",0);yPos=p.getInt("y",0);rotation=p.getInt("rotation",0);opacity=p.getInt("opacity",100);selectedEasing=p.getString("selectedEasing","Linear") ?: "Linear"
         trimStartMs=p.getInt("trimStartMs",0);trimEndMs=p.getInt("trimEndMs",0);playbackSpeed=p.getFloat("playbackSpeed",1f);audioVolume=p.getFloat("audioVolume",1f);audioMuted=p.getBoolean("audioMuted",false);audioUri=p.getString("audioUri",null);voiceUri=p.getString("voiceUri",null);exportResolution=p.getString("exportResolution","1080p") ?: "1080p";voiceVolume=p.getFloat("voiceVolume",1f);audioUri?.let { prepareAudioTrack(Uri.parse(it), false) };voiceUri?.let { prepareAudioTrack(Uri.parse(it), true) };overlayUri=p.getString("overlayUri",null);textOverlay=p.getString("textOverlay","") ?: "";textSizeSp=p.getInt("textSizeSp",22);aspectRatio=p.getString("aspectRatio","9:16") ?: "9:16";filterPreset=p.getString("filterPreset","Original") ?: "Original";fxPreset=p.getString("fxPreset","None") ?: "None";brightness=p.getInt("brightness",0);contrast=p.getInt("contrast",100);saturation=p.getInt("saturation",100)
         runCatching { val a=JSONArray(p.getString("splitMarkers","[]")); for(i in 0 until a.length()) splitMarkers.add(a.getLong(i)) }
         runCatching { val o=JSONObject(p.getString("clipTrims","{}")); val keys=o.keys(); while(keys.hasNext()){val key=keys.next();val item=o.getJSONObject(key);clipTrims[key]=ClipTrim(item.optInt("start",0),item.optInt("end",0))} }
         runCatching { val a=JSONArray(p.getString("mediaOrder","[]")); savedMediaOrder=(0 until a.length()).map { a.getString(it) } }
         runCatching { val o=JSONObject(p.getString("clipSplits","{}")); val keys=o.keys(); while(keys.hasNext()){val key=keys.next();val a=o.getJSONArray(key);clipSplits[key]=MutableList(a.length()){a.getLong(it)}} };runCatching { val o=JSONObject(p.getString("toolSettings","{}"));o.keys().forEach { key -> toolSettings.put(key,o.get(key)) } }
-        runCatching { val project=JSONObject(p.getString("projectJson","{}"));val saved=project.optJSONObject("toolSettings");saved?.keys()?.forEach{key->toolSettings.put(key,saved.get(key))} }
+        runCatching { restoreProjectJson(JSONObject(p.getString("projectJson","{}"))) }
         runCatching{val a=JSONArray(p.getString("keyframes","[]"));for(i in 0 until a.length()){val o=a.getJSONObject(i);frames.add(Frame(o.getLong("timeMs"),o.getInt("scale"),o.getInt("posX"),o.getInt("posY"),o.getInt("rotation"),o.getInt("opacity"),o.optString("easing","Linear")))}}
     }
+    private fun restoreProjectJson(project: JSONObject) {
+        if (project.optInt("schemaVersion", 0) == 0) return
+        playhead = project.optLong("playheadMs", playhead)
+        scale = project.optInt("scale", scale); xPos = project.optInt("x", xPos); yPos = project.optInt("y", yPos)
+        rotation = project.optInt("rotation", rotation); opacity = project.optInt("opacity", opacity)
+        selectedEasing = project.optString("selectedEasing", selectedEasing)
+        trimStartMs = project.optInt("trimStartMs", trimStartMs); trimEndMs = project.optInt("trimEndMs", trimEndMs)
+        currentPreviewIndex = project.optInt("selectedClipIndex", currentPreviewIndex).coerceAtLeast(0)
+        project.optJSONArray("mediaOrder")?.let { order ->
+            val uris = (0 until order.length()).mapNotNull { runCatching { Uri.parse(order.getString(it)) }.getOrNull() }
+            if (uris.isNotEmpty()) { previewMediaUris.clear(); previewMediaUris.addAll(uris); savedMediaOrder = uris.map { it.toString() }; currentPreviewIndex = currentPreviewIndex.coerceAtMost(uris.lastIndex) }
+        }
+        splitMarkers.clear()
+        project.optJSONArray("splitMarkers")?.let { a -> for (i in 0 until a.length()) splitMarkers.add(a.optLong(i)) }
+        frames.clear()
+        project.optJSONArray("keyframes")?.let { a -> for (i in 0 until a.length()) { val o=a.getJSONObject(i); frames.add(Frame(o.optLong("timeMs"),o.optInt("zoom",o.optInt("scale",100)),o.optInt("x"),o.optInt("y"),o.optInt("rotation"),o.optInt("opacity",100),o.optString("easing","Linear"))) } }
+        clipTrims.clear()
+        project.optJSONObject("clipTrims")?.let { o -> val keys=o.keys(); while(keys.hasNext()){val key=keys.next();val v=o.getJSONObject(key);clipTrims[key]=ClipTrim(v.optInt("startMs",v.optInt("start")),v.optInt("endMs",v.optInt("end")))} }
+        clipSplits.clear()
+        project.optJSONObject("clipSplits")?.let { o -> val keys=o.keys(); while(keys.hasNext()){val key=keys.next();val a=o.getJSONArray(key);clipSplits[key]=MutableList(a.length()){a.optLong(it)}} }
+        project.optJSONObject("audio")?.let { a ->
+            audioUri = a.optString("musicUri", "").takeIf { it.isNotBlank() && it != "null" }
+            voiceUri = a.optString("voiceUri", "").takeIf { it.isNotBlank() && it != "null" }
+            audioVolume = a.optDouble("musicVolume", audioVolume.toDouble()).toFloat()
+            voiceVolume = a.optDouble("voiceVolume", voiceVolume.toDouble()).toFloat()
+            audioMuted = a.optBoolean("muted", audioMuted)
+        }
+        overlayUri = project.optString("overlayUri", "").takeIf { it.isNotBlank() && it != "null" }
+        project.optJSONObject("text")?.let { t ->
+            textOverlay = t.optString("content", textOverlay)
+            textSizeSp = t.optInt("sizeSp", textSizeSp)
+            t.optJSONArray("captions")?.let { toolSettings.put("text.captions", it) }
+            if (t.has("srt")) toolSettings.put("text.srt", t.optString("srt"))
+        }
+        filterPreset = project.optString("filter", filterPreset)
+        fxPreset = project.optString("fx", fxPreset)
+        project.optJSONObject("adjust")?.let { a -> brightness=a.optInt("brightness",brightness);contrast=a.optInt("contrast",contrast);saturation=a.optInt("saturation",saturation) }
+        aspectRatio = project.optString("ratio", aspectRatio)
+        playbackSpeed = project.optDouble("speed", playbackSpeed.toDouble()).toFloat()
+        exportResolution = project.optString("exportResolution", exportResolution)
+        project.optJSONObject("toolSettings")?.let { saved -> toolSettings.keys().toList().forEach { toolSettings.remove(it) }; saved.keys().forEach { key -> toolSettings.put(key, saved.get(key)) } }
+        audioUri?.let { prepareAudioTrack(Uri.parse(it), false) }
+        voiceUri?.let { prepareAudioTrack(Uri.parse(it), true) }
+    }
+
     private fun appThemeTextColor(original: Int): Int =
         if (getSharedPreferences("vcs_settings", MODE_PRIVATE).getString("theme.mode", "Dark") == "Light") {
             when (original) { Color.WHITE -> Color.BLACK; Color.LTGRAY -> 0xff555555.toInt(); else -> original }
