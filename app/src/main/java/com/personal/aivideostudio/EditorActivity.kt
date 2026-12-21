@@ -648,6 +648,7 @@ class EditorActivity : Activity() {
                 splitMarkers.filter { it > clipStart && it < clipEnd }.distinct().sorted()
             } else emptyList()
             val boundaries = (listOf(clipStart) + splitPoints + listOf(clipEnd)).distinct().sorted()
+            val hasSourceAudio = isVideo && hasAudioTrack(uri)
             for (segmentIndex in 0 until boundaries.size - 1) {
                 val segmentStart = boundaries[segmentIndex]
                 val segmentEnd = boundaries[segmentIndex + 1]
@@ -702,7 +703,6 @@ class EditorActivity : Activity() {
                         }
                     })))
                 }
-                val hasSourceAudio = isVideo && hasAudioTrack(uri)
                 val speedPair = if (isVideo && playbackSpeed != 1f && !audioMuted && hasSourceAudio) {
                     Effects.createExperimentalSpeedChangingEffect(object : SpeedProvider {
                         override fun getSpeed(timeUs: Long) = playbackSpeed.coerceIn(0.25f, 4f)
