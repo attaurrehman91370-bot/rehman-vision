@@ -973,7 +973,7 @@ class MainActivity : ComponentActivity() {
         }, LinearLayout.LayoutParams(MATCH, dp(48)))
 
         page.addView(settingsSection("Storage & Cache"))
-        val thumbsBytes = directoryBytes(File(filesDir, "thumbs"))
+        val thumbsBytes = directoryBytes(File(filesDir, "thumbs")) + thumbnailMemoryBytes()
         val temporaryBytes = directoryBytes(cacheDir) + directoryBytes(codeCacheDir) +
             directoryBytes(File(filesDir, "exports")) + directoryBytes(File(filesDir, "preview-cache"))
         page.addView(settingsInfoRow("Thumbnail cache", formatMegabytes(thumbsBytes)))
@@ -981,7 +981,7 @@ class MainActivity : ComponentActivity() {
         page.addView(settingsButton("Clear Cache", "Clear thumbnail and temporary cache files without deleting saved projects") {
             val activeExport = ExportCoordinator.isExporting
             val before = directoryBytes(cacheDir) + directoryBytes(codeCacheDir) +
-                directoryBytes(File(filesDir, "thumbs")) + directoryBytes(File(filesDir, "preview-cache")) +
+                directoryBytes(File(filesDir, "thumbs")) + thumbnailMemoryBytes() + directoryBytes(File(filesDir, "preview-cache")) +
                 if (activeExport) 0L else directoryBytes(File(filesDir, "exports"))
             AlertDialog.Builder(this).setTitle("Clear Cache?")
                 .setMessage(if (activeExport) {
@@ -996,10 +996,11 @@ class MainActivity : ComponentActivity() {
                     runCatching { File(filesDir, "thumbs").deleteRecursively(); File(filesDir, "thumbs").mkdirs() }
                     runCatching { File(filesDir, "preview-cache").deleteRecursively() }
                     if (!ExportCoordinator.isExporting) runCatching { File(filesDir, "exports").deleteRecursively(); File(filesDir, "exports").mkdirs() }
+                    thumbnailCache.snapshot().values.forEach { bitmap -> if (!bitmap.isRecycled) runCatching { bitmap.recycle() } }
                     thumbnailCache.evictAll()
                     thumbnailRequests.clear()
                     val after = directoryBytes(cacheDir) + directoryBytes(codeCacheDir) +
-                        directoryBytes(File(filesDir, "thumbs")) + directoryBytes(File(filesDir, "preview-cache")) +
+                        directoryBytes(File(filesDir, "thumbs")) + thumbnailMemoryBytes() + directoryBytes(File(filesDir, "preview-cache")) +
                         if (ExportCoordinator.isExporting) 0L else directoryBytes(File(filesDir, "exports"))
                     val freedMb = ((before - after).coerceAtLeast(0L)) / 1048576f
                     render()
@@ -1117,6 +1118,11 @@ class MainActivity : ComponentActivity() {
 
     private fun directoryBytes(directory: File): Long =
         runCatching { if (directory.exists()) directory.walkTopDown().filter { it.isFile }.sumOf { it.length() } else 0L }.getOrDefault(0L)
+
+    private fun thumbnailMemoryBytes(): Long =
+        thumbnailCache.snapshot().values.sumOf { bitmap ->
+            runCatching { if (!bitmap.isRecycled) bitmap.allocationByteCount.toLong() else 0L }.getOrDefault(0L)
+        }
 
     private fun formatMegabytes(bytes: Long): String =
         String.format(Locale.US, "%.2f MB", bytes.coerceAtLeast(0L) / 1048576f)
