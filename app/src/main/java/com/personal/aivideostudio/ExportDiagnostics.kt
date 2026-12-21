@@ -36,7 +36,11 @@ internal object ExportDiagnostics {
 
     fun write(context: Context, stage: String, error: Throwable) {
         val target = File(context.filesDir, "export_crash_log.txt")
-        val trace = StringWriter().also { writer -> error.printStackTrace(PrintWriter(writer)) }.toString()
+        val trace = try {
+            StringWriter().also { writer -> error.printStackTrace(PrintWriter(writer)) }.toString()
+        } catch (_: Throwable) {
+            "${error.javaClass.name}: ${error.message ?: "Stack trace unavailable (low memory)."}"
+        }
         val stamp = SimpleDateFormat("yyyy-MM-dd HH:mm:ss.SSS Z", Locale.US).format(Date())
         val memory = runCatching { (context.getSystemService(Context.ACTIVITY_SERVICE) as ActivityManager).let { info -> ActivityManager.MemoryInfo().also { info.getMemoryInfo(it) } } }.getOrNull()
         val storage = runCatching { StatFs(context.filesDir.absolutePath) }.getOrNull()
@@ -78,7 +82,7 @@ internal object ExportDiagnostics {
                 exit.traceInputStream?.use { input ->
                     val buffer = ByteArray(65_536)
                     val count = input.read(buffer)
-                    if (count > 0) String(buffer, 0, count, Charsets.UTF_8) else ""
+                    if (count > 0) android.util.Base64.encodeToString(buffer.copyOf(count), android.util.Base64.NO_WRAP) else ""
                 }.orEmpty()
             }.getOrDefault("")
             val target = lastLog(context)
@@ -89,8 +93,12 @@ internal object ExportDiagnostics {
                 appendLine("Exit reason: ${exit.reason}")
                 appendLine("Description: ${exit.description ?: "(none)"}")
                 appendLine("Importance: ${exit.importance}")
+                appendLine("Process ID: ${exit.pid}")
+                appendLine("Last PSS: ${exit.pss} kB")
+                appendLine("Last RSS: ${exit.rss} kB")
+                appendLine("Exit status: ${exit.status}")
                 if (trace.isNotBlank()) {
-                    appendLine("System trace:")
+                    appendLine("System trace (Base64; Android native tombstone/ANR trace):")
                     appendLine(trace)
                 }
             })
