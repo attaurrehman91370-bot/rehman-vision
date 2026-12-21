@@ -52,6 +52,7 @@ import androidx.media3.effect.BitmapOverlay
 import androidx.media3.effect.AlphaScale
 import androidx.media3.effect.Contrast
 import androidx.media3.effect.GaussianBlur
+import androidx.media3.effect.GaussianBlurWithFrameOverlaid
 import androidx.media3.effect.HslAdjustment
 import androidx.media3.effect.OverlayEffect
 import androidx.media3.effect.OverlaySettings
@@ -634,6 +635,73 @@ class EditorActivity : Activity() {
         for(i in pixels.indices){val c=pixels[i];val r=Color.red(c);val g=Color.green(c);val b=Color.blue(c);if(g>90&&g>r*1.22&&g>b*1.16)pixels[i]=Color.TRANSPARENT}
         result.setPixels(pixels,0,result.width,0,0,result.width,result.height);return result
     }
+    private fun buildCanvasBarsOverlay(uri: Uri, outputRatio: Float, outputWidth: Int, outputHeight: Int): BitmapOverlay? {
+        val backgroundName = toolSettings.optString("ratio.canvas_background", "Black")
+        if (backgroundName.startsWith("Blur ")) return null
+        var sourceRatio = outputRatio
+        runCatching {
+            if (contentResolver.getType(uri)?.startsWith("video/") == true) {
+                MediaMetadataRetriever().let { retriever ->
+                    try {
+                        retriever.setDataSource(this, uri)
+                        val w = retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_VIDEO_WIDTH)?.toFloatOrNull() ?: 0f
+                        val h = retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_VIDEO_HEIGHT)?.toFloatOrNull() ?: 0f
+                        if (w > 0f && h > 0f) sourceRatio = w / h
+                    } finally { retriever.release() }
+                }
+            } else {
+                val options = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+                contentResolver.openInputStream(uri)?.use { BitmapFactory.decodeStream(it, null, options) }
+                if (options.outWidth > 0 && options.outHeight > 0) sourceRatio = options.outWidth.toFloat() / options.outHeight.toFloat()
+            }
+        }
+        val bitmap = Bitmap.createBitmap(outputWidth, outputHeight, Bitmap.Config.ARGB_8888)
+        val canvas = Canvas(bitmap)
+        val fill = when (backgroundName) {
+            "White" -> Color.WHITE
+            "Navy" -> 0xff0b1b35.toInt()
+            "Purple" -> 0xff4c1d95.toInt()
+            "Gray" -> 0xff52525b.toInt()
+            "Green" -> 0xff14532d.toInt()
+            else -> Color.BLACK
+        }
+        canvas.drawColor(fill)
+        if (backgroundName == "Gradient 1" || backgroundName == "Gradient 2") {
+            val colors = if (backgroundName == "Gradient 1") intArrayOf(0xff172554.toInt(), 0xff0f766e.toInt()) else intArrayOf(0xff3b0764.toInt(), 0xffbe185d.toInt())
+            val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply { shader = android.graphics.LinearGradient(0f, 0f, outputWidth.toFloat(), outputHeight.toFloat(), colors, null, Shader.TileMode.CLAMP) }
+            canvas.drawRect(0f, 0f, outputWidth.toFloat(), outputHeight.toFloat(), paint)
+        }
+        if (backgroundName == "Custom Image") {
+            val raw = toolSettings.optString("ratio.custom_background", "")
+            val custom = raw.takeIf { it.isNotBlank() }?.let { value -> runCatching { contentResolver.openInputStream(Uri.parse(value))?.use { BitmapFactory.decodeStream(it) } }.getOrNull() }
+            if (custom != null) {
+                val scale = maxOf(outputWidth.toFloat() / custom.width, outputHeight.toFloat() / custom.height)
+                val drawW = custom.width * scale
+                val drawH = custom.height * scale
+                val dst = android.graphics.RectF((outputWidth - drawW) / 2f, (outputHeight - drawH) / 2f, (outputWidth + drawW) / 2f, (outputHeight + drawH) / 2f)
+                canvas.drawBitmap(custom, null, dst, Paint(Paint.FILTER_BITMAP_FLAG))
+                custom.recycle()
+            }
+        }
+        val left: Float
+        val top: Float
+        val right: Float
+        val bottom: Float
+        if (sourceRatio > outputRatio) {
+            val shownHeight = outputWidth / sourceRatio
+            left = 0f; right = outputWidth.toFloat()
+            top = (outputHeight - shownHeight) / 2f; bottom = top + shownHeight
+        } else {
+            val shownWidth = outputHeight * sourceRatio
+            top = 0f; bottom = outputHeight.toFloat()
+            left = (outputWidth - shownWidth) / 2f; right = left + shownWidth
+        }
+        val clear = Paint().apply { xfermode = android.graphics.PorterDuffXfermode(android.graphics.PorterDuff.Mode.CLEAR) }
+        canvas.drawRect(left, top, right, bottom, clear)
+        val settings = OverlaySettings.Builder().setScale(1f, 1f).setOverlayFrameAnchor(0.5f, 0.5f).build()
+        return BitmapOverlay.createStaticBitmapOverlay(bitmap, settings)
+    }
+
     private fun applyCanvasBackground(){
         val v=toolSettings.optString("ratio.canvas_background","Black")
         val target=canvasContainer?:return
@@ -1173,6 +1241,19 @@ class EditorActivity : Activity() {
                         }
                     }
                 })
+                val canvasBackground = toolSettings.optString("ratio.canvas_background", "Black")
+                if (canvasBackground.startsWith("Blur ")) {
+                    val sigma = when (canvasBackground) { "Blur Low" -> 5f; "Blur Medium" -> 10f; else -> 16f }
+                    val sourceRatio = runCatching {
+                        if (isVideo) MediaMetadataRetriever().let { retriever -> try { retriever.setDataSource(this, uri); val w = retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_VIDEO_WIDTH)?.toFloatOrNull() ?: 9f; val h = retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_VIDEO_HEIGHT)?.toFloatOrNull() ?: 16f; w / h } finally { retriever.release() } }
+                        else BitmapFactory.Options().let { options -> options.inJustDecodeBounds = true; contentResolver.openInputStream(uri)?.use { BitmapFactory.decodeStream(it, null, options) }; if (options.outWidth > 0 && options.outHeight > 0) options.outWidth.toFloat() / options.outHeight else ratio }
+                    }.getOrDefault(ratio)
+                    val sharpX = if (sourceRatio < ratio) sourceRatio / ratio else 1f
+                    val sharpY = if (sourceRatio > ratio) ratio / sourceRatio else 1f
+                    segmentEffects.add(GaussianBlurWithFrameOverlaid(sigma, sharpX.coerceIn(0.05f,1f), sharpY.coerceIn(0.05f,1f)))
+                } else {
+                    buildCanvasBarsOverlay(uri, ratio, outputWidth, outputHeight)?.let { segmentEffects.add(OverlayEffect(listOf(it))) }
+                }
                 if (overlays.isNotEmpty()) segmentEffects.add(OverlayEffect(overlays))
                 segmentEffects.add(OverlayEffect(listOf(object : BitmapOverlay() {
                     override fun getBitmap(presentationTimeUs: Long) = if(transitionName=="Flash"&&(transitionIn||transitionOut))transitionFlashBitmap else opacityBitmap
