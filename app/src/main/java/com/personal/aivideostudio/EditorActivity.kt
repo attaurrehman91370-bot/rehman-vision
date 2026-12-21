@@ -35,6 +35,7 @@ import com.google.mlkit.vision.common.InputImage
 import com.google.mlkit.vision.segmentation.Segmentation
 import com.google.mlkit.vision.segmentation.selfie.SelfieSegmenterOptions
 import com.personal.aivideostudio.data.ProjectStore
+import com.personal.aivideostudio.data.DraftDatabase
 import android.graphics.Matrix
 import android.graphics.RadialGradient
 import android.graphics.Shader
@@ -206,6 +207,15 @@ class EditorActivity : Activity() {
     private var audioMuted = false
     private var aspectRatio = "9:16"
     private var exportResolution = "1080p"
+    private var exportFrameRate = 30
+    private var exportQuality = "High"
+    @Volatile private var isExporting = false
+    private var exportStartedAtMs = 0L
+    private var lastAnnouncedExportMilestone = 0
+    private var storageWarningConfirmed = false
+    private val draftWriteHandler = Handler(Looper.getMainLooper())
+    private val draftWriteExecutor = Executors.newSingleThreadExecutor()
+    private val draftDatabase by lazy { DraftDatabase(applicationContext) }
     private var filterPreset = "Original"
     private var fxPreset = "None"
     private var brightness = 0
@@ -219,7 +229,11 @@ class EditorActivity : Activity() {
         override fun run() {
             val transformer = activeTransformer ?: return
             val holder = ProgressHolder()
-            if (transformer.getProgress(holder) == Transformer.PROGRESS_STATE_AVAILABLE) exportDialog?.progress = holder.progress
+            val value = if (transformer.getProgress(holder) == Transformer.PROGRESS_STATE_AVAILABLE) holder.progress.coerceIn(0, 100) else 0
+            exportDialog?.progress = value
+            exportDialog?.setMessage("Rendering MP4 · $value% · ETA ${exportEta(value)}")
+            val milestone = when { value >= 90 -> 90; value >= 75 -> 75; value >= 50 -> 50; value >= 25 -> 25; else -> 0 }
+            if (milestone > lastAnnouncedExportMilestone) { lastAnnouncedExportMilestone = milestone; announce("Export $milestone percent") }
             exportProgressHandler.postDelayed(this, 500L)
         }
     }
@@ -402,14 +416,8 @@ class EditorActivity : Activity() {
 
     private fun topBar() = LinearLayout(this).apply {
         gravity=Gravity.CENTER_VERTICAL
-        addView(button("Export", "Export project") { exportProject() }, LinearLayout.LayoutParams(0,dp(48),1f))
-        addView(button("$exportResolution · Auto FPS ▾","Change export resolution") {
-            saveSnapshot()
-            exportResolution = when (exportResolution) { "480p" -> "720p"; "720p" -> "1080p"; else -> "480p" }
-            saveDraft()
-            render()
-            announce("Export resolution set to $exportResolution")
-        }, LinearLayout.LayoutParams(0,dp(44),2f))
+        addView(button("Export", "Open export settings") { showExportSettings() }, LinearLayout.LayoutParams(0,dp(48),1f))
+        addView(button("$exportResolution · ${exportFrameRate}fps ▾","Open export settings") { showExportSettings() }, LinearLayout.LayoutParams(0,dp(44),2f))
         addView(button("✕","Save draft and close editor") { saveDraft(); announce("Draft saved."); finish() }, LinearLayout.LayoutParams(0,dp(48),1f))
     }
     private fun playback() = LinearLayout(this).apply {
@@ -1420,7 +1428,7 @@ class EditorActivity : Activity() {
                         .build()
                     output.add(
                         EditedMediaItem.Builder(imageItem)
-                            .setFrameRate(30)
+                            .setFrameRate(exportFrameRate)
                             .setRemoveAudio(true)
                             .setEffects(Effects(emptyList(), frameEffects))
                             .build()
@@ -1434,8 +1442,30 @@ class EditorActivity : Activity() {
         }
     }
 
+    private fun showExportSettings() {
+        if (isExporting || activeTransformer != null) { announce("An export is already running."); return }
+        val panel = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(dp(20), dp(12), dp(20), dp(12)); setBackgroundColor(0xff0c0c0f.toInt()) }
+        val summary = TextView(this).apply { setTextColor(Color.WHITE); textSize = 13f; contentDescription = "Estimated MP4 file size and encoding summary" }
+        fun estimateBytes(): Long { val sources = previewMediaUris.ifEmpty { intent.getStringArrayListExtra(EXTRA_MEDIA_URIS).orEmpty().map { Uri.parse(it) } }; val duration = sources.sumOf { mediaDurationMs(it).coerceAtLeast(1000L) }.coerceAtLeast(5000L); return (duration * exportBitrate().toLong() / 8000L * 1.12f).toLong() }
+        fun refreshSummary() { val bytes = estimateBytes(); summary.text = "Estimated size: ${String.format(java.util.Locale.US, "%.1f", bytes / 1048576f)} MB\\nMP4 · H.264 video · AAC audio · $exportFrameRate fps · $exportQuality" }
+        fun optionRow(title: String, values: List<String>, selected: () -> String, choose: (String) -> Unit) {
+            panel.addView(TextView(this).apply { text = title; setTextColor(Color.LTGRAY); textSize = 13f; setPadding(0, dp(10), 0, dp(4)) })
+            val row = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+            values.forEach { value -> row.addView(Button(this@EditorActivity).apply { text = if (selected() == value) "✓ $value" else value; isAllCaps = false; minHeight = dp(48); setTextColor(Color.WHITE); setBackgroundColor(if (selected() == value) 0xff303039.toInt() else 0xff17171c.toInt()); setOnClickListener { choose(value); for (i in 0 until row.childCount) (row.getChildAt(i) as Button).text = if (values[i] == selected()) "✓ ${values[i]}" else values[i]; refreshSummary() } }, LinearLayout.LayoutParams(0, dp(48), 1f)) }
+            panel.addView(row)
+        }
+        optionRow("Resolution", listOf("720p", "1080p", "4K"), { exportResolution }) { exportResolution = it }
+        optionRow("Frame rate", listOf("24fps", "30fps", "60fps"), { "${exportFrameRate}fps" }) { exportFrameRate = it.removeSuffix("fps").toInt() }
+        optionRow("Quality", listOf("Standard", "High", "Maximum"), { exportQuality }) { exportQuality = it }
+        refreshSummary(); panel.addView(summary, lp(-1, dp(72)))
+        val dialog = AlertDialog.Builder(this).setTitle("Export settings").setView(panel).setNegativeButton("Cancel", null).setPositiveButton("Export", null).create()
+        dialog.setOnShowListener { dialog.getButton(AlertDialog.BUTTON_POSITIVE).apply { setTextColor(Color.BLACK); setBackgroundColor(Color.WHITE); minHeight = dp(48); contentDescription = "Start video export"; setOnClickListener { saveDraft(); dialog.dismiss(); exportProject() } }; dialog.getButton(AlertDialog.BUTTON_NEGATIVE).setTextColor(Color.WHITE) }
+        dialog.show()
+    }
+    private fun exportBitrate(): Int { val base = when (exportResolution) { "720p" -> when (exportQuality) { "Standard" -> 3_500_000; "High" -> 6_500_000; else -> 10_000_000 }; "4K" -> when (exportQuality) { "Standard" -> 20_000_000; "High" -> 35_000_000; else -> 50_000_000 }; else -> when (exportQuality) { "Standard" -> 6_000_000; "High" -> 12_000_000; else -> 18_000_000 } }; return if (exportFrameRate == 60) (base * 1.35f).toInt() else base }
+    private fun exportEta(progress: Int): String { if (progress <= 0 || exportStartedAtMs <= 0L) return "calculating ETA"; val elapsed = System.currentTimeMillis() - exportStartedAtMs; val remaining = (elapsed.toDouble() * (100 - progress) / progress).toLong().coerceAtLeast(0L); return "${remaining / 60000}m ${(remaining / 1000) % 60}s remaining" }
     private fun exportProject() {
-        if (activeTransformer != null) { announce("An export is already running."); return }
+        if (isExporting || activeTransformer != null) { announce("An export is already running."); return }
         val backgroundUri = overlayUri
         if (backgroundUri != null && toolSettings.optBoolean("overlay.remove_background", false) && contentResolver.getType(Uri.parse(backgroundUri))?.startsWith("image/") == true && (backgroundRemovalUri != backgroundUri || backgroundRemovedBitmap == null)) {
             pendingExportAfterBackgroundRemoval = true
@@ -1454,19 +1484,30 @@ class EditorActivity : Activity() {
             announce("No exportable media selected.")
             return
         }
+        val estimatedDurationMs = mediaSources.sumOf { mediaDurationMs(Uri.parse(it)).coerceAtLeast(1000L) }.coerceAtLeast(5000L)
+        val estimatedBytes = (estimatedDurationMs * exportBitrate().toLong() / 8000L * 1.12f).toLong()
+        val availableBytes = android.os.StatFs(filesDir.absolutePath).availableBytes
+        if (!storageWarningConfirmed && availableBytes < estimatedBytes * 2L) {
+            AlertDialog.Builder(this).setTitle("Low storage space").setMessage("Available: ${availableBytes / 1048576L} MB. Estimated export: ${estimatedBytes / 1048576L} MB. Free space below 2x the estimate may cause export failure.").setNegativeButton("Cancel", null).setPositiveButton("Continue") { _, _ -> storageWarningConfirmed = true; exportProject() }.show()
+            return
+        }
+        storageWarningConfirmed = false; isExporting = true; exportStartedAtMs = System.currentTimeMillis(); lastAnnouncedExportMilestone = 0
+        window.addFlags(android.view.WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
         val outputDirectory = File(filesDir, "exports").apply { mkdirs() }
         outputDirectory.listFiles()?.filter { it.isFile && it.lastModified() < System.currentTimeMillis() - 7L * 24 * 60 * 60 * 1000 }?.forEach { it.delete() }
         val output = File(outputDirectory, "VisionCraft-${System.currentTimeMillis()}.mp4")
         val videoEffects = mutableListOf<Effect>()
         val ratioParts = aspectRatio.split(":")
         val ratio = if (ratioParts.size == 2) (ratioParts[0].toFloatOrNull() ?: 9f) / (ratioParts[1].toFloatOrNull() ?: 16f) else 9f / 16f
-        val baseSize = when (exportResolution) { "480p" -> 480; "720p" -> 720; else -> 1080 }
+        val baseSize = when (exportResolution) { "720p" -> 720; "4K" -> 2160; else -> 1080 }
         val outputWidth: Int
         val outputHeight: Int
         if (ratio <= 1f) { outputWidth = baseSize; outputHeight = (baseSize / ratio).toInt() }
         else { outputHeight = baseSize; outputWidth = (baseSize * ratio).toInt() }
-        videoEffects.add(Presentation.createForWidthAndHeight(outputWidth, outputHeight, Presentation.LAYOUT_SCALE_TO_FIT))
-        videoEffects.add(FrameDropEffect.createDefaultFrameDropEffect(30f))
+        val evenWidth = (outputWidth / 2) * 2
+        val evenHeight = (outputHeight / 2) * 2
+        videoEffects.add(Presentation.createForWidthAndHeight(evenWidth.coerceAtLeast(2), evenHeight.coerceAtLeast(2), Presentation.LAYOUT_SCALE_TO_FIT))
+        videoEffects.add(FrameDropEffect.createDefaultFrameDropEffect(exportFrameRate.toFloat()))
         val sharpenAmount = toolSettings.optInt("adjust.sharpen", 0).coerceIn(0, 100)
         if (sharpenAmount > 0) videoEffects.add(SharpenEffect(sharpenAmount / 100f))
         val filterName = toolSettings.optString("filter.filter", filterPreset)
@@ -1769,7 +1810,7 @@ class EditorActivity : Activity() {
                         playbackSpeed, videoItems)
                 } else {
                     val item = EditedMediaItem.Builder(mediaBuilder.build())
-                        .setFrameRate(30)
+                        .setFrameRate(exportFrameRate)
                         .setRemoveAudio(isVideo && audioMuted)
                         .setEffects(Effects(speedPair?.let { listOf(it.first) }.orEmpty(), segmentEffects))
                         .build()
@@ -1866,28 +1907,32 @@ class EditorActivity : Activity() {
             max = 100
             setCancelable(true)
             setOnCancelListener {
+                isExporting = false; window.clearFlags(android.view.WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
                 activeTransformer?.cancel()
-                activeTransformer = null
+                activeTransformer = null; isExporting = false; window.clearFlags(android.view.WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
                 ExportCoordinator.transformer = null
                 ExportService.finish(applicationContext)
                 exportProgressHandler.removeCallbacks(exportProgressTask)
+                output.delete(); processedFramesDirectory.deleteRecursively()
+                announce("Export cancelled"); performHapticFeedback(HapticFeedbackConstants.CONFIRM)
                 Toast.makeText(this@EditorActivity, "Export cancelled.", Toast.LENGTH_SHORT).show()
             }
             show()
         }
         val listener = object : Transformer.Listener {
             override fun onCompleted(composition: androidx.media3.transformer.Composition, exportResult: ExportResult) {
-                activeTransformer = null
+                activeTransformer = null; isExporting = false; window.clearFlags(android.view.WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
                 ExportCoordinator.transformer = null
                 exportProgressHandler.removeCallbacks(exportProgressTask)
                 exportDialog?.dismiss()
                 exportDialog = null
                 processedFramesDirectory.deleteRecursively()
                 overlayBlendBitmap?.takeIf { !it.isRecycled }?.recycle()
+                announce("Export complete, video saved to gallery"); performHapticFeedback(HapticFeedbackConstants.CONFIRM)
                 publishExport(output)
             }
             override fun onError(composition: androidx.media3.transformer.Composition, exportResult: ExportResult, exportException: ExportException) {
-                activeTransformer = null
+                activeTransformer = null; isExporting = false; window.clearFlags(android.view.WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
                 ExportCoordinator.transformer = null
                 ExportService.finish(applicationContext)
                 exportProgressHandler.removeCallbacks(exportProgressTask)
@@ -1901,7 +1946,7 @@ class EditorActivity : Activity() {
             }
         }
         runCatching {
-            val targetBitrate = when (exportResolution) { "480p" -> 1_500_000; "720p" -> 4_000_000; else -> 8_000_000 }
+            val targetBitrate = exportBitrate()
             val encoderFactory = DefaultEncoderFactory.Builder(this)
                 .setRequestedVideoEncoderSettings(VideoEncoderSettings.Builder().setBitrate(targetBitrate).build())
                 .build()
@@ -1917,7 +1962,7 @@ class EditorActivity : Activity() {
             exportProgressHandler.post(exportProgressTask)
             announce("Video export started.")
         }.onFailure {
-            activeTransformer = null
+            activeTransformer = null; isExporting = false; window.clearFlags(android.view.WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
             ExportCoordinator.transformer = null
             ExportService.finish(applicationContext)
             exportProgressHandler.removeCallbacks(exportProgressTask)
@@ -2523,22 +2568,31 @@ class EditorActivity : Activity() {
     private fun saveDraft(){
         val a=JSONArray()
         frames.forEach{a.put(JSONObject().put("timeMs",it.time).put("scale",it.zoom).put("posX",it.x).put("posY",it.y).put("rotation",it.rotation).put("opacity",it.opacity).put("easing",it.easing))}
-        draftPreferences().edit().putString("keyframes",a.toString()).putLong("playhead",playhead).putInt("scale",scale).putInt("x",xPos).putInt("y",yPos).putInt("rotation",rotation).putInt("opacity",opacity).putString("selectedEasing",selectedEasing).putInt("trimStartMs",trimStartMs).putInt("trimEndMs",trimEndMs).putFloat("playbackSpeed",playbackSpeed).putFloat("audioVolume",audioVolume).putBoolean("audioMuted",audioMuted).putString("audioUri",audioUri).putString("voiceUri",voiceUri).putString("exportResolution",exportResolution).putFloat("voiceVolume",voiceVolume).putLong("audioStartMs",audioStartMs).putLong("voiceStartMs",voiceStartMs).putString("sfxUri",sfxUri).putFloat("sfxVolume",sfxVolume).putLong("sfxStartMs",sfxStartMs).putString("overlayUri",overlayUri).putString("textOverlay",textOverlay).putInt("textSizeSp",textSizeSp).putString("aspectRatio",aspectRatio).putString("filterPreset",filterPreset).putString("fxPreset",fxPreset).putInt("brightness",brightness).putInt("contrast",contrast).putInt("saturation",saturation) .putString("splitMarkers",JSONArray(splitMarkers).toString()).putString("clipTrims",JSONObject().apply { clipTrims.forEach { (key, trim) -> put(key, JSONObject().put("start", trim.startMs).put("end", trim.endMs)) } }.toString()).putString("mediaOrder",JSONArray(previewMediaUris.map { it.toString() }).toString()).putString("clipSplits",JSONObject().apply { clipSplits.forEach { (key, points) -> put(key, JSONArray(points)) } }.toString()).putString("toolSettings",toolSettings.toString()).putString("projectJson",projectJson().toString()).apply()
+        draftPreferences().edit().putString("keyframes",a.toString()).putLong("playhead",playhead).putInt("scale",scale).putInt("x",xPos).putInt("y",yPos).putInt("rotation",rotation).putInt("opacity",opacity).putString("selectedEasing",selectedEasing).putInt("trimStartMs",trimStartMs).putInt("trimEndMs",trimEndMs).putFloat("playbackSpeed",playbackSpeed).putFloat("audioVolume",audioVolume).putBoolean("audioMuted",audioMuted).putString("audioUri",audioUri).putString("voiceUri",voiceUri).putString("exportResolution",exportResolution).putInt("exportFrameRate",exportFrameRate).putString("exportQuality",exportQuality).putFloat("voiceVolume",voiceVolume).putLong("audioStartMs",audioStartMs).putLong("voiceStartMs",voiceStartMs).putString("sfxUri",sfxUri).putFloat("sfxVolume",sfxVolume).putLong("sfxStartMs",sfxStartMs).putString("overlayUri",overlayUri).putString("textOverlay",textOverlay).putInt("textSizeSp",textSizeSp).putString("aspectRatio",aspectRatio).putString("filterPreset",filterPreset).putString("fxPreset",fxPreset).putInt("brightness",brightness).putInt("contrast",contrast).putInt("saturation",saturation) .putString("splitMarkers",JSONArray(splitMarkers).toString()).putString("clipTrims",JSONObject().apply { clipTrims.forEach { (key, trim) -> put(key, JSONObject().put("start", trim.startMs).put("end", trim.endMs)) } }.toString()).putString("mediaOrder",JSONArray(previewMediaUris.map { it.toString() }).toString()).putString("clipSplits",JSONObject().apply { clipSplits.forEach { (key, points) -> put(key, JSONArray(points)) } }.toString()).putString("toolSettings",toolSettings.toString()).putString("projectJson",projectJson().toString()).apply()
         val projectId = intent.getStringExtra(EXTRA_PROJECT_ID)
-        if (!projectId.isNullOrBlank()) runCatching {
-            ProjectStore(File(filesDir, "projects.json")).updateEditorState(projectId, projectJson().toString())
+        val stateJson = projectJson().toString()
+        if (!projectId.isNullOrBlank()) {
+            runCatching { ProjectStore(File(filesDir, "projects.json")).updateEditorState(projectId, stateJson) }
+            draftWriteHandler.removeCallbacksAndMessages(null)
+            draftWriteHandler.postDelayed({ draftWriteExecutor.execute { runCatching { draftDatabase.save(projectId, 2, stateJson) } } }, 350L)
         }
+        persistDraftUriPermissions()
+    }
+    private fun persistDraftUriPermissions() {
+        val uris = (previewMediaUris.map { it.toString() } + savedMediaOrder + listOfNotNull(audioUri, voiceUri, sfxUri, overlayUri)).distinct()
+        uris.forEach { raw -> runCatching { contentResolver.takePersistableUriPermission(Uri.parse(raw), Intent.FLAG_GRANT_READ_URI_PERMISSION) } }
     }
     private fun draftPreferences() = getSharedPreferences("vcs_editor_draft_"+(intent.getStringExtra(EXTRA_PROJECT_ID) ?: "unsaved"), MODE_PRIVATE)
     private fun loadDraft(){
         val p=draftPreferences()
         val projectId = intent.getStringExtra(EXTRA_PROJECT_ID)
         if (!projectId.isNullOrBlank()) {
-            val stored = runCatching { ProjectStore(File(filesDir, "projects.json")).get(projectId)?.editorStateJson }.getOrNull()
+            val sqliteState = runCatching { draftDatabase.read(projectId) }.getOrNull()
+            val stored = sqliteState ?: runCatching { ProjectStore(File(filesDir, "projects.json")).get(projectId)?.editorStateJson }.getOrNull()
             if (!stored.isNullOrBlank()) p.edit().putString("projectJson", stored).apply()
         }
         playhead=p.getLong("playhead",0);scale=p.getInt("scale",100);xPos=p.getInt("x",0);yPos=p.getInt("y",0);rotation=p.getInt("rotation",0);opacity=p.getInt("opacity",100);selectedEasing=p.getString("selectedEasing","Linear") ?: "Linear"
-        trimStartMs=p.getInt("trimStartMs",0);trimEndMs=p.getInt("trimEndMs",0);playbackSpeed=p.getFloat("playbackSpeed",1f);audioVolume=p.getFloat("audioVolume",1f);audioMuted=p.getBoolean("audioMuted",false);audioUri=p.getString("audioUri",null);voiceUri=p.getString("voiceUri",null);exportResolution=p.getString("exportResolution","1080p") ?: "1080p";voiceVolume=p.getFloat("voiceVolume",1f);sfxUri=p.getString("sfxUri",null);sfxVolume=p.getFloat("sfxVolume",1f);sfxStartMs=p.getLong("sfxStartMs",0L);overlayUri=p.getString("overlayUri",null);textOverlay=p.getString("textOverlay","") ?: "";textSizeSp=p.getInt("textSizeSp",22);aspectRatio=p.getString("aspectRatio","9:16") ?: "9:16";filterPreset=p.getString("filterPreset","Original") ?: "Original";fxPreset=p.getString("fxPreset","None") ?: "None";brightness=p.getInt("brightness",0);contrast=p.getInt("contrast",100);saturation=p.getInt("saturation",100)
+        trimStartMs=p.getInt("trimStartMs",0);trimEndMs=p.getInt("trimEndMs",0);playbackSpeed=p.getFloat("playbackSpeed",1f);audioVolume=p.getFloat("audioVolume",1f);audioMuted=p.getBoolean("audioMuted",false);audioUri=p.getString("audioUri",null);voiceUri=p.getString("voiceUri",null);exportResolution=p.getString("exportResolution","1080p") ?: "1080p";exportFrameRate=p.getInt("exportFrameRate",30).coerceIn(24,60);exportQuality=p.getString("exportQuality","High") ?: "High";voiceVolume=p.getFloat("voiceVolume",1f);sfxUri=p.getString("sfxUri",null);sfxVolume=p.getFloat("sfxVolume",1f);sfxStartMs=p.getLong("sfxStartMs",0L);overlayUri=p.getString("overlayUri",null);textOverlay=p.getString("textOverlay","") ?: "";textSizeSp=p.getInt("textSizeSp",22);aspectRatio=p.getString("aspectRatio","9:16") ?: "9:16";filterPreset=p.getString("filterPreset","Original") ?: "Original";fxPreset=p.getString("fxPreset","None") ?: "None";brightness=p.getInt("brightness",0);contrast=p.getInt("contrast",100);saturation=p.getInt("saturation",100)
         runCatching { val a=JSONArray(p.getString("splitMarkers","[]")); for(i in 0 until a.length()) splitMarkers.add(a.getLong(i)) }
         runCatching { val o=JSONObject(p.getString("clipTrims","{}")); val keys=o.keys(); while(keys.hasNext()){val key=keys.next();val item=o.getJSONObject(key);clipTrims[key]=ClipTrim(item.optInt("start",0),item.optInt("end",0))} }
         runCatching { val a=JSONArray(p.getString("mediaOrder","[]")); savedMediaOrder=(0 until a.length()).map { a.getString(it) } }
@@ -2628,6 +2682,6 @@ class EditorActivity : Activity() {
     private fun clock(ms:Long)=String.format("%02d:%02d.%03d",ms/60000,(ms/1000)%60,ms%1000)
     private fun announce(s:String){if(getSharedPreferences("vcs_settings",MODE_PRIVATE).getBoolean("accessibility.announcements",true))root.announceForAccessibility(s)}
     override fun onPause(){cancelVoiceCountdown();if(isVoiceRecording)stopVoiceRecording(false);previewPlaying=false;playbackHandler.removeCallbacks(playbackTicker);videoView?.pause();audioPlayer?.pause();voicePlayer?.pause();sfxPlayer?.pause();playButton?.text="▶";playButton?.contentDescription="Play preview";saveDraft();super.onPause()}
-    override fun onDestroy(){backgroundRemovalExecutor.shutdownNow();previewFrameExecutor.shutdownNow();runCatching{previewFrameRetriever?.release()};previewFrameRetriever=null;previewBlendOverlayBitmap?.let{if(!it.isRecycled)it.recycle()};previewBlendOverlayBitmap=null;cancelVoiceCountdown();if(isVoiceRecording)stopVoiceRecording(false);shakeAnimator?.cancel();playbackHandler.removeCallbacks(playbackTicker);exportProgressHandler.removeCallbacks(exportProgressTask);videoView?.stopPlayback();videoView=null;audioPlayer?.release();audioPlayer=null;voicePlayer?.release();voicePlayer=null;sfxPlayer?.release();sfxPlayer=null;runCatching{recordingNoiseSuppressor?.release()};recordingNoiseSuppressor=null;runCatching{voiceRecorder?.release()};voiceRecorder=null;speechRecognizer?.destroy();speechRecognizer=null;recordingHandler.removeCallbacksAndMessages(null);if(selfieSegmenterLazy.isInitialized())runCatching{selfieSegmenter.close()};backgroundRemovedBitmap?.recycle();super.onDestroy()}
+    override fun onDestroy(){draftWriteHandler.removeCallbacksAndMessages(null);draftWriteExecutor.shutdown();runCatching{draftDatabase.close()};backgroundRemovalExecutor.shutdownNow();previewFrameExecutor.shutdownNow();runCatching{previewFrameRetriever?.release()};previewFrameRetriever=null;previewBlendOverlayBitmap?.let{if(!it.isRecycled)it.recycle()};previewBlendOverlayBitmap=null;cancelVoiceCountdown();if(isVoiceRecording)stopVoiceRecording(false);shakeAnimator?.cancel();playbackHandler.removeCallbacks(playbackTicker);exportProgressHandler.removeCallbacks(exportProgressTask);videoView?.stopPlayback();videoView=null;audioPlayer?.release();audioPlayer=null;voicePlayer?.release();voicePlayer=null;sfxPlayer?.release();sfxPlayer=null;runCatching{recordingNoiseSuppressor?.release()};recordingNoiseSuppressor=null;runCatching{voiceRecorder?.release()};voiceRecorder=null;speechRecognizer?.destroy();speechRecognizer=null;recordingHandler.removeCallbacksAndMessages(null);if(selfieSegmenterLazy.isInitialized())runCatching{selfieSegmenter.close()};backgroundRemovedBitmap?.recycle();super.onDestroy()}
     override fun onBackPressed(){if(sheet!=null)closeSheet()else{saveDraft();super.onBackPressed()}}
 }
