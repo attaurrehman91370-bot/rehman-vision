@@ -28,6 +28,7 @@ import android.media.MediaExtractor
 import android.media.MediaFormat
 import android.media.PlaybackParams
 import android.graphics.Bitmap
+import android.graphics.BitmapFactory
 import android.graphics.Matrix
 import android.graphics.RadialGradient
 import android.graphics.Shader
