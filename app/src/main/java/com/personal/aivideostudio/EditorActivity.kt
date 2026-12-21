@@ -1596,6 +1596,11 @@ class EditorActivity : Activity() {
         optionRow("Frame rate", listOf("24fps", "30fps", "60fps"), { "${exportFrameRate}fps" }) { exportFrameRate = it.removeSuffix("fps").toInt(); exportBitrateOverride = 0 }
         optionRow("Quality", listOf("Standard", "High", "Maximum"), { exportQuality }) { exportQuality = it; exportBitrateOverride = 0 }
         refreshSummary(); panel.addView(summary, lp(-1, dp(72)))
+        panel.addView(label("Advanced", 13, Color.LTGRAY), lp(-1, dp(36)))
+        panel.addView(button("Test Export (2s)", "Run a two-second H.264 encoder self-test on this device") {
+            dialog.dismiss()
+            runEncoderSelfTest()
+        }, lp(-1, dp(52)))
         panel.addView(button("Share last crash log", "Share the most recent app or export crash diagnostic") {
             shareExportDiagnostic()
         }, lp(-1, dp(48)))
@@ -1630,6 +1635,95 @@ class EditorActivity : Activity() {
             startActivity(Intent.createChooser(send, "Share crash diagnostic"))
         }.onFailure {
             Toast.makeText(this, it.message ?: "Could not share crash log.", Toast.LENGTH_LONG).show()
+        }
+    }
+
+    private fun runEncoderSelfTest() {
+        if (isExporting || activeTransformer != null || ExportCoordinator.isExporting) {
+            announce("An export is already running.")
+            return
+        }
+        if (!ExportCoordinator.tryBegin()) return
+        val testImage = File(cacheDir, "vcs-encoder-self-test.png")
+        val output = File(filesDir, "exports/encoder-self-test.mp4")
+        try {
+            output.parentFile?.mkdirs()
+            val bitmap = Bitmap.createBitmap(320, 568, Bitmap.Config.ARGB_8888)
+            try {
+                Canvas(bitmap).drawColor(Color.BLACK)
+                testImage.outputStream().use { bitmap.compress(Bitmap.CompressFormat.PNG, 100, it) }
+            } finally { bitmap.recycle() }
+            output.delete()
+            val imageItem = MediaItem.Builder().setUri(Uri.fromFile(testImage)).build()
+            val editedItem = EditedMediaItem.Builder(imageItem)
+                .setImageDurationMs(2_000L)
+                .setFrameRate(30)
+                .setRemoveAudio(true)
+                .build()
+            val composition = Composition.Builder(EditedMediaItemSequence.Builder(editedItem).build()).build()
+            val progress = ProgressDialog(this).apply {
+                setTitle("Encoder self-test")
+                setMessage("Rendering a 2-second test clip…")
+                setProgressStyle(ProgressDialog.STYLE_SPINNER)
+                setCancelable(false)
+                setButton(android.content.DialogInterface.BUTTON_NEGATIVE, "Cancel") { _, _ ->
+                    ExportCoordinator.requestCancel()
+                    activeTransformer?.cancel()
+                    setMessage("Cancelling encoder test…")
+                }
+                show()
+            }
+            ExportDiagnostics.setExportContext("Export settings: encoder self-test, 320x568, 30fps, H.264, duration=2000ms")
+            releasePreviewDecodersForExport()
+            val listener = object : Transformer.Listener {
+                override fun onCompleted(composition: Composition, exportResult: ExportResult) {
+                    try {
+                        val valid = output.exists() && output.length() > 0L
+                        activeTransformer = null
+                        ExportCoordinator.finish()
+                        ExportService.finish(applicationContext)
+                        restorePreviewDecodersAfterExport()
+                        progress.dismiss()
+                        testImage.delete()
+                        output.delete()
+                        if (valid) {
+                            announce("Encoder self-test passed.")
+                            AlertDialog.Builder(this@EditorActivity).setTitle("Encoder test passed")
+                                .setMessage("The device completed a 2-second H.264 test export.")
+                                .setPositiveButton("OK", null).show()
+                        } else {
+                            val failure = IllegalStateException("Encoder self-test completed without a non-empty MP4 file.")
+                            ExportDiagnostics.write(this@EditorActivity, "ENCODER SELF-TEST OUTPUT", failure)
+                            showExportErrorSheet("Encoder test failed", failure.message ?: "Empty test output.")
+                        }
+                    } catch (failure: Throwable) {
+                        runCatching { ExportDiagnostics.write(this@EditorActivity, "ENCODER SELF-TEST CALLBACK", failure) }
+                        activeTransformer = null; ExportCoordinator.finish(); ExportService.finish(applicationContext)
+                        restorePreviewDecodersAfterExport(); progress.dismiss(); testImage.delete(); output.delete()
+                        showExportErrorSheet("Encoder test failed", failure.message ?: failure.javaClass.simpleName)
+                    }
+                }
+                override fun onError(composition: Composition, exportResult: ExportResult, exportException: ExportException) {
+                    runCatching { ExportDiagnostics.write(this@EditorActivity, "ENCODER SELF-TEST", exportException) }
+                    activeTransformer = null; ExportCoordinator.finish(); ExportService.finish(applicationContext)
+                    restorePreviewDecodersAfterExport(); progress.dismiss(); testImage.delete(); output.delete()
+                    showExportErrorSheet("Encoder test failed", exportException.message ?: "The device encoder failed the 2-second test.")
+                }
+            }
+            val transformer = Transformer.Builder(this)
+                .setVideoMimeType(MimeTypes.VIDEO_H264)
+                .setAudioMimeType(MimeTypes.AUDIO_AAC)
+                .addListener(listener)
+                .build()
+            activeTransformer = transformer
+            ExportCoordinator.transformer = transformer
+            ExportService.start(this)
+            transformer.start(composition, output.absolutePath)
+        } catch (failure: Throwable) {
+            runCatching { ExportDiagnostics.write(this, "ENCODER SELF-TEST START", failure) }
+            activeTransformer = null; ExportCoordinator.finish(); ExportService.finish(applicationContext)
+            restorePreviewDecodersAfterExport(); testImage.delete(); output.delete()
+            showExportErrorSheet("Encoder test could not start", failure.message ?: failure.javaClass.simpleName)
         }
     }
 
