@@ -2608,7 +2608,9 @@ class EditorActivity : Activity() {
 
     private fun publishExport(file: File) {
         if (!file.exists() || file.length() == 0L) {
-            Toast.makeText(this, "Export output file is missing.", Toast.LENGTH_LONG).show()
+            val failure = IllegalStateException("Transformer completed without a non-empty MP4 output file.")
+            runCatching { ExportDiagnostics.write(this, "EXPORT OUTPUT VALIDATION", failure) }
+            showExportErrorSheet("Export output is invalid", userFacingExportFailure(failure))
             return
         }
         val exportedBytes = file.length()
@@ -2673,9 +2675,10 @@ class EditorActivity : Activity() {
             } else {
                 ExportService.complete(applicationContext)
             }
-        }.onFailure {
+        }.onFailure { failure ->
             outputUri?.let { runCatching { contentResolver.delete(it, null, null) } }
-            Toast.makeText(this, "Export completed but saving failed: " + (it.message ?: "Unknown error"), Toast.LENGTH_LONG).show()
+            runCatching { ExportDiagnostics.write(this, "MEDIASTORE PUBLISH", failure) }
+            showExportErrorSheet("Export completed but could not be saved", userFacingExportFailure(failure))
         }
     }
 
