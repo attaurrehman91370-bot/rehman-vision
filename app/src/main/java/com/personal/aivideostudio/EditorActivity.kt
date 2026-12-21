@@ -2001,8 +2001,8 @@ class EditorActivity : Activity() {
             return
         }
         val exportedBytes = file.length()
+        var outputUri: Uri? = null
         runCatching {
-            var outputUri: Uri? = null
             if (android.os.Build.VERSION.SDK_INT >= 29) {
                 val values = ContentValues().apply {
                     put(MediaStore.Video.Media.DISPLAY_NAME, file.name)
