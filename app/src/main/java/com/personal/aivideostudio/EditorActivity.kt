@@ -2,6 +2,8 @@ package com.personal.aivideostudio
 
 import android.app.Activity
 import android.app.ProgressDialog
+import android.app.AlertDialog
+import android.text.InputType
 import android.content.Intent
 import android.media.MediaPlayer
 import android.media.MediaMetadataRetriever
@@ -165,6 +167,8 @@ class EditorActivity : Activity() {
     private var opacity = 100
     private var step = 1
     private var sheet: View? = null
+    private var activeToolName: String = ""
+    private val toolSettings = JSONObject()
     private var selectedEasing = "Linear"
     private val frames = mutableListOf<Frame>()
     private val undo = ArrayDeque<State>()
@@ -172,7 +176,7 @@ class EditorActivity : Activity() {
     private val tracks = listOf("Main Video", "Overlay / PiP", "Text / Captions", "FX", "Music", "SFX / Voiceover")
     data class Frame(val time: Long, val zoom: Int, val x: Int, val y: Int, val rotation: Int, val opacity: Int, val easing: String)
     data class ClipTrim(val startMs: Int, val endMs: Int)
-    data class State(val zoom: Int, val x: Int, val y: Int, val rotation: Int, val opacity: Int, val time: Long, val easing: String, val frames: List<Frame>, val trimStart: Int, val trimEnd: Int, val speed: Float, val volume: Float, val muted: Boolean, val audio: String?, val overlay: String?, val text: String, val textSize: Int, val ratio: String, val filter: String, val fx: String, val brightness: Int, val contrast: Int, val saturation: Int, val splits: List<Long>, val voice: String?, val resolution: String, val voiceVol: Float, val clipTrims: Map<String, ClipTrim>, val clipSplits: Map<String, List<Long>>)
+    data class State(val zoom: Int, val x: Int, val y: Int, val rotation: Int, val opacity: Int, val time: Long, val easing: String, val frames: List<Frame>, val trimStart: Int, val trimEnd: Int, val speed: Float, val volume: Float, val muted: Boolean, val audio: String?, val overlay: String?, val text: String, val textSize: Int, val ratio: String, val filter: String, val fx: String, val brightness: Int, val contrast: Int, val saturation: Int, val splits: List<Long>, val voice: String?, val resolution: String, val voiceVol: Float, val clipTrims: Map<String, ClipTrim>, val clipSplits: Map<String, List<Long>>, val settingsJson: String)
     companion object { const val EXTRA_PROJECT_ID = "project_id"; const val EXTRA_PROJECT_TITLE = "project_title"; const val EXTRA_MEDIA_URIS = "media_uris"; private const val REQUEST_AUDIO = 4101; private const val REQUEST_OVERLAY = 4102; private const val REQUEST_VOICE = 4103 }
     private val bg = 0xff0c0c0f.toInt()
     private val tile = 0xff17171c.toInt()
@@ -347,12 +351,14 @@ class EditorActivity : Activity() {
 
 
     private fun openTool(name: String) {
-        val panel = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(dp(8), dp(6), dp(8), dp(6)); setBackgroundColor(tile) }
+        activeToolName = name
+        val panel = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(dp(8), dp(6), dp(8), dp(6)); setBackgroundColor(bg) }
         panel.addView(LinearLayout(this).apply {
             gravity = Gravity.CENTER_VERTICAL
-            addView(label(name.uppercase(), 14, Color.WHITE), LinearLayout.LayoutParams(0, dp(42), 1f))
-            addView(button("Done", "Close tool controls") { closeSheet() }, lp(dp(76), dp(40)))
-        }, lp(-1, dp(42)))
+            addView(button("Reset", "Reset " + name + " settings") { resetToolSettings(name); openTool(name) }, lp(dp(72), dp(48)))
+            addView(label(name.uppercase(), 14, Color.WHITE).apply { gravity = Gravity.CENTER }, LinearLayout.LayoutParams(0, dp(48), 1f))
+            addView(button("Done", "Close " + name + " controls") { closeSheet() }, lp(dp(72), dp(48)))
+        }, lp(-1, dp(50)))
         when (name) {
             "Edit" -> {
                 val selectedUri = previewMediaUris.getOrNull(currentPreviewIndex)?.toString()
@@ -489,10 +495,52 @@ class EditorActivity : Activity() {
                 })
             }
         }
-        sheet=ScrollView(this).apply { isFillViewport=true;addView(panel) }
+        addProControls(name, panel)
+        sheet=ScrollView(this).apply { isFillViewport=true; isFocusable=true; isFocusableInTouchMode=true; contentDescription=name + " editing controls"; addView(panel) }
         render()
+        sheet?.requestFocus()
+        sheet?.sendAccessibilityEvent(android.view.accessibility.AccessibilityEvent.TYPE_VIEW_FOCUSED)
     }
 
+    private fun settingKey(tool:String,name:String)=tool.lowercase().replace(" ","_")+"."+name.lowercase().replace(" ","_").replace("/","_")
+    private fun putSetting(key:String,value:Any){saveSnapshot();toolSettings.put(key,value);saveDraft();updatePreviewOverlays()}
+    private fun numericStepper(title:String,key:String,initial:Int,min:Int,max:Int,unit:String,pills:List<Int>):View{
+        val box=LinearLayout(this).apply{orientation=LinearLayout.VERTICAL;setPadding(0,dp(4),0,dp(4))}
+        box.addView(label(title,12,Color.WHITE),lp(-1,dp(24)));var stepSize=pills.first()
+        val row=LinearLayout(this).apply{gravity=Gravity.CENTER_VERTICAL}
+        val readout=button(toolSettings.optInt(key,initial).toString()+unit,title+" exact value. Tap to enter a number"){
+            val field=EditText(this).apply{inputType=InputType.TYPE_CLASS_NUMBER or InputType.TYPE_NUMBER_FLAG_SIGNED or InputType.TYPE_NUMBER_FLAG_DECIMAL;setText(toolSettings.optInt(key,initial).toString());selectAll()}
+            AlertDialog.Builder(this).setTitle("Set "+title).setView(field).setNegativeButton("Cancel",null).setPositiveButton("Apply"){_,_->field.text.toString().toFloatOrNull()?.toInt()?.let{v->val n=v.coerceIn(min,max);putSetting(key,n);text=n.toString()+unit;announce(title+" "+n+unit)}}.show()
+        }
+        fun update(delta:Int){val n=(toolSettings.optInt(key,initial)+delta).coerceIn(min,max);putSetting(key,n);readout.text=n.toString()+unit;readout.contentDescription=title+" "+n+unit;announce(title+" "+n+unit)}
+        row.addView(button("+","Increase "+title){update(stepSize)},lp(dp(56),dp(52)));row.addView(readout,LinearLayout.LayoutParams(0,dp(52),1f));row.addView(button("−","Decrease "+title){update(-stepSize)},lp(dp(56),dp(52)))
+        box.addView(row,lp(-1,dp(54)));val steps=LinearLayout(this).apply{gravity=Gravity.CENTER_VERTICAL};steps.addView(label("Step",10,Color.LTGRAY),lp(dp(42),dp(40)))
+        pills.forEach{amount->steps.addView(button(if(amount==stepSize)"✓ "+amount else amount.toString(),"Set step "+amount){stepSize=amount;for(i in 1 until steps.childCount)(steps.getChildAt(i) as Button).text=if(pills[i-1]==stepSize)"✓ "+stepSize else pills[i-1].toString();announce(title+" step "+amount)},LinearLayout.LayoutParams(0,dp(40),1f))}
+        box.addView(steps,lp(-1,dp(42)));return box
+    }
+    private fun choiceControl(title:String,key:String,options:List<String>):View{
+        val group=LinearLayout(this).apply{orientation=LinearLayout.VERTICAL};group.addView(label(title,12,Color.WHITE),lp(-1,dp(24)));val row=LinearLayout(this).apply{gravity=Gravity.CENTER_VERTICAL}
+        options.forEach{v->row.addView(button(if(toolSettings.optString(key,options.first())==v)"✓ "+v else v,"Choose "+title+" "+v){putSetting(key,v);announce(title+" "+v+" selected");openTool(activeToolName)},LinearLayout.LayoutParams(0,dp(48),1f))}
+        group.addView(HorizontalScrollView(this).apply{isHorizontalScrollBarEnabled=false;addView(row)},lp(-1,dp(52)));return group
+    }
+    private fun toggleControl(title:String,key:String):View{val on=toolSettings.optBoolean(key,false);return button((if(on)"ON " else "OFF ")+title,"Toggle "+title){putSetting(key,!toolSettings.optBoolean(key,false));openTool(activeToolName);announce(title+" toggled")}.apply{minHeight=dp(48)}}
+    private fun resetToolSettings(tool:String){saveSnapshot();val prefix=tool.lowercase().replace(" ","_")+".";toolSettings.keys().asSequence().filter{it.startsWith(prefix)}.toList().forEach{toolSettings.remove(it)};saveDraft();announce(tool+" settings reset")}
+    private fun addProControls(name:String,panel:LinearLayout){
+        fun num(t:String,d:Int,lo:Int,hi:Int,u:String,steps:List<Int>){panel.addView(numericStepper(t,settingKey(name,t),d,lo,hi,u,steps))}
+        fun pick(t:String,vararg values:String){panel.addView(choiceControl(t,settingKey(name,t),values.toList()))}
+        fun toggle(t:String){panel.addView(toggleControl(t,settingKey(name,t)))}
+        when(name){
+            "Edit"->{pick("Animation","None","Fade","Slide","Zoom","Pop","Typewriter");num("Animation Duration",500,0,5000,"ms",listOf(100,250,500));pick("Transform","None","Rotate 90°","Rotate 180°","Flip H","Flip V","Mirror");panel.addView(button("Move Clip Left","Move clip earlier"){movePreviewClip(currentPreviewIndex,-1)},lp(-1,dp(48)));panel.addView(button("Move Clip Right","Move clip later"){movePreviewClip(currentPreviewIndex,1)},lp(-1,dp(48)))}
+            "Audio"->{num("Volume",100,0,200,"%",listOf(1,5,10));num("Fade In",0,0,30,"s",listOf(1,5,10));num("Fade Out",0,0,30,"s",listOf(1,5,10));num("Pitch",0,-12,12,"st",listOf(1,2,4));toggle("Mute");toggle("Auto Ducking");toggle("Noise Reduction");panel.addView(button("Record Voiceover","Record voiceover"){announce("Voice recorder engine is not connected yet")},lp(-1,dp(48)));pick("Quick SFX","Whoosh","Pop","Boom","Click","Ambient")}
+            "Text"->{num("Text Size",22,8,120,"sp",listOf(1,5,10));num("Letter Spacing",0,-20,100,"",listOf(1,5,10));num("Line Spacing",100,50,300,"%",listOf(1,5,10));num("Outline",0,0,20,"px",listOf(1,2,5));num("Shadow",0,0,30,"px",listOf(1,2,5));num("Glow",0,0,30,"px",listOf(1,2,5));num("Background Opacity",0,0,100,"%",listOf(1,5,10));num("Corner Radius",0,0,60,"dp",listOf(1,5,10));pick("Font","Noto Sans","Noto Nastaliq Urdu","System");pick("Direction","RTL","LTR");pick("Alignment","Start","Center","End");pick("Text Animation","None","Fade","Slide","Typewriter","Pop");panel.addView(button("Auto Captions","Start captions"){announce("SpeechRecognizer bridge is not connected yet")},lp(-1,dp(48)))}
+            "Overlay"->{num("Opacity",100,0,100,"%",listOf(1,5,10));num("Mask Feather",0,0,100,"px",listOf(1,5,10));pick("Blend Mode","Normal","Screen","Overlay","Multiply");pick("Mask","None","Circle","Rectangle","Linear");toggle("Remove Background");toggle("Chroma Key");pick("Sticker","None","Star","Heart","Fire","Sparkle")}
+            "FX"->{pick("Video FX","None","Neon Glow","Blur","Glitch","Shake","Grain","Light Leak","Fade","Flash","Vignette");pick("Transition","None","Fade","Dissolve","Slide","Zoom","Flash");num("Transition Duration",5,1,30,"×0.1s",listOf(1,2,5))}
+            "Filter"->{pick("Filter","None","Cinematic","Warm","Cool","Vintage","Teal & Orange","B&W","Vivid");num("Intensity",100,0,100,"%",listOf(1,5,10))}
+            "Adjust"->{listOf("Brightness","Contrast","Saturation","Exposure","Temperature","Tint","Highlights","Shadows","Sharpen","Vignette","Fade").forEach{num(it,if(it=="Contrast"||it=="Saturation")100 else 0,-100,200,"",listOf(1,5,10))}}
+            "Ratio"->{pick("Aspect Ratio","9:16","16:9","1:1","4:5","4:3","21:9");pick("Canvas Background","Blur Low","Blur Medium","Blur High","Black","White","Gradient 1","Gradient 2","Custom Image");panel.addView(button("Choose Background Image","Choose canvas image"){chooseFile("image/*",REQUEST_OVERLAY)},lp(-1,dp(48)))}
+            "Speed"->{pick("Speed Preset","0.25x","0.5x","1x","1.5x","2x","4x");num("Speed",100,20,800,"%",listOf(1,5,10));pick("Speed Curve","None","Montage","Hero","Jump Cut")}
+        }
+    }
     private fun firstVideoDurationMs(): Int {
         val raw = intent.getStringArrayListExtra(EXTRA_MEDIA_URIS).orEmpty()
             .firstOrNull { contentResolver.getType(Uri.parse(it))?.startsWith("video/") == true }
@@ -1031,7 +1079,7 @@ class EditorActivity : Activity() {
         return box
     }
     private fun refreshSheet(){ sheet=null; openSheet() }
-    private fun closeSheet(){ sheet?.let{root.removeView(it)};sheet=null;render();announce("Keyframe controls closed.") }
+    private fun closeSheet(){ sheet?.let{root.removeView(it)};sheet=null;render();announce(activeToolName + " controls closed.") }
     private fun toggleFrame(){
         saveSnapshot()
         val index=frames.indexOfFirst{it.time==playhead}
@@ -1384,15 +1432,15 @@ class EditorActivity : Activity() {
     }
 
     private fun applyTransform(){ val target=canvasContainer; if(target!=null){target.scaleX=scale/100f;target.scaleY=scale/100f;target.rotation=rotation.toFloat();target.alpha=opacity/100f;target.translationX=dp(xPos).toFloat();target.translationY=dp(yPos).toFloat()} }
-    private fun state()=State(scale,xPos,yPos,rotation,opacity,playhead,selectedEasing,frames.toList(),trimStartMs,trimEndMs,playbackSpeed,audioVolume,audioMuted,audioUri,overlayUri,textOverlay,textSizeSp,aspectRatio,filterPreset,fxPreset,brightness,contrast,saturation,splitMarkers.toList(),voiceUri,exportResolution,voiceVolume,clipTrims.toMap(),clipSplits.mapValues { it.value.toList() })
+    private fun state()=State(scale,xPos,yPos,rotation,opacity,playhead,selectedEasing,frames.toList(),trimStartMs,trimEndMs,playbackSpeed,audioVolume,audioMuted,audioUri,overlayUri,textOverlay,textSizeSp,aspectRatio,filterPreset,fxPreset,brightness,contrast,saturation,splitMarkers.toList(),voiceUri,exportResolution,voiceVolume,clipTrims.toMap(),clipSplits.mapValues { it.value.toList() },toolSettings.toString())
     private fun saveSnapshot(){undo.addLast(state());if(undo.size>40)undo.removeFirst();redo.clear()}
-    private fun restore(s:State){scale=s.zoom;xPos=s.x;yPos=s.y;rotation=s.rotation;opacity=s.opacity;playhead=s.time;selectedEasing=s.easing;frames.clear();frames.addAll(s.frames);trimStartMs=s.trimStart;trimEndMs=s.trimEnd;playbackSpeed=s.speed;audioVolume=s.volume;audioMuted=s.muted;audioUri=s.audio;voiceUri=s.voice;exportResolution=s.resolution;voiceVolume=s.voiceVol;audioUri?.let { prepareAudioTrack(Uri.parse(it), false) } ?: run { audioPlayer?.release();audioPlayer=null };voiceUri?.let { prepareAudioTrack(Uri.parse(it), true) } ?: run { voicePlayer?.release();voicePlayer=null };overlayUri=s.overlay;textOverlay=s.text;textSizeSp=s.textSize;aspectRatio=s.ratio;filterPreset=s.filter;fxPreset=s.fx;brightness=s.brightness;contrast=s.contrast;saturation=s.saturation;splitMarkers.clear();splitMarkers.addAll(s.splits);clipTrims.clear();clipTrims.putAll(s.clipTrims);clipSplits.clear();s.clipSplits.forEach { (key, value) -> clipSplits[key] = value.toMutableList() };saveDraft();render()}
+    private fun restore(s:State){scale=s.zoom;xPos=s.x;yPos=s.y;rotation=s.rotation;opacity=s.opacity;playhead=s.time;selectedEasing=s.easing;frames.clear();frames.addAll(s.frames);trimStartMs=s.trimStart;trimEndMs=s.trimEnd;playbackSpeed=s.speed;audioVolume=s.volume;audioMuted=s.muted;audioUri=s.audio;voiceUri=s.voice;exportResolution=s.resolution;voiceVolume=s.voiceVol;audioUri?.let { prepareAudioTrack(Uri.parse(it), false) } ?: run { audioPlayer?.release();audioPlayer=null };voiceUri?.let { prepareAudioTrack(Uri.parse(it), true) } ?: run { voicePlayer?.release();voicePlayer=null };overlayUri=s.overlay;textOverlay=s.text;textSizeSp=s.textSize;aspectRatio=s.ratio;filterPreset=s.filter;fxPreset=s.fx;brightness=s.brightness;contrast=s.contrast;saturation=s.saturation;splitMarkers.clear();splitMarkers.addAll(s.splits);clipTrims.clear();clipTrims.putAll(s.clipTrims);clipSplits.clear();s.clipSplits.forEach { (key, value) -> clipSplits[key] = value.toMutableList() };toolSettings.keys().asSequence().toList().forEach { toolSettings.remove(it) };runCatching { val restored=JSONObject(s.settingsJson);restored.keys().forEach { key -> toolSettings.put(key,restored.get(key)) } };saveDraft();render()}
     private fun undoEdit(){if(undo.isNotEmpty()){redo.addLast(state());restore(undo.removeLast())}}
     private fun redoEdit(){if(redo.isNotEmpty()){undo.addLast(state());restore(redo.removeLast())}}
     private fun saveDraft(){
         val a=JSONArray()
         frames.forEach{a.put(JSONObject().put("timeMs",it.time).put("scale",it.zoom).put("posX",it.x).put("posY",it.y).put("rotation",it.rotation).put("opacity",it.opacity).put("easing",it.easing))}
-        draftPreferences().edit().putString("keyframes",a.toString()).putLong("playhead",playhead).putInt("scale",scale).putInt("x",xPos).putInt("y",yPos).putInt("rotation",rotation).putInt("opacity",opacity).putString("selectedEasing",selectedEasing).putInt("trimStartMs",trimStartMs).putInt("trimEndMs",trimEndMs).putFloat("playbackSpeed",playbackSpeed).putFloat("audioVolume",audioVolume).putBoolean("audioMuted",audioMuted).putString("audioUri",audioUri).putString("voiceUri",voiceUri).putString("exportResolution",exportResolution).putFloat("voiceVolume",voiceVolume).putString("overlayUri",overlayUri).putString("textOverlay",textOverlay).putInt("textSizeSp",textSizeSp).putString("aspectRatio",aspectRatio).putString("filterPreset",filterPreset).putString("fxPreset",fxPreset).putInt("brightness",brightness).putInt("contrast",contrast).putInt("saturation",saturation) .putString("splitMarkers",JSONArray(splitMarkers).toString()).putString("clipTrims",JSONObject().apply { clipTrims.forEach { (key, trim) -> put(key, JSONObject().put("start", trim.startMs).put("end", trim.endMs)) } }.toString()).putString("mediaOrder",JSONArray(previewMediaUris.map { it.toString() }).toString()).putString("clipSplits",JSONObject().apply { clipSplits.forEach { (key, points) -> put(key, JSONArray(points)) } }.toString()).apply()
+        draftPreferences().edit().putString("keyframes",a.toString()).putLong("playhead",playhead).putInt("scale",scale).putInt("x",xPos).putInt("y",yPos).putInt("rotation",rotation).putInt("opacity",opacity).putString("selectedEasing",selectedEasing).putInt("trimStartMs",trimStartMs).putInt("trimEndMs",trimEndMs).putFloat("playbackSpeed",playbackSpeed).putFloat("audioVolume",audioVolume).putBoolean("audioMuted",audioMuted).putString("audioUri",audioUri).putString("voiceUri",voiceUri).putString("exportResolution",exportResolution).putFloat("voiceVolume",voiceVolume).putString("overlayUri",overlayUri).putString("textOverlay",textOverlay).putInt("textSizeSp",textSizeSp).putString("aspectRatio",aspectRatio).putString("filterPreset",filterPreset).putString("fxPreset",fxPreset).putInt("brightness",brightness).putInt("contrast",contrast).putInt("saturation",saturation) .putString("splitMarkers",JSONArray(splitMarkers).toString()).putString("clipTrims",JSONObject().apply { clipTrims.forEach { (key, trim) -> put(key, JSONObject().put("start", trim.startMs).put("end", trim.endMs)) } }.toString()).putString("mediaOrder",JSONArray(previewMediaUris.map { it.toString() }).toString()).putString("clipSplits",JSONObject().apply { clipSplits.forEach { (key, points) -> put(key, JSONArray(points)) } }.toString()).putString("toolSettings",toolSettings.toString()).apply()
     }
     private fun draftPreferences() = getSharedPreferences("vcs_editor_draft_"+(intent.getStringExtra(EXTRA_PROJECT_ID) ?: "unsaved"), MODE_PRIVATE)
     private fun loadDraft(){
@@ -1402,11 +1450,11 @@ class EditorActivity : Activity() {
         runCatching { val a=JSONArray(p.getString("splitMarkers","[]")); for(i in 0 until a.length()) splitMarkers.add(a.getLong(i)) }
         runCatching { val o=JSONObject(p.getString("clipTrims","{}")); val keys=o.keys(); while(keys.hasNext()){val key=keys.next();val item=o.getJSONObject(key);clipTrims[key]=ClipTrim(item.optInt("start",0),item.optInt("end",0))} }
         runCatching { val a=JSONArray(p.getString("mediaOrder","[]")); savedMediaOrder=(0 until a.length()).map { a.getString(it) } }
-        runCatching { val o=JSONObject(p.getString("clipSplits","{}")); val keys=o.keys(); while(keys.hasNext()){val key=keys.next();val a=o.getJSONArray(key);clipSplits[key]=MutableList(a.length()){a.getLong(it)}} }
+        runCatching { val o=JSONObject(p.getString("clipSplits","{}")); val keys=o.keys(); while(keys.hasNext()){val key=keys.next();val a=o.getJSONArray(key);clipSplits[key]=MutableList(a.length()){a.getLong(it)}} };runCatching { val o=JSONObject(p.getString("toolSettings","{}"));o.keys().forEach { key -> toolSettings.put(key,o.get(key)) } }
         runCatching{val a=JSONArray(p.getString("keyframes","[]"));for(i in 0 until a.length()){val o=a.getJSONObject(i);frames.add(Frame(o.getLong("timeMs"),o.getInt("scale"),o.getInt("posX"),o.getInt("posY"),o.getInt("rotation"),o.getInt("opacity"),o.optString("easing","Linear")))}}
     }
     private fun button(text:String,desc:String,click:()->Unit)=Button(this).apply{
-        this.text=text;contentDescription=desc;isAllCaps=false;textSize=11f;minHeight=dp(38);minWidth=dp(48);setTextColor(Color.WHITE);background=shape(tile)
+        this.text=text;contentDescription=desc;isAllCaps=false;textSize=11f;minHeight=dp(48);minWidth=dp(48);setTextColor(Color.WHITE);background=shape(tile)
         setOnClickListener{performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK);click()}
     }
     private fun label(text:String,size:Int,color:Int)=TextView(this).apply{this.text=text;textSize=size.toFloat();setTextColor(color);contentDescription=text}
