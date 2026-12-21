@@ -969,7 +969,7 @@ class EditorActivity : Activity() {
         val box=LinearLayout(this).apply{orientation=LinearLayout.VERTICAL;setPadding(0,dp(4),0,dp(4))}
         fun display(v:Int)=if(key=="speed.speed")String.format(java.util.Locale.US,"%.1fx",v/100f) else v.toString()+unit
         fun parse(raw:String):Int?=raw.toFloatOrNull()?.let{if(key=="speed.speed")(it*100f).toInt() else it.toInt()}
-        box.addView(label(title,12,Color.WHITE),lp(-1,dp(24)));var stepSize=pills.first()
+        box.addView(label(title,12,Color.WHITE),lp(-1,dp(24)));val preferredStep=getSharedPreferences("vcs_settings",MODE_PRIVATE).getString("accessibility.step_size","5%")?.removeSuffix("%")?.toIntOrNull() ?: 5;var stepSize=pills.minByOrNull { kotlin.math.abs(it-preferredStep) } ?: pills.first()
         val row=LinearLayout(this).apply{gravity=Gravity.CENTER_VERTICAL}
         lateinit var readout:Button
         readout=button(display(toolSettings.optInt(key,initial)),title+" exact value. Tap to enter"){
@@ -3338,6 +3338,7 @@ class EditorActivity : Activity() {
     private fun draftPreferences() = getSharedPreferences("vcs_editor_draft_"+(intent.getStringExtra(EXTRA_PROJECT_ID) ?: "unsaved"), MODE_PRIVATE)
     private fun loadDraft(){
         val p=draftPreferences()
+        val globalSettings = getSharedPreferences("vcs_settings", MODE_PRIVATE)
         val projectId = intent.getStringExtra(EXTRA_PROJECT_ID)
         if (!projectId.isNullOrBlank()) {
             val sqliteState = runCatching { draftDatabase.read(projectId) }.getOrNull()
@@ -3345,12 +3346,17 @@ class EditorActivity : Activity() {
             if (!stored.isNullOrBlank()) p.edit().putString("projectJson", stored).apply()
         }
         playhead=p.getLong("playhead",0);scale=p.getInt("scale",100);xPos=p.getInt("x",0);yPos=p.getInt("y",0);rotation=p.getInt("rotation",0);opacity=p.getInt("opacity",100);selectedEasing=p.getString("selectedEasing","Linear") ?: "Linear"
-        trimStartMs=p.getInt("trimStartMs",0);trimEndMs=p.getInt("trimEndMs",0);playbackSpeed=p.getFloat("playbackSpeed",1f);audioVolume=p.getFloat("audioVolume",1f);audioMuted=p.getBoolean("audioMuted",false);audioUri=p.getString("audioUri",null);voiceUri=p.getString("voiceUri",null);exportResolution=p.getString("exportResolution","1080p") ?: "1080p";exportFrameRate=p.getInt("exportFrameRate",30).coerceIn(24,60);exportQuality=p.getString("exportQuality","High") ?: "High";voiceVolume=p.getFloat("voiceVolume",1f);sfxUri=p.getString("sfxUri",null);sfxVolume=p.getFloat("sfxVolume",1f);sfxStartMs=p.getLong("sfxStartMs",0L);overlayUri=p.getString("overlayUri",null);textOverlay=p.getString("textOverlay","") ?: "";textSizeSp=p.getInt("textSizeSp",22);aspectRatio=p.getString("aspectRatio","9:16") ?: "9:16";filterPreset=p.getString("filterPreset","Original") ?: "Original";fxPreset=p.getString("fxPreset","None") ?: "None";brightness=p.getInt("brightness",0);contrast=p.getInt("contrast",100);saturation=p.getInt("saturation",100)
+        trimStartMs=p.getInt("trimStartMs",0);trimEndMs=p.getInt("trimEndMs",0);playbackSpeed=p.getFloat("playbackSpeed",1f);audioVolume=p.getFloat("audioVolume",1f);audioMuted=p.getBoolean("audioMuted",false);audioUri=p.getString("audioUri",null);voiceUri=p.getString("voiceUri",null);exportResolution=p.getString("exportResolution",globalSettings.getString("export.default_resolution","1080p")) ?: "1080p";exportFrameRate=p.getInt("exportFrameRate",globalSettings.getString("export.default_fps","30")?.toIntOrNull() ?: 30).coerceIn(24,60);exportQuality=p.getString("exportQuality",globalSettings.getString("export.default_quality","High")) ?: "High";voiceVolume=p.getFloat("voiceVolume",1f);sfxUri=p.getString("sfxUri",null);sfxVolume=p.getFloat("sfxVolume",1f);sfxStartMs=p.getLong("sfxStartMs",0L);overlayUri=p.getString("overlayUri",null);textOverlay=p.getString("textOverlay","") ?: "";textSizeSp=p.getInt("textSizeSp",globalSettings.getInt("subtitle.default_size",22));aspectRatio=p.getString("aspectRatio","9:16") ?: "9:16";filterPreset=p.getString("filterPreset","Original") ?: "Original";fxPreset=p.getString("fxPreset","None") ?: "None";brightness=p.getInt("brightness",0);contrast=p.getInt("contrast",100);saturation=p.getInt("saturation",100)
         runCatching { val a=JSONArray(p.getString("splitMarkers","[]")); for(i in 0 until a.length()) splitMarkers.add(a.getLong(i)) }
         runCatching { val o=JSONObject(p.getString("clipTrims","{}")); val keys=o.keys(); while(keys.hasNext()){val key=keys.next();val item=o.getJSONObject(key);clipTrims[key]=ClipTrim(item.optInt("start",0),item.optInt("end",0))} }
         runCatching { val a=JSONArray(p.getString("mediaOrder","[]")); savedMediaOrder=(0 until a.length()).map { a.getString(it) } }
         runCatching { val o=JSONObject(p.getString("clipSplits","{}")); val keys=o.keys(); while(keys.hasNext()){val key=keys.next();val a=o.getJSONArray(key);clipSplits[key]=MutableList(a.length()){a.getLong(it)}} };runCatching { val o=JSONObject(p.getString("toolSettings","{}"));o.keys().forEach { key -> toolSettings.put(key,o.get(key)) } }
         runCatching { restoreProjectJson(JSONObject(p.getString("projectJson","{}"))) }
+        if (!toolSettings.has("text.font")) {
+            val fontChoice = globalSettings.getString("subtitle.default_font", "Noto Sans (LTR)") ?: "Noto Sans (LTR)"
+            toolSettings.put("text.font", if (fontChoice.startsWith("Noto Nastaliq")) "Noto Nastaliq Urdu" else "Noto Sans")
+            toolSettings.put("text.direction", if (fontChoice.startsWith("Noto Nastaliq")) "RTL" else "LTR")
+        }
         audioUri?.let { prepareAudioTrack(Uri.parse(it), false) }
         voiceUri?.let { prepareAudioTrack(Uri.parse(it), true) }
         sfxUri?.let { prepareAudioTrack(Uri.parse(it), "SFX") }
