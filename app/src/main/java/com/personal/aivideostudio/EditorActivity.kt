@@ -161,7 +161,9 @@ class EditorActivity : Activity() {
     private var videoPlayer: MediaPlayer? = null
     private var audioPlayer: MediaPlayer? = null
     private var voicePlayer: MediaPlayer? = null
+    private var sfxPlayer: MediaPlayer? = null
     private var voiceUri: String? = null
+    private var sfxUri: String? = null
     private var audioTargetTrack = "Music"
     private var flashOverlay: View? = null
     private var audioUri: String? = null
@@ -184,9 +186,12 @@ class EditorActivity : Activity() {
     private var playbackSpeed = 1f
     private var audioVolume = 1f
     private var voiceVolume = 1f
+    private var sfxVolume = 1f
     private var audioStartMs = 0L
     private var voiceStartMs = 0L
+    private var sfxStartMs = 0L
     private var voiceDurationMs = 0L
+    private var sfxDurationMs = 0L
     private var voiceRecordingStartMs = 0L
     private var audioMuted = false
     private var aspectRatio = "9:16"
@@ -283,7 +288,7 @@ class EditorActivity : Activity() {
     data class Frame(val time: Long, val zoom: Int, val x: Int, val y: Int, val rotation: Int, val opacity: Int, val easing: String)
     data class ClipTrim(val startMs: Int, val endMs: Int)
     data class State(val zoom: Int, val x: Int, val y: Int, val rotation: Int, val opacity: Int, val time: Long, val easing: String, val frames: List<Frame>, val trimStart: Int, val trimEnd: Int, val speed: Float, val volume: Float, val muted: Boolean, val audio: String?, val overlay: String?, val text: String, val textSize: Int, val ratio: String, val filter: String, val fx: String, val brightness: Int, val contrast: Int, val saturation: Int, val splits: List<Long>, val voice: String?, val resolution: String, val voiceVol: Float, val clipTrims: Map<String, ClipTrim>, val clipSplits: Map<String, List<Long>>, val settingsJson: String, val audioStartMs: Long, val voiceStartMs: Long)
-    companion object { const val EXTRA_PROJECT_ID = "project_id"; const val EXTRA_PROJECT_TITLE = "project_title"; const val EXTRA_MEDIA_URIS = "media_uris"; private const val REQUEST_AUDIO = 4101; private const val REQUEST_OVERLAY = 4102; private const val REQUEST_VOICE = 4103; private const val REQUEST_REPLACE = 4105; private const val REQUEST_CANVAS = 4106 }
+    companion object { const val EXTRA_PROJECT_ID = "project_id"; const val EXTRA_PROJECT_TITLE = "project_title"; const val EXTRA_MEDIA_URIS = "media_uris"; private const val REQUEST_AUDIO = 4101; private const val REQUEST_OVERLAY = 4102; private const val REQUEST_VOICE = 4103; private const val REQUEST_REPLACE = 4105; private const val REQUEST_CANVAS = 4106; private const val REQUEST_SFX = 4107 }
     private val bg: Int get() = when (getSharedPreferences("vcs_settings", MODE_PRIVATE).getString("theme.mode", "Dark")) { "Black" -> Color.BLACK; "Light" -> 0xfff5f5f5.toInt(); else -> 0xff0c0c0f.toInt() }
     private val tile: Int get() = if (getSharedPreferences("vcs_settings", MODE_PRIVATE).getString("theme.mode", "Dark") == "Light") 0xffe5e5e5.toInt() else 0xff17171c.toInt()
 
@@ -414,19 +419,19 @@ class EditorActivity : Activity() {
             val clipTitle = when (i) {
                 0 -> intent.getStringArrayListExtra(EXTRA_MEDIA_URIS).orEmpty().count { raw -> (contentResolver.getType(Uri.parse(raw)) ?: "").let { it.startsWith("video/") || it.startsWith("image/") } }.let { if (it > 0) "$it source clips ◆" else "Add video" }
                 1 -> if (overlayUri != null) "Overlay image ◆" else "Add overlay"
-                2 -> if (textOverlay.isNotBlank()) "Caption ◆" else "Add text"
-                3 -> if (fxPreset != "None" || filterPreset != "Original") "Effects ◆" else "Add FX"
-                4 -> if (audioUri != null) "Music ◆" else "Add music"
-                else -> if (voiceUri != null) "Voice/SFX ◆" else "Add voice"
+                2 -> if (voiceUri != null) "Voiceover ◆" else "Add voiceover"
+                3 -> if (audioUri != null) "Music ◆" else "Add music"
+                4 -> if (sfxUri != null) "SFX ◆" else "Add SFX"
+                else -> if (textOverlay.isNotBlank()) "Text ◆" else "Add text"
             }
             val clip=button(clipTitle,name+" track. "+clipTitle) {
                 when(i) {
                     0 -> openTool("Edit")
                     1 -> openTool("Overlay")
-                    2 -> openTool("Text")
-                    3 -> openTool("FX")
-                    4 -> { audioTargetTrack = "Music"; openTool("Audio") }
-                    5 -> { audioTargetTrack = "SFX/Voiceover"; openTool("Audio") }
+                    2 -> { audioTargetTrack = "Voiceover"; openTool("Audio") }
+                    3 -> { audioTargetTrack = "Music"; openTool("Audio") }
+                    4 -> { audioTargetTrack = "SFX"; openTool("Audio") }
+                    5 -> openTool("Text")
                 }
             }
             clip.background=shape(when(i){2->0xff3b4cca.toInt();3->0xff4c1d95.toInt();4,5->0xff0f766e.toInt();else->0xff303038.toInt()})
@@ -538,23 +543,29 @@ class EditorActivity : Activity() {
                 panel.addView(label("Split markers are stored per clip and applied during export.",11,Color.LTGRAY))
             }
             "Audio" -> {
-                val isVoice = audioTargetTrack == "SFX/Voiceover"
-                val selectedUri = if (isVoice) voiceUri else audioUri
-                panel.addView(button(if (isVoice) "Choose SFX / Voiceover" else "Choose Music File",
-                    if (isVoice) "Choose sound effect or voiceover audio" else "Choose background music") {
-                    chooseFile("audio/*", if (isVoice) REQUEST_VOICE else REQUEST_AUDIO)
+                val selectedUri = when (audioTargetTrack) { "Voiceover" -> voiceUri; "SFX" -> sfxUri; else -> audioUri }
+                val trackTitle = audioTargetTrack
+                val request = when (trackTitle) { "Voiceover" -> REQUEST_VOICE; "SFX" -> REQUEST_SFX; else -> REQUEST_AUDIO }
+                panel.addView(button("Choose $trackTitle Audio", "Choose audio for the $trackTitle track") {
+                    chooseFile("audio/*", request)
                 },lp(-1,dp(44)))
-                panel.addView(label((if (isVoice) "SFX/Voiceover: " else "Music: ") + (selectedUri?.substringAfterLast('/') ?: "Not selected"),11,Color.LTGRAY))
-                panel.addView(button("Remove This Audio Track","Remove selected music or voiceover track") {
+                panel.addView(label("$trackTitle: " + (selectedUri?.substringAfterLast('/') ?: "Not selected"),11,Color.LTGRAY))
+                panel.addView(button("Remove This Audio Track","Remove selected $trackTitle track") {
                     saveSnapshot()
-                    if (isVoice) {
-                        voiceUri=null;voiceStartMs=0L;voiceDurationMs=0L;voicePlayer?.release();voicePlayer=null
-                    } else {
-                        audioUri=null;audioStartMs=0L;audioPlayer?.release();audioPlayer=null
+                    when (trackTitle) {
+                        "Voiceover" -> { voiceUri=null;voiceStartMs=0L;voiceDurationMs=0L;voicePlayer?.release();voicePlayer=null }
+                        "SFX" -> { sfxUri=null;sfxStartMs=0L;sfxDurationMs=0L;sfxPlayer?.release();sfxPlayer=null }
+                        else -> { audioUri=null;audioStartMs=0L;audioPlayer?.release();audioPlayer=null }
                     }
                     saveDraft();openTool("Audio")
                 },lp(-1,dp(42)))
-                panel.addView(label("Music and SFX/voiceover are separate timeline tracks. Both are mixed into the exported video.",11,Color.LTGRAY))
+                listOf("Music", "Voiceover", "SFX").forEach { track ->
+                    panel.addView(button(if (audioTargetTrack == track) "✓ $track" else track, "Edit $track track") {
+                        audioTargetTrack = track
+                        openTool("Audio")
+                    },lp(-1,dp(38)))
+                }
+                panel.addView(label("Music, Voiceover and SFX are independent timeline tracks.",11,Color.LTGRAY))
             }
             "Text" -> {
                 val input=EditText(this).apply { setText(textOverlay);hint="Enter title or caption";setTextColor(Color.WHITE);setHintTextColor(Color.GRAY);minLines=2;contentDescription="Text overlay content" }
@@ -598,10 +609,10 @@ class EditorActivity : Activity() {
             "overlay.opacity" -> opacity = (value as? Int ?: opacity).coerceIn(0,100)
             "text.text_size" -> textSizeSp = (value as? Int ?: textSizeSp).coerceIn(8,120)
             "text.direction","text.font","text.alignment","text.outline","text.shadow","text.glow","text.background_opacity","text.corner_radius" -> Unit
-            "audio.volume" -> { if(audioTargetTrack=="SFX/Voiceover") voiceVolume=(value as? Int ?: 100).coerceIn(0,200)/100f else audioVolume=(value as? Int ?: 100).coerceIn(0,200)/100f;applyTrackVolumes() }
+            "audio.volume" -> { val volume=(value as? Int ?: 100).coerceIn(0,200)/100f; when(audioTargetTrack){"Voiceover"->voiceVolume=volume;"SFX"->sfxVolume=volume;else->audioVolume=volume};applyTrackVolumes() }
             "audio.mute" -> { audioMuted = value as? Boolean ?: audioMuted;applyTrackVolumes() }
             "audio.auto_ducking" -> applyTrackVolumes()
-            "audio.pitch" -> {val factor=Math.pow(2.0,(value as? Int ?: 0)/12.0).toFloat();runCatching{audioPlayer?.playbackParams=PlaybackParams().setPitch(factor)};runCatching{voicePlayer?.playbackParams=PlaybackParams().setPitch(factor)}}
+            "audio.pitch" -> {val factor=Math.pow(2.0,(value as? Int ?: 0)/12.0).toFloat();runCatching{audioPlayer?.playbackParams=PlaybackParams().setPitch(factor)};runCatching{voicePlayer?.playbackParams=PlaybackParams().setPitch(factor)};runCatching{sfxPlayer?.playbackParams=PlaybackParams().setPitch(factor)}}
             "adjust.brightness" -> brightness = value as? Int ?: brightness
             "adjust.contrast" -> contrast = value as? Int ?: contrast
             "adjust.saturation" -> saturation = value as? Int ?: saturation
@@ -668,12 +679,17 @@ class EditorActivity : Activity() {
 
     private fun applyTrackVolumes(){
         val voiceActive = !voiceUri.isNullOrBlank() && playhead >= voiceStartMs && (voiceDurationMs <= 0L || playhead < voiceStartMs + voiceDurationMs)
-        val duck = toolSettings.optBoolean("audio.auto_ducking",false) && voiceActive
-        val music=(if(audioMuted)0f else audioVolume*(if(duck)0.28f else 1f)).coerceIn(0f,2f)
-        val voice=if(audioMuted)0f else voiceVolume.coerceIn(0f,2f)
-        audioPlayer?.setVolume(music.coerceIn(0f,1f),music.coerceIn(0f,1f));voicePlayer?.setVolume(voice.coerceIn(0f,1f),voice.coerceIn(0f,1f));videoView?.setOnPreparedListener{it.setVolume(if(audioMuted)0f else 1f,if(audioMuted)0f else 1f)}
+        val duck = toolSettings.optBoolean("audio.auto_ducking", false) && voiceActive
+        val music = if (audioMuted) 0f else audioVolume * (if (duck) 0.28f else 1f)
+        val voice = if (audioMuted) 0f else voiceVolume
+        val sfx = if (audioMuted) 0f else sfxVolume
+        audioPlayer?.setVolume(music.coerceIn(0f, 1f), music.coerceIn(0f, 1f))
+        voicePlayer?.setVolume(voice.coerceIn(0f, 1f), voice.coerceIn(0f, 1f))
+        sfxPlayer?.setVolume(sfx.coerceIn(0f, 1f), sfx.coerceIn(0f, 1f))
+        videoView?.setOnPreparedListener { it.setVolume(if (audioMuted) 0f else 1f, if (audioMuted) 0f else 1f) }
         syncAudioPlayer(audioPlayer, audioStartMs, false)
         syncAudioPlayer(voicePlayer, voiceStartMs, true)
+        syncAudioPlayer(sfxPlayer, sfxStartMs, true)
     }
     private fun applyClipTransform(value:String){
         when(value){"Rotate 90°"->rotation=(rotation+90)%360;"Rotate 180°"->rotation=(rotation+180)%360;"None"->rotation=0}
@@ -810,7 +826,7 @@ class EditorActivity : Activity() {
         when(tool){
             "Edit"->{scale=100;xPos=0;yPos=0;rotation=0;opacity=100;trimStartMs=0;trimEndMs=0;previewMediaUris.getOrNull(currentPreviewIndex)?.toString()?.let{clipTrims.remove(it)};toolSettings.remove("edit.transform")}
             "Split"->{previewMediaUris.getOrNull(currentPreviewIndex)?.toString()?.let{clipSplits.remove(it)};splitMarkers.clear()}
-            "Audio"->{audioVolume=1f;voiceVolume=1f;audioMuted=false;applyTrackVolumes()}
+            "Audio"->{audioVolume=1f;voiceVolume=1f;sfxVolume=1f;audioMuted=false;applyTrackVolumes()}
             "Text"->{textSizeSp=22;toolSettings.remove("text.captions");toolSettings.remove("text.srt")}
             "Overlay"->opacity=100
             "FX"->fxPreset="None"
@@ -867,7 +883,7 @@ class EditorActivity : Activity() {
             val track=muxer!!.addTrack(ex.getTrackFormat(index));muxer!!.start()
             val buffer=ByteBuffer.allocate(1024*1024);val info=MediaCodec.BufferInfo()
             while(true){buffer.clear();val size=ex.readSampleData(buffer,0);if(size<0)break;info.offset=0;info.size=size;info.presentationTimeUs=ex.sampleTime;info.flags=ex.sampleFlags;muxer!!.writeSampleData(track,buffer,info);ex.advance()}
-            muxer!!.stop();saveSnapshot();audioTargetTrack="SFX/Voiceover";voiceStartMs=playhead;voiceUri=FileProvider.getUriForFile(this,"${packageName}.fileprovider",file).toString();prepareAudioTrack(Uri.parse(voiceUri),true);saveDraft();announce("Audio extracted to SFX and Voiceover track.")
+            muxer!!.stop();saveSnapshot();audioTargetTrack="SFX";sfxStartMs=playhead;sfxUri=FileProvider.getUriForFile(this,"${packageName}.fileprovider",file).toString();prepareAudioTrack(Uri.parse(sfxUri),"SFX");saveDraft();announce("Audio extracted to SFX track.")
         }.onFailure{announce("Audio extraction failed: "+(it.message?:"unknown error"))}
         runCatching{muxer?.release()};runCatching{extractor?.release()}
     }
@@ -879,7 +895,7 @@ class EditorActivity : Activity() {
             fun le32(v:Int){le16(v and 65535);le16(v ushr 16)}
             out.write("RIFF".toByteArray());le32(36+count*2);out.write("WAVEfmt ".toByteArray());le32(16);le16(1);le16(1);le32(rate);le32(rate*2);le16(2);le16(16);out.write("data".toByteArray());le32(count*2)
             for(i in 0 until count){val t=i.toDouble()/rate;val p=t/seconds;val envelope=when(name){"Click"->if(p<0.12)exp(-p*45)else 0.0;"Pop"->exp(-p*13);"Boom"->exp(-p*4);"Whoosh"->sin(PI*p).coerceAtLeast(0.0)*0.8;else->0.18+0.08*sin(2*PI*0.7*t)};val freq:Double=when(name){"Boom"->65.0+30.0*exp(-p*4);"Whoosh"->350.0+1500.0*p;"Ambient"->180.0;"Click"->1800.0;"Pop"->700.0+400.0*exp(-p*8);else->500.0};val sample=(sin(2.0*PI*freq*t)*envelope*22000.0).toInt().coerceIn(-32768,32767);le16(sample and 65535)}
-        };saveSnapshot();audioTargetTrack="SFX/Voiceover";voiceStartMs=playhead;voiceUri=FileProvider.getUriForFile(this,"${packageName}.fileprovider",file).toString();prepareAudioTrack(Uri.parse(voiceUri),true);saveDraft();announce(name+" sound effect added to SFX and Voiceover track.")}.onFailure{announce("Could not generate sound effect: "+(it.message?:"unknown error"))}
+        };saveSnapshot();audioTargetTrack="SFX";sfxStartMs=playhead;sfxUri=FileProvider.getUriForFile(this,"${packageName}.fileprovider",file).toString();prepareAudioTrack(Uri.parse(sfxUri),"SFX");saveDraft();announce(name+" sound effect added to SFX track.")}.onFailure{announce("Could not generate sound effect: "+(it.message?:"unknown error"))}
     }
     private fun requestVoiceRecording(){
         if (isVoiceRecording || voiceCountdownTask != null) return
@@ -952,7 +968,7 @@ class EditorActivity : Activity() {
     }
     private fun stopVoiceRecording(refreshSheet:Boolean=true){
         val file=voiceRecordingFile;runCatching{voiceRecorder?.stop()}.onFailure{announce("Recording was too short or could not be saved.")};runCatching{recordingNoiseSuppressor?.release()};recordingNoiseSuppressor=null;runCatching{voiceRecorder?.release()};voiceRecorder=null;isVoiceRecording=false;recordingMeterTask?.let{recordingHandler.removeCallbacks(it)}
-        if(file!=null&&file.exists()&&file.length()>1024)runCatching{voiceStartMs=voiceRecordingStartMs;voiceUri=FileProvider.getUriForFile(this,"${packageName}.fileprovider",file).toString();prepareAudioTrack(Uri.parse(voiceUri),true);saveDraft();announce("Voiceover saved to SFX and Voiceover track.")}.onFailure{announce("Voiceover could not be added to timeline.")}else announce("No usable recording was created.")
+        if(file!=null&&file.exists()&&file.length()>1024)runCatching{audioTargetTrack="Voiceover";voiceStartMs=voiceRecordingStartMs;voiceUri=FileProvider.getUriForFile(this,"${packageName}.fileprovider",file).toString();prepareAudioTrack(Uri.parse(voiceUri),true);saveDraft();announce("Voiceover saved to Voiceover track.")}.onFailure{announce("Voiceover could not be added to timeline.")}else announce("No usable recording was created.")
         if(refreshSheet)openTool("Audio")
     }
     private fun startAutoCaptions(){
@@ -1008,39 +1024,45 @@ class EditorActivity : Activity() {
         return box
     }
 
-    private fun prepareAudioTrack(uri: Uri, isVoice: Boolean) {
+    private fun prepareAudioTrack(uri: Uri, isVoice: Boolean) = prepareAudioTrack(uri, if (isVoice) "Voiceover" else "Music")
+
+    private fun prepareAudioTrack(uri: Uri, track: String) {
+        val isVoice = track == "Voiceover"
+        val isSfx = track == "SFX"
         if (isVoice) voiceDurationMs = 0L
+        if (isSfx) sfxDurationMs = 0L
         runCatching {
             val player = MediaPlayer().apply {
                 setDataSource(this@EditorActivity, uri)
-                isLooping = !isVoice
+                isLooping = track == "Music"
                 setOnPreparedListener { mp ->
                     if (isVoice) voiceDurationMs = mp.duration.toLong().coerceAtLeast(0L)
+                    if (isSfx) sfxDurationMs = mp.duration.toLong().coerceAtLeast(0L)
                     val voiceActive = !voiceUri.isNullOrBlank() && playhead >= voiceStartMs && (voiceDurationMs <= 0L || playhead < voiceStartMs + voiceDurationMs)
-                    val duck=toolSettings.optBoolean("audio.auto_ducking",false)&&voiceActive&&!isVoice
-                    val volume=if(audioMuted)0f else (if(isVoice)voiceVolume else audioVolume*(if(duck)0.28f else 1f)).coerceIn(0f,1f)
-                    mp.setVolume(volume,volume)
-                    val pitch=toolSettings.optInt("audio.pitch",0);runCatching{mp.playbackParams=PlaybackParams().setPitch(Math.pow(2.0,pitch/12.0).toFloat())}
-                    
-                    val startOffset = if (isVoice) voiceStartMs else audioStartMs
-                    syncAudioPlayer(mp, startOffset, isVoice)
+                    val duck = track == "Music" && toolSettings.optBoolean("audio.auto_ducking", false) && voiceActive
+                    val volume = if (audioMuted) 0f else when (track) {
+                        "Voiceover" -> voiceVolume
+                        "SFX" -> sfxVolume
+                        else -> audioVolume * (if (duck) 0.28f else 1f)
+                    }.coerceIn(0f, 1f)
+                    mp.setVolume(volume, volume)
+                    val pitch = toolSettings.optInt("audio.pitch", 0)
+                    runCatching { mp.playbackParams = PlaybackParams().setPitch(Math.pow(2.0, pitch / 12.0).toFloat()) }
+                    val startOffset = when (track) { "Voiceover" -> voiceStartMs; "SFX" -> sfxStartMs; else -> audioStartMs }
+                    syncAudioPlayer(mp, startOffset, track != "Music")
                 }
                 setOnErrorListener { _, _, _ ->
-                    announce(if (isVoice) "Voiceover audio could not be played." else "Music audio could not be played.")
+                    announce("$track audio could not be played.")
                     true
                 }
                 prepareAsync()
             }
-            if (isVoice) {
-                voicePlayer?.release()
-                voicePlayer = player
-            } else {
-                audioPlayer?.release()
-                audioPlayer = player
+            when (track) {
+                "Voiceover" -> { voicePlayer?.release(); voicePlayer = player }
+                "SFX" -> { sfxPlayer?.release(); sfxPlayer = player }
+                else -> { audioPlayer?.release(); audioPlayer = player }
             }
-        }.onFailure {
-            announce(if (isVoice) "Voiceover audio could not be opened." else "Music audio could not be opened.")
-        }
+        }.onFailure { announce("$track audio could not be opened.") }
     }
 
     private fun chooseFile(type:String,request:Int) {
@@ -1825,8 +1847,16 @@ class EditorActivity : Activity() {
             REQUEST_VOICE -> {
                 voiceStartMs=playhead
                 voiceUri=uri.toString()
+                audioTargetTrack="Voiceover"
                 prepareAudioTrack(uri, true)
-                saveDraft();audioTargetTrack="SFX/Voiceover";openTool("Audio")
+                saveDraft();openTool("Audio")
+            }
+            REQUEST_SFX -> {
+                sfxStartMs=playhead
+                sfxUri=uri.toString()
+                audioTargetTrack="SFX"
+                prepareAudioTrack(uri, "SFX")
+                saveDraft();openTool("Audio")
             }
             REQUEST_OVERLAY -> { val type=contentResolver.getType(uri)?: "";if(type.startsWith("image/")||type.startsWith("video/")){saveSnapshot();overlayUri=uri.toString();saveDraft();updatePreviewOverlays();openTool("Overlay")}else announce("Choose an image or video for the overlay.") }
             REQUEST_REPLACE -> { val type=contentResolver.getType(uri)?: "";if((type.startsWith("image/")||type.startsWith("video/"))&&previewMediaUris.isNotEmpty()){saveSnapshot();val items=previewMediaUris.toMutableList();items[currentPreviewIndex]=uri;previewMediaUris=items;savedMediaOrder=items.map{it.toString()};saveDraft();render();announce("Selected clip replaced.")}else announce("Choose a video or image to replace this clip.") }
@@ -1895,7 +1925,7 @@ class EditorActivity : Activity() {
     private fun seekFrame(direction:Int){
         val f=if(direction<0) frames.filter{it.time<playhead}.maxByOrNull{it.time} else frames.filter{it.time>playhead}.minByOrNull{it.time}
         if(f==null){announce("No more keyframes");return}
-        playhead=f.time;scale=f.zoom;xPos=f.x;yPos=f.y;rotation=f.rotation;opacity=f.opacity;videoView?.seekTo(playhead.toInt());audioPlayer?.let { runCatching { it.seekTo((playhead-trimStartMs).coerceAtLeast(0).toInt()) } };voicePlayer?.let { runCatching { it.seekTo((playhead-trimStartMs).coerceAtLeast(0).toInt()) } };timeLabel?.text=clock(playhead);saveDraft();applyTransform();applyFadeEffect();refreshSheet()
+        playhead=f.time;scale=f.zoom;xPos=f.x;yPos=f.y;rotation=f.rotation;opacity=f.opacity;videoView?.seekTo(playhead.toInt());audioPlayer?.let { runCatching { it.seekTo((playhead-trimStartMs).coerceAtLeast(0).toInt()) } };voicePlayer?.let { runCatching { it.seekTo((playhead-trimStartMs).coerceAtLeast(0).toInt()) } };sfxPlayer?.let { runCatching { it.seekTo((playhead-sfxStartMs).coerceAtLeast(0).toInt()) } };timeLabel?.text=clock(playhead);saveDraft();applyTransform();applyFadeEffect();refreshSheet()
     }
     private fun setEasing(e:String){
         saveSnapshot()
@@ -1916,7 +1946,8 @@ class EditorActivity : Activity() {
             imagePreviewStartedAt = android.os.SystemClock.elapsedRealtime()
         }
         audioPlayer?.let { runCatching { it.seekTo(playhead.coerceAtLeast(0).toInt()) } }
-        voicePlayer?.let { runCatching { it.seekTo(playhead.coerceAtLeast(0).toInt()) } }
+        voicePlayer?.let { runCatching { it.seekTo((playhead - voiceStartMs).coerceAtLeast(0).toInt()) } }
+        sfxPlayer?.let { runCatching { it.seekTo((playhead - sfxStartMs).coerceAtLeast(0).toInt()) } }
         timeLabel?.text=clock(playhead);applyInterpolatedTransform();applyFadeEffect();saveDraft();announce("Playhead "+clock(playhead))
     }
     private fun mediaDurationMs(uri: Uri): Long {
@@ -1989,6 +2020,7 @@ class EditorActivity : Activity() {
         videoView?.pause()
         audioPlayer?.pause()
         voicePlayer?.pause()
+        sfxPlayer?.pause()
         currentPreviewIndex = index
         currentClipTimelineStartMs = (0 until index).sumOf { clipDurationMs(it) }
         playhead = currentClipTimelineStartMs
@@ -2097,6 +2129,7 @@ class EditorActivity : Activity() {
             previewPlaying = false
             audioPlayer?.pause()
             voicePlayer?.pause()
+            sfxPlayer?.pause()
             playButton?.text = "▶"
             playButton?.contentDescription = "Play preview"
             currentPreviewIndex = 0
@@ -2125,7 +2158,14 @@ class EditorActivity : Activity() {
         voicePlayer?.let {
             runCatching {
                 it.setVolume(if (audioMuted) 0f else voiceVolume, if (audioMuted) 0f else voiceVolume)
-                it.seekTo((playhead - currentClipTimelineStartMs).coerceAtLeast(0).toInt())
+                it.seekTo((playhead - voiceStartMs).coerceAtLeast(0).toInt())
+                it.start()
+            }
+        }
+        sfxPlayer?.let {
+            runCatching {
+                it.setVolume(if (audioMuted) 0f else sfxVolume, if (audioMuted) 0f else sfxVolume)
+                it.seekTo((playhead - sfxStartMs).coerceAtLeast(0).toInt())
                 it.start()
             }
         }
@@ -2353,6 +2393,6 @@ class EditorActivity : Activity() {
     private fun clock(ms:Long)=String.format("%02d:%02d.%03d",ms/60000,(ms/1000)%60,ms%1000)
     private fun announce(s:String){if(getSharedPreferences("vcs_settings",MODE_PRIVATE).getBoolean("accessibility.announcements",true))root.announceForAccessibility(s)}
     override fun onPause(){cancelVoiceCountdown();if(isVoiceRecording)stopVoiceRecording(false);previewPlaying=false;playbackHandler.removeCallbacks(playbackTicker);videoView?.pause();audioPlayer?.pause();voicePlayer?.pause();playButton?.text="▶";playButton?.contentDescription="Play preview";saveDraft();super.onPause()}
-    override fun onDestroy(){backgroundRemovalExecutor.shutdownNow();cancelVoiceCountdown();if(isVoiceRecording)stopVoiceRecording(false);shakeAnimator?.cancel();playbackHandler.removeCallbacks(playbackTicker);exportProgressHandler.removeCallbacks(exportProgressTask);videoView?.stopPlayback();videoView=null;audioPlayer?.release();audioPlayer=null;voicePlayer?.release();voicePlayer=null;runCatching{recordingNoiseSuppressor?.release()};recordingNoiseSuppressor=null;runCatching{voiceRecorder?.release()};voiceRecorder=null;speechRecognizer?.destroy();speechRecognizer=null;recordingHandler.removeCallbacksAndMessages(null);if(selfieSegmenterLazy.isInitialized())runCatching{selfieSegmenter.close()};backgroundRemovedBitmap?.recycle();super.onDestroy()}
+    override fun onDestroy(){backgroundRemovalExecutor.shutdownNow();cancelVoiceCountdown();if(isVoiceRecording)stopVoiceRecording(false);shakeAnimator?.cancel();playbackHandler.removeCallbacks(playbackTicker);exportProgressHandler.removeCallbacks(exportProgressTask);videoView?.stopPlayback();videoView=null;audioPlayer?.release();audioPlayer=null;voicePlayer?.release();voicePlayer=null;sfxPlayer?.release();sfxPlayer=null;runCatching{recordingNoiseSuppressor?.release()};recordingNoiseSuppressor=null;runCatching{voiceRecorder?.release()};voiceRecorder=null;speechRecognizer?.destroy();speechRecognizer=null;recordingHandler.removeCallbacksAndMessages(null);if(selfieSegmenterLazy.isInitialized())runCatching{selfieSegmenter.close()};backgroundRemovedBitmap?.recycle();super.onDestroy()}
     override fun onBackPressed(){if(sheet!=null)closeSheet()else{saveDraft();super.onBackPressed()}}
 }
