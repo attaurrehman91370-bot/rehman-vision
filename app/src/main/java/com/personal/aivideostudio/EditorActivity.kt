@@ -1,6 +1,11 @@
 package com.personal.aivideostudio
 
 import android.app.Activity
+import android.content.Intent
+import android.media.MediaPlayer
+import android.media.PlaybackParams
+import android.widget.EditText
+import android.widget.Toast
 import android.graphics.Color
 import android.graphics.drawable.GradientDrawable
 import android.os.Bundle
@@ -30,6 +35,25 @@ class EditorActivity : Activity() {
     private lateinit var root: LinearLayout
     private lateinit var preview: FrameLayout
     private var videoView: VideoView? = null
+    private var videoPlayer: MediaPlayer? = null
+    private var audioPlayer: MediaPlayer? = null
+    private var audioUri: String? = null
+    private var overlayUri: String? = null
+    private var textOverlay = ""
+    private var textSizeSp = 22
+    private var trimStartMs = 0
+    private var trimEndMs = 0
+    private var playbackSpeed = 1f
+    private var audioVolume = 1f
+    private var audioMuted = false
+    private var aspectRatio = "9:16"
+    private var filterPreset = "Original"
+    private var fxPreset = "None"
+    private var brightness = 0
+    private var contrast = 100
+    private var saturation = 100
+    private val splitMarkers = mutableListOf<Long>()
+    private var toolName = "Keyframe"
     private var playButton: Button? = null
     private var timeLabel: TextView? = null
     private val playbackHandler = Handler(Looper.getMainLooper())
@@ -38,6 +62,7 @@ class EditorActivity : Activity() {
             val video = videoView
             if (video != null && video.isPlaying) {
                 playhead = video.currentPosition.toLong()
+                if(trimEndMs>0 && playhead>=trimEndMs){video.pause();video.seekTo(trimEndMs);audioPlayer?.pause();playbackHandler.removeCallbacks(this);playButton?.text="▶";playButton?.contentDescription="Play preview"}
                 timeLabel?.text = clock(playhead)
                 applyInterpolatedTransform()
                 playbackHandler.postDelayed(this, 250L)
@@ -132,6 +157,7 @@ class EditorActivity : Activity() {
             setBackgroundColor(Color.BLACK)
             contentDescription = "Video preview for "+(intent.getStringExtra(EXTRA_PROJECT_TITLE) ?: "new project")+". Media playback is not connected yet."
             if (!attachMediaPreview()) addView(label("VIDEO PREVIEW  •  9:16", 13, Color.LTGRAY).apply { gravity=Gravity.CENTER })
+            addPreviewOverlays()
         }
         root.addView(preview, LinearLayout.LayoutParams(-1, 0, 4f))
         root.addView(playback(), lp(-1, dp(48)))
@@ -143,7 +169,7 @@ class EditorActivity : Activity() {
 
     private fun topBar() = LinearLayout(this).apply {
         gravity=Gravity.CENTER_VERTICAL
-        addView(button("Export", "Export project") { announce("Export will be connected in the export stage.") }, LinearLayout.LayoutParams(0,dp(44),1f))
+        addView(button("Export", "Export project") { exportProject() }, LinearLayout.LayoutParams(0,dp(44),1f))
         addView(label("1080p · 30fps ▾",13,Color.WHITE).apply { gravity=Gravity.CENTER }, LinearLayout.LayoutParams(0,-1,2f))
         addView(button("✕","Save draft and close editor") { saveDraft(); announce("Draft saved."); finish() }, LinearLayout.LayoutParams(0,dp(44),1f))
     }
@@ -181,11 +207,180 @@ class EditorActivity : Activity() {
             gravity=Gravity.CENTER_VERTICAL
             listOf("Edit","Split","Keyframe ◇","Audio","Text","Overlay","FX","Filter","Adjust","Ratio","Speed").forEach { name ->
                 addView(button(name,"$name tool") {
-                    when(name) { "Split" -> split(); "Keyframe ◇" -> openSheet(); else -> announce("$name controls are staged for the next tool implementation.") }
+                    when(name) { "Split" -> openTool("Split"); "Keyframe ◇" -> openSheet(); else -> openTool(name) }
                 },lp(dp(if(name=="Keyframe ◇") 100 else 72),dp(44)))
             }
         })
     }
+
+
+    private fun openTool(name: String) {
+        toolName = name
+        val panel = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(dp(8), dp(6), dp(8), dp(6)); setBackgroundColor(tile) }
+        panel.addView(LinearLayout(this).apply {
+            gravity = Gravity.CENTER_VERTICAL
+            addView(label(name.uppercase(), 14, Color.WHITE), LinearLayout.LayoutParams(0, dp(42), 1f))
+            addView(button("Done", "Close tool controls") { closeSheet() }, lp(dp(76), dp(40)))
+        }, lp(-1, dp(42)))
+        when (name) {
+            "Edit" -> {
+                val duration = (videoView?.duration ?: trimEndMs).coerceAtLeast(1)
+                panel.addView(label("Trim start: " + clock(trimStartMs.toLong()), 12, Color.WHITE))
+                panel.addView(toolSlider("Trim start", 0, duration, trimStartMs.coerceIn(0,duration)) {
+                    trimStartMs = it.coerceAtMost((trimEndMs - 100).coerceAtLeast(0))
+                    if (playhead < trimStartMs) { playhead = trimStartMs.toLong(); videoView?.seekTo(trimStartMs) }
+                    saveDraft()
+                })
+                panel.addView(label("Trim end: " + clock(trimEndMs.toLong()), 12, Color.WHITE))
+                panel.addView(toolSlider("Trim end", 1, duration, trimEndMs.coerceIn(1,duration)) {
+                    trimEndMs = it.coerceAtLeast(trimStartMs + 100).coerceAtMost(duration)
+                    if (playhead > trimEndMs) { playhead = trimEndMs.toLong(); videoView?.seekTo(trimEndMs) }
+                    saveDraft()
+                })
+                panel.addView(button("Reset Trim", "Reset clip trim points") { saveSnapshot(); trimStartMs=0;trimEndMs=duration;saveDraft();openTool("Edit") }, lp(-1,dp(42)))
+                panel.addView(label("Trim applies to preview playback. Export trimming still needs render integration.",11,Color.LTGRAY))
+            }
+            "Split" -> {
+                panel.addView(label("Playhead: " + clock(playhead),12,Color.WHITE))
+                panel.addView(button("Add Split Here","Add split marker at playhead") {
+                    saveSnapshot()
+                    if (splitMarkers.none { kotlin.math.abs(it-playhead)<80 }) splitMarkers.add(playhead)
+                    splitMarkers.sort();saveDraft();announce("Split marker added");openTool("Split")
+                },lp(-1,dp(44)))
+                panel.addView(button("Remove Nearest Split","Remove closest split marker") {
+                    val n=splitMarkers.minByOrNull { kotlin.math.abs(it-playhead) }
+                    if(n!=null){saveSnapshot();splitMarkers.remove(n);saveDraft();openTool("Split")}else announce("No split markers")
+                },lp(-1,dp(44)))
+                panel.addView(label("Split markers: " + splitMarkers.joinToString { clock(it) },11,Color.LTGRAY))
+                panel.addView(label("Markers are saved in the timeline. Physical clip cutting is not yet wired to export.",11,Color.LTGRAY))
+            }
+            "Audio" -> {
+                panel.addView(button("Choose Audio File","Choose music or voiceover") { chooseFile("audio/*",REQUEST_AUDIO) },lp(-1,dp(44)))
+                panel.addView(label("Audio: " + (audioUri?.substringAfterLast('/') ?: "Not selected"),11,Color.LTGRAY))
+                panel.addView(toolSlider("Volume",0,100,(audioVolume*100).toInt()) {
+                    audioVolume=it/100f;audioPlayer?.setVolume(if(audioMuted)0f else audioVolume,if(audioMuted)0f else audioVolume);saveDraft()
+                })
+                panel.addView(button(if(audioMuted)"Unmute" else "Mute","Toggle audio mute") {
+                    audioMuted=!audioMuted;audioPlayer?.setVolume(if(audioMuted)0f else audioVolume,if(audioMuted)0f else audioVolume);saveDraft();openTool("Audio")
+                },lp(-1,dp(42)))
+                panel.addView(label("Audio source selection and volume are saved. Final export mixing remains to be connected.",11,Color.LTGRAY))
+            }
+            "Text" -> {
+                val input=EditText(this).apply { setText(textOverlay);hint="Enter title or caption";setTextColor(Color.WHITE);setHintTextColor(Color.GRAY);minLines=2;contentDescription="Text overlay content" }
+                panel.addView(input,lp(-1,dp(82)))
+                panel.addView(toolSlider("Text size",12,64,textSizeSp){textSizeSp=it;updatePreviewOverlays()})
+                panel.addView(button("Apply Text","Apply caption to preview") { saveSnapshot();textOverlay=input.text.toString();saveDraft();updatePreviewOverlays();announce("Text overlay updated") },lp(-1,dp(42)))
+                panel.addView(button("Clear Text","Remove text overlay") { saveSnapshot();textOverlay="";saveDraft();updatePreviewOverlays();openTool("Text") },lp(-1,dp(42)))
+            }
+            "Overlay" -> {
+                panel.addView(button("Choose Overlay Image","Choose image for overlay track") { chooseFile("image/*",REQUEST_OVERLAY) },lp(-1,dp(44)))
+                panel.addView(label("Image: " + (overlayUri?.substringAfterLast('/') ?: "Not selected"),11,Color.LTGRAY))
+                panel.addView(button("Remove Overlay","Remove overlay image") { saveSnapshot();overlayUri=null;saveDraft();updatePreviewOverlays();openTool("Overlay") },lp(-1,dp(42)))
+            }
+            "FX" -> listOf("None","Fade","Flash","Vignette","Warm Glow").forEach { preset ->
+                panel.addView(button(if(fxPreset==preset)"✓ "+preset else preset,"Apply "+preset) { saveSnapshot();fxPreset=preset;saveDraft();updatePreviewOverlays();openTool("FX") },lp(-1,dp(40)))
+            }
+            "Filter" -> listOf("Original","Warm","Cool","Mono","Sepia").forEach { preset ->
+                panel.addView(button(if(filterPreset==preset)"✓ "+preset else preset,"Select "+preset) { saveSnapshot();filterPreset=preset;saveDraft();updatePreviewOverlays();openTool("Filter") },lp(-1,dp(40)))
+            }
+            "Adjust" -> {
+                panel.addView(toolSlider("Brightness",-100,100,brightness+100){brightness=it-100;saveDraft();updatePreviewOverlays()})
+                panel.addView(toolSlider("Contrast",0,200,contrast){contrast=it;saveDraft()})
+                panel.addView(toolSlider("Saturation",0,200,saturation){saturation=it;saveDraft()})
+            }
+            "Ratio" -> listOf("9:16","16:9","1:1","4:5").forEach { ratio ->
+                panel.addView(button(if(aspectRatio==ratio)"✓ "+ratio else ratio,"Set ratio "+ratio) { saveSnapshot();aspectRatio=ratio;saveDraft();updatePreviewOverlays();openTool("Ratio") },lp(-1,dp(40)))
+            }
+            "Speed" -> {
+                panel.addView(label("Speed: " + String.format(java.util.Locale.US,"%.2f",playbackSpeed) + "×",12,Color.WHITE))
+                panel.addView(toolSlider("Speed",25,400,(playbackSpeed*100).toInt()) {
+                    playbackSpeed=it/100f;runCatching { videoPlayer?.playbackParams=PlaybackParams().setSpeed(playbackSpeed) };saveDraft()
+                })
+            }
+        }
+        sheet=ScrollView(this).apply { isFillViewport=true;addView(panel) }
+        render()
+    }
+
+    private fun toolSlider(title:String,min:Int,max:Int,current:Int,change:(Int)->Unit):View {
+        val box=LinearLayout(this).apply { orientation=LinearLayout.VERTICAL }
+        val readout=label(title+": "+current,11,Color.WHITE)
+        box.addView(readout,lp(-1,dp(22)))
+        box.addView(SeekBar(this).apply {
+            this.max=(max-min).coerceAtLeast(1);progress=(current-min).coerceIn(0,this.max);contentDescription=title+" slider"
+            setOnSeekBarChangeListener(object:SeekBar.OnSeekBarChangeListener{
+                override fun onProgressChanged(seek:SeekBar?,value:Int,fromUser:Boolean){if(fromUser){val v=min+value;readout.text=title+": "+v;change(v)}}
+                override fun onStartTrackingTouch(seek:SeekBar?){saveSnapshot()}
+                override fun onStopTrackingTouch(seek:SeekBar?){saveDraft()}
+            })
+        },lp(-1,dp(34)))
+        return box
+    }
+
+    private fun chooseFile(type:String,request:Int) {
+        startActivityForResult(Intent(Intent.ACTION_OPEN_DOCUMENT).apply {
+            addCategory(Intent.CATEGORY_OPENABLE);this.type=type
+            addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION)
+        },request)
+    }
+
+    private fun addPreviewOverlays() {
+        overlayUri?.let { raw ->
+            val bitmap=runCatching { contentResolver.openInputStream(Uri.parse(raw))?.use { android.graphics.BitmapFactory.decodeStream(it,null,android.graphics.BitmapFactory.Options().apply{inSampleSize=4}) } }.getOrNull()
+            if(bitmap!=null) preview.addView(ImageView(this).apply {
+                setImageBitmap(bitmap);alpha=.75f;scaleType=ImageView.ScaleType.FIT_CENTER;contentDescription="Overlay image"
+            },FrameLayout.LayoutParams(dp(120),dp(120),Gravity.TOP or Gravity.END))
+        }
+        if(textOverlay.isNotBlank()) preview.addView(TextView(this).apply {
+            text=textOverlay;textSize=textSizeSp.toFloat();setTextColor(Color.WHITE);setShadowLayer(4f,1f,1f,Color.BLACK)
+            gravity=Gravity.CENTER;contentDescription="Text overlay: "+textOverlay
+        },FrameLayout.LayoutParams(-1,dp(72),Gravity.BOTTOM or Gravity.CENTER_HORIZONTAL))
+        val tint=when(filterPreset){"Warm"->0x22ff8800;"Cool"->0x220066ff;"Mono"->0x33000000;"Sepia"->0x33a56a32;else->Color.TRANSPARENT}
+        preview.addView(View(this).apply { setBackgroundColor(tint);alpha=when(fxPreset){"Flash"->.18f;"Warm Glow"->.12f;else->1f};isClickable=false },FrameLayout.LayoutParams(-1,-1))
+        if(brightness!=0) preview.addView(View(this).apply {
+            setBackgroundColor(if(brightness>0)Color.WHITE else Color.BLACK);alpha=kotlin.math.abs(brightness)/300f
+        },FrameLayout.LayoutParams(-1,-1))
+    }
+
+    private fun updatePreviewOverlays() {
+        if(!::preview.isInitialized)return
+        preview.removeAllViews()
+        videoView?.let { (it.parent as? ViewGroup)?.removeView(it);preview.addView(it,FrameLayout.LayoutParams(-1,-1)) }
+        addPreviewOverlays()
+        preview.contentDescription="Video preview. Ratio "+aspectRatio+". Filter "+filterPreset+". Effect "+fxPreset
+    }
+
+    private fun exportProject() {
+        Toast.makeText(this,"Export rendering is not connected yet. Your editing settings are saved.",Toast.LENGTH_LONG).show()
+        announce("Export rendering is not connected yet.")
+    }
+
+    override fun onActivityResult(requestCode:Int,resultCode:Int,data:Intent?) {
+        super.onActivityResult(requestCode,resultCode,data)
+        if(resultCode!=RESULT_OK)return
+        val uri=data?.data?:return
+        runCatching { contentResolver.takePersistableUriPermission(uri,Intent.FLAG_GRANT_READ_URI_PERMISSION) }
+        when(requestCode){
+            REQUEST_AUDIO -> {
+                audioUri=uri.toString()
+                runCatching {
+                    audioPlayer?.release()
+                    audioPlayer=MediaPlayer().apply {
+                        setDataSource(this@EditorActivity,uri)
+                        setOnPreparedListener { mp ->
+                            mp.isLooping=true;mp.setVolume(if(audioMuted)0f else audioVolume,if(audioMuted)0f else audioVolume)
+                            if(videoView?.isPlaying==true){mp.seekTo(videoView?.currentPosition?:0);mp.start()}
+                        }
+                        prepareAsync()
+                    }
+                }.onFailure { announce("Audio file could not be opened.") }
+                saveDraft();openTool("Audio")
+            }
+            REQUEST_OVERLAY -> { overlayUri=uri.toString();saveDraft();updatePreviewOverlays();openTool("Overlay") }
+        }
+    }
+
+    private fun exportPlaceholderAnchor() = Unit
 
     private fun openSheet() {
         sheet?.let { root.removeView(it); sheet=null; render(); return }
@@ -272,7 +467,7 @@ class EditorActivity : Activity() {
         if (video != null) {
             videoView = VideoView(this).apply {
                 setVideoURI(video)
-                setOnPreparedListener { it.isLooping = false; this@EditorActivity.videoView?.seekTo(playhead.toInt()) }
+                setOnPreparedListener { mp -> mp.isLooping = false; videoPlayer = mp; val d = mp.duration.coerceAtLeast(0); if (trimEndMs <= 0 || trimEndMs > d) trimEndMs = d; this@EditorActivity.videoView?.seekTo(playhead.coerceIn(trimStartMs.toLong(), trimEndMs.toLong()).toInt()); runCatching { mp.playbackParams = PlaybackParams().setSpeed(playbackSpeed) } }
                 setOnCompletionListener { playhead = duration.toLong(); timeLabel?.text = clock(playhead); playButton?.text = "▶"; playButton?.contentDescription = "Play preview"; playbackHandler.removeCallbacks(playbackTicker) }
                 contentDescription = "Imported video preview"
             }
@@ -289,11 +484,11 @@ class EditorActivity : Activity() {
         val video = videoView
         if (video == null) { announce("No playable video was found in this project."); return }
         if (video.isPlaying) {
-            video.pause()
-            playbackHandler.removeCallbacks(playbackTicker)
+            video.pause(); audioPlayer?.pause(); playbackHandler.removeCallbacks(playbackTicker)
         } else {
-            video.start()
-            playbackHandler.post(playbackTicker)
+            if(video.currentPosition < trimStartMs || (trimEndMs>0 && video.currentPosition>=trimEndMs)) video.seekTo(trimStartMs)
+            runCatching { videoPlayer?.playbackParams=PlaybackParams().setSpeed(playbackSpeed) }
+            video.start(); audioPlayer?.let { runCatching { it.seekTo(video.currentPosition);it.start() } };playbackHandler.post(playbackTicker)
         }
         playButton?.text = if (video.isPlaying) "Ⅱ" else "▶"
         playButton?.contentDescription = if (video.isPlaying) "Pause preview" else "Play preview"
@@ -339,12 +534,14 @@ class EditorActivity : Activity() {
     private fun saveDraft(){
         val a=JSONArray()
         frames.forEach{a.put(JSONObject().put("timeMs",it.time).put("scale",it.zoom).put("posX",it.x).put("posY",it.y).put("rotation",it.rotation).put("opacity",it.opacity).put("easing",it.easing))}
-        draftPreferences().edit().putString("keyframes",a.toString()).putLong("playhead",playhead).putInt("scale",scale).putInt("x",xPos).putInt("y",yPos).putInt("rotation",rotation).putInt("opacity",opacity).putString("selectedEasing",selectedEasing).apply()
+        draftPreferences().edit().putString("keyframes",a.toString()).putLong("playhead",playhead).putInt("scale",scale).putInt("x",xPos).putInt("y",yPos).putInt("rotation",rotation).putInt("opacity",opacity).putString("selectedEasing",selectedEasing).putInt("trimStartMs",trimStartMs).putInt("trimEndMs",trimEndMs).putFloat("playbackSpeed",playbackSpeed).putFloat("audioVolume",audioVolume).putBoolean("audioMuted",audioMuted).putString("audioUri",audioUri).putString("overlayUri",overlayUri).putString("textOverlay",textOverlay).putInt("textSizeSp",textSizeSp).putString("aspectRatio",aspectRatio).putString("filterPreset",filterPreset).putString("fxPreset",fxPreset).putInt("brightness",brightness).putInt("contrast",contrast).putInt("saturation",saturation).putString("splitMarkers",JSONArray(splitMarkers).toString()).apply()
     }
     private fun draftPreferences() = getSharedPreferences("vcs_editor_draft_"+(intent.getStringExtra(EXTRA_PROJECT_ID) ?: "unsaved"), MODE_PRIVATE)
     private fun loadDraft(){
         val p=draftPreferences()
         playhead=p.getLong("playhead",0);scale=p.getInt("scale",100);xPos=p.getInt("x",0);yPos=p.getInt("y",0);rotation=p.getInt("rotation",0);opacity=p.getInt("opacity",100);selectedEasing=p.getString("selectedEasing","Linear") ?: "Linear"
+        trimStartMs=p.getInt("trimStartMs",0);trimEndMs=p.getInt("trimEndMs",0);playbackSpeed=p.getFloat("playbackSpeed",1f);audioVolume=p.getFloat("audioVolume",1f);audioMuted=p.getBoolean("audioMuted",false);audioUri=p.getString("audioUri",null);overlayUri=p.getString("overlayUri",null);textOverlay=p.getString("textOverlay","") ?: "";textSizeSp=p.getInt("textSizeSp",22);aspectRatio=p.getString("aspectRatio","9:16") ?: "9:16";filterPreset=p.getString("filterPreset","Original") ?: "Original";fxPreset=p.getString("fxPreset","None") ?: "None";brightness=p.getInt("brightness",0);contrast=p.getInt("contrast",100);saturation=p.getInt("saturation",100)
+        runCatching { val a=JSONArray(p.getString("splitMarkers","[]")); for(i in 0 until a.length()) splitMarkers.add(a.getLong(i)) }
         runCatching{val a=JSONArray(p.getString("keyframes","[]"));for(i in 0 until a.length()){val o=a.getJSONObject(i);frames.add(Frame(o.getLong("timeMs"),o.getInt("scale"),o.getInt("posX"),o.getInt("posY"),o.getInt("rotation"),o.getInt("opacity"),o.optString("easing","Linear")))}}
     }
     private fun button(text:String,desc:String,click:()->Unit)=Button(this).apply{
@@ -357,7 +554,8 @@ class EditorActivity : Activity() {
     private fun dp(v:Int)=(v*resources.displayMetrics.density).toInt()
     private fun clock(ms:Long)=String.format("%02d:%02d.%03d",ms/60000,(ms/1000)%60,ms%1000)
     private fun announce(s:String){root.announceForAccessibility(s)}
-    override fun onPause(){playbackHandler.removeCallbacks(playbackTicker);videoView?.pause();saveDraft();super.onPause()}
-    override fun onDestroy(){videoView?.stopPlayback();videoView=null;super.onDestroy()}
+    override fun onPause(){playbackHandler.removeCallbacks(playbackTicker);videoView?.pause();audioPlayer?.pause();saveDraft();super.onPause()}
+    override fun onDestroy(){playbackHandler.removeCallbacks(playbackTicker);videoView?.stopPlayback();videoView=null;audioPlayer?.release();audioPlayer=null;super.onDestroy()}
     override fun onBackPressed(){if(sheet!=null)closeSheet()else{saveDraft();super.onBackPressed()}}
+    companion object { private const val REQUEST_AUDIO=4101; private const val REQUEST_OVERLAY=4102 }
 }
