@@ -276,7 +276,7 @@ class EditorActivity : Activity() {
     private val frames = mutableListOf<Frame>()
     private val undo = ArrayDeque<State>()
     private val redo = ArrayDeque<State>()
-    private val tracks = listOf("Main Video", "Overlay / PiP", "Text / Captions", "FX", "Music", "SFX / Voiceover")
+    private val tracks = listOf("Main Video", "Overlay / PiP", "Voiceover", "Music", "SFX", "Text / Captions")
     data class Frame(val time: Long, val zoom: Int, val x: Int, val y: Int, val rotation: Int, val opacity: Int, val easing: String)
     data class ClipTrim(val startMs: Int, val endMs: Int)
     data class State(val zoom: Int, val x: Int, val y: Int, val rotation: Int, val opacity: Int, val time: Long, val easing: String, val frames: List<Frame>, val trimStart: Int, val trimEnd: Int, val speed: Float, val volume: Float, val muted: Boolean, val audio: String?, val overlay: String?, val text: String, val textSize: Int, val ratio: String, val filter: String, val fx: String, val brightness: Int, val contrast: Int, val saturation: Int, val splits: List<Long>, val voice: String?, val resolution: String, val voiceVol: Float, val clipTrims: Map<String, ClipTrim>, val clipSplits: Map<String, List<Long>>, val settingsJson: String, val audioStartMs: Long, val voiceStartMs: Long)
