@@ -37,8 +37,13 @@ jobs:
           yes | "$SDKMANAGER" --licenses
           "$SDKMANAGER" --install "platforms;android-37.0" "build-tools;37.0.0"
 
-      - name: Run Android Lint, compile APK, and run unit tests
-        run: gradle --no-daemon :app:lintDebug :app:assembleDebug :app:testDebugUnitTest :app:compileDebugAndroidTestKotlin
+      - name: Run Android Lint
+        id: lint
+        continue-on-error: true
+        run: gradle --no-daemon :app:lintDebug
+
+      - name: Build debug and release APKs, run unit tests, and compile instrumentation tests
+        run: gradle --no-daemon :app:assembleDebug :app:assembleRelease :app:testDebugUnitTest :app:compileDebugAndroidTestKotlin
 
       - name: Run app launch and instrumentation tests on emulator
         uses: reactivecircus/android-emulator-runner@v2
@@ -48,6 +53,12 @@ jobs:
           arch: x86_64
           profile: pixel_2
           script: gradle --no-daemon :app:connectedDebugAndroidTest
+
+      - name: Fail the workflow if Android Lint reported errors
+        if: steps.lint.outcome == 'failure'
+        run: |
+          echo "Android Lint reported errors. Review the uploaded lint report."
+          exit 1
 
       - name: Upload debug APK
         if: always()
