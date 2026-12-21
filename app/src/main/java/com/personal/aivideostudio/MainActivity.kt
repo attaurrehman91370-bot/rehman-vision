@@ -1103,7 +1103,7 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun formatDate(millis: Long): String =
-        SimpleDateFormat("d MMM yyyy", Locale.getDefault()).format(Date(millis))
+        SimpleDateFormat("d MMM yyyy, HH:mm", Locale.getDefault()).format(Date(millis))
 
     companion object {
         private const val MATCH = ViewGroup.LayoutParams.MATCH_PARENT
