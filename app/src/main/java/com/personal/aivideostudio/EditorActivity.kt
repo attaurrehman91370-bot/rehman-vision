@@ -946,10 +946,11 @@ class EditorActivity : Activity() {
             return true
         }
         val uris = intent.getStringArrayListExtra(EXTRA_MEDIA_URIS).orEmpty().map { Uri.parse(it) }
-        val video = uris.firstOrNull { contentResolver.getType(it)?.startsWith("video/") == true }
-        if (video != null) {
+        val firstMedia = uris.firstOrNull() ?: return false
+        val firstType = contentResolver.getType(firstMedia) ?: ""
+        if (firstType.startsWith("video/")) {
             videoView = VideoView(this).apply {
-                setVideoURI(video)
+                setVideoURI(firstMedia)
                 setOnPreparedListener { mp ->
                     mp.isLooping = false
                     videoPlayer = mp
@@ -965,7 +966,8 @@ class EditorActivity : Activity() {
             (canvasContainer ?: preview).addView(videoView, FrameLayout.LayoutParams(-1, -1))
             return true
         }
-        val image = uris.firstOrNull { contentResolver.getType(it)?.startsWith("image/") == true } ?: return false
+        if (!firstType.startsWith("image/")) return false
+        val image = firstMedia
         val bitmap = runCatching { contentResolver.openInputStream(image)?.use { stream -> android.graphics.BitmapFactory.decodeStream(stream, null, android.graphics.BitmapFactory.Options().apply { inSampleSize = 4 }) } }.getOrNull() ?: return false
         imagePreviewView = ImageView(this).apply { setImageBitmap(bitmap); scaleType = ImageView.ScaleType.FIT_CENTER; contentDescription = "Imported image preview" }
         (canvasContainer ?: preview).addView(imagePreviewView, FrameLayout.LayoutParams(-1, -1))
