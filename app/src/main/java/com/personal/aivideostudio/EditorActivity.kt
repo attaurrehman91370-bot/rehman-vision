@@ -1264,7 +1264,11 @@ class EditorActivity : Activity() {
             videoEffects.add(HslAdjustment.Builder()
                 .adjustSaturation((saturation - 100).coerceIn(-100, 100).toFloat())
                 .adjustLightness(brightness.coerceIn(-100, 100).toFloat()).build())
-            if (contrast != 100) videoEffects.add(Contrast(((contrast - 100) / 100f).coerceIn(-1f, 1f)))\n        if (toolSettings.optBoolean("adjust.auto_enhance", false)) {\n            if (contrast == 100) videoEffects.add(Contrast(0.12f))\n            if (saturation == 100) videoEffects.add(HslAdjustment.Builder().adjustSaturation(8f).build())\n        }
+            if (contrast != 100) videoEffects.add(Contrast(((contrast - 100) / 100f).coerceIn(-1f, 1f)))
+        if (toolSettings.optBoolean("adjust.auto_enhance", false)) {
+            if (contrast == 100) videoEffects.add(Contrast(0.12f))
+            if (saturation == 100) videoEffects.add(HslAdjustment.Builder().adjustSaturation(8f).build())
+        }
         }
 
         val overlays = mutableListOf<androidx.media3.effect.TextureOverlay>()
@@ -1460,7 +1464,8 @@ class EditorActivity : Activity() {
                         if(transitionName=="Zoom"&&transitionOut&&localMs>clipDurationMs-transitionDuration)transitionScale=0.65f+0.35f*((clipDurationMs-localMs).toFloat()/transitionDuration).coerceIn(0f,1f)
                         val transform=toolSettings.optString("edit.transform","None")
                         return Matrix().apply {
-                            val reframeScale=if(toolSettings.optBoolean("edit.center_reframe",false))1.12f else 1f\n                            setScale(values.zoom.coerceIn(10,500)/100f*zoomFactor*transitionScale*reframeScale*(if(transform=="Flip H"||transform=="Mirror")-1f else 1f),values.zoom.coerceIn(10,500)/100f*zoomFactor*transitionScale*reframeScale*(if(transform=="Flip V")-1f else 1f))
+                            val reframeScale=if(toolSettings.optBoolean("edit.center_reframe",false))1.12f else 1f
+                            setScale(values.zoom.coerceIn(10,500)/100f*zoomFactor*transitionScale*reframeScale*(if(transform=="Flip H"||transform=="Mirror")-1f else 1f),values.zoom.coerceIn(10,500)/100f*zoomFactor*transitionScale*reframeScale*(if(transform=="Flip V")-1f else 1f))
                             postRotate(values.rotation.toFloat())
                             postTranslate(values.x/100f+slideOffset+shakeOffset,-values.y/100f)
                         }
@@ -2224,7 +2229,8 @@ class EditorActivity : Activity() {
         lines.add("H.264 encoder: "+if(hasAvc)"Available" else "Not detected")
         lines.add("Project clips: ${previewMediaUris.size}")
         lines.add("Export readiness: "+if(previewMediaUris.isNotEmpty() && missing==0 && freeMb>=256 && hasAvc)"Basic checks passed" else "Review the issues above before export")
-        return lines.joinToString("\n")
+        return lines.joinToString("
+")
     }
 
     private fun state()=State(scale,xPos,yPos,rotation,opacity,playhead,selectedEasing,frames.toList(),trimStartMs,trimEndMs,playbackSpeed,audioVolume,audioMuted,audioUri,overlayUri,textOverlay,textSizeSp,aspectRatio,filterPreset,fxPreset,brightness,contrast,saturation,splitMarkers.toList(),voiceUri,exportResolution,voiceVolume,clipTrims.toMap(),clipSplits.mapValues { it.value.toList() },toolSettings.toString(),audioStartMs,voiceStartMs)
