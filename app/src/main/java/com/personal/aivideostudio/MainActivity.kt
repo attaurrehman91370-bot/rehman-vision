@@ -199,9 +199,9 @@ class MainActivity : ComponentActivity() {
             setBackgroundColor(Color.BLACK)
         }
         val logo = ImageView(this).apply {
-            setImageResource(R.drawable.ic_projects)
-            setColorFilter(Color.WHITE)
+            setImageResource(R.drawable.ic_vision_logo)
             scaleType = ImageView.ScaleType.FIT_CENTER
+            elevation = dp(12).toFloat()
             contentDescription = "Vision Craft Studio logo"
             alpha = 0.25f
             scaleX = 0.25f
