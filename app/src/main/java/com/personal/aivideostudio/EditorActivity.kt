@@ -1614,11 +1614,18 @@ class EditorActivity : Activity() {
             Toast.makeText(applicationContext, "Video saved to Movies/VisionCraftStudio.", Toast.LENGTH_LONG).show()
             if (!isFinishing && !isDestroyed) {
                 announce("Export complete. Video saved.")
-                startActivity(Intent.createChooser(Intent(Intent.ACTION_SEND).apply {
-                    type = "video/mp4"
-                    putExtra(Intent.EXTRA_STREAM, outputUri)
-                    addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
-                }, "Share exported video"))
+                AlertDialog.Builder(this)
+                    .setTitle("Export complete")
+                    .setMessage("Your video is saved in Movies/VisionCraftStudio.")
+                    .setPositiveButton("Share") { _, _ ->
+                        startActivity(Intent.createChooser(Intent(Intent.ACTION_SEND).apply {
+                            type = "video/mp4"
+                            putExtra(Intent.EXTRA_STREAM, outputUri)
+                            addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                        }, "Share exported video"))
+                    }
+                    .setNegativeButton("Done", null)
+                    .show()
             } else {
                 ExportService.complete(applicationContext)
             }
