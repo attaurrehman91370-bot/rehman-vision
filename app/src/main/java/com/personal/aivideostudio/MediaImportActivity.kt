@@ -9,6 +9,9 @@ import android.content.Intent
 import android.content.pm.PackageManager
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
+import android.util.LruCache
+import android.os.Handler
+import android.os.Looper
 import android.graphics.Color
 import android.media.MediaMetadataRetriever
 import android.net.Uri
@@ -37,6 +40,8 @@ import com.personal.aivideostudio.ui.AccessibilityHelper
 import java.util.Locale
 import java.text.SimpleDateFormat
 import java.util.Date
+import java.util.concurrent.Executors
+import java.util.concurrent.ConcurrentHashMap
 
 private data class ImportMediaItem(
     val uri: Uri,
@@ -53,6 +58,12 @@ class MediaImportActivity : ComponentActivity() {
     }
 
     private val allItems = mutableListOf<ImportMediaItem>()
+    private val thumbnailExecutor = Executors.newFixedThreadPool(2)
+    private val thumbnailHandler = Handler(Looper.getMainLooper())
+    private val thumbnailRequests = ConcurrentHashMap.newKeySet<String>()
+    private val thumbnailCache = object : LruCache<String, Bitmap>(8 * 1024) {
+        override fun sizeOf(key: String, value: Bitmap): Int = value.byteCount / 1024
+    }
     private val selected = linkedMapOf<String, ImportMediaItem>()
     private var activeFilter = "All"
     private var activeAlbum = "All Albums"
@@ -66,6 +77,15 @@ class MediaImportActivity : ComponentActivity() {
     private lateinit var adapter: MediaAdapter
     private val permissionLauncher = registerForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) {
         if (hasMediaPermission()) loadMedia() else showPermissionMessage()
+    }
+
+    override fun onDestroy() {
+        thumbnailHandler.removeCallbacksAndMessages(null)
+        thumbnailExecutor.shutdownNow()
+        thumbnailRequests.clear()
+        thumbnailCache.snapshot().values.forEach { bitmap -> if (!bitmap.isRecycled) runCatching { bitmap.recycle() } }
+        thumbnailCache.evictAll()
+        super.onDestroy()
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -108,12 +128,17 @@ class MediaImportActivity : ComponentActivity() {
         selectAllButton = button("◯", "Select all visible media") { selectAllVisible() }
         header.addView(selectAllButton, LinearLayout.LayoutParams(-2, dp(48)).apply { leftMargin = dp(6) })
         root.addView(header)
+        if (Build.VERSION.SDK_INT >= 34) {
+            root.addView(button("Manage Selected Media", "Manage Android photo and video access") {
+                runCatching { startActivity(Intent(android.provider.Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:$packageName"))) }
+            }, LinearLayout.LayoutParams(-1, dp(48)).apply { bottomMargin = dp(4) })
+        }
         val filters = LinearLayout(this).apply { gravity = Gravity.CENTER; orientation = LinearLayout.HORIZONTAL }
         listOf("All", "Videos", "Images").forEach { filter ->
             filters.addView(button(filter, "Show $filter") {
                 activeFilter = filter
                 refreshGrid()
-            }, LinearLayout.LayoutParams(0, dp(44), 1f).apply { rightMargin = dp(4) })
+            }, LinearLayout.LayoutParams(0, dp(48), 1f).apply { rightMargin = dp(4) })
         }
         root.addView(filters)
         val albumScroll = HorizontalScrollView(this).apply { isHorizontalScrollBarEnabled = false }
@@ -226,8 +251,8 @@ class MediaImportActivity : ComponentActivity() {
         val row = scroll.getChildAt(0) as? LinearLayout ?: return
         row.removeAllViews()
         val albums = listOf("All Albums") + allItems.map { it.album }.distinct().sorted()
-        row.addView(button("Albums  ▦", "Open album grid") { showAlbumGrid(albums) }, LinearLayout.LayoutParams(-2, dp(42)).apply { rightMargin = dp(6) })
-        row.addView(button(activeAlbum, "Current album filter: $activeAlbum") { showAlbumGrid(albums) }, LinearLayout.LayoutParams(-2, dp(42)))
+        row.addView(button("Albums  ▦", "Open album grid") { showAlbumGrid(albums) }, LinearLayout.LayoutParams(-2, dp(48)).apply { rightMargin = dp(6) })
+        row.addView(button(activeAlbum, "Current album filter: $activeAlbum") { showAlbumGrid(albums) }, LinearLayout.LayoutParams(-2, dp(48)))
     }
 
     private fun showAlbumGrid(albums: List<String>) {
@@ -290,8 +315,11 @@ class MediaImportActivity : ComponentActivity() {
         val visible = visibleItems().asReversed()
         AccessibilityHelper.tick(root)
         val allSelected = visible.isNotEmpty() && visible.all { selected.containsKey(it.uri.toString()) }
-        selected.clear()
-        if (!allSelected) visible.forEach { selected[it.uri.toString()] = it }
+        if (allSelected) {
+            visible.forEach { selected.remove(it.uri.toString()) }
+        } else {
+            visible.forEach { selected[it.uri.toString()] = it }
+        }
         refreshGrid()
         countLabel.announceForAccessibility(selected.size.toString() + " selected")
     }
@@ -316,8 +344,25 @@ class MediaImportActivity : ComponentActivity() {
             val preview = ImageView(this@MediaImportActivity).apply {
                 scaleType = ImageView.ScaleType.CENTER_CROP
                 contentDescription = item.name
-                setImageBitmap(loadThumbnail(item))
                 importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
+                tag = item.uri.toString()
+                val key = item.uri.toString()
+                val cached = thumbnailCache.get(key)
+                if (cached != null) {
+                    setImageBitmap(cached)
+                } else {
+                    setImageResource(android.R.drawable.ic_menu_gallery)
+                    if (thumbnailRequests.add(key)) {
+                        thumbnailExecutor.execute {
+                            val loaded = loadThumbnail(item)
+                            if (loaded != null) thumbnailCache.put(key, loaded)
+                            thumbnailRequests.remove(key)
+                            thumbnailHandler.post {
+                                if (!isFinishing && !isDestroyed && tag == key && loaded != null) setImageBitmap(loaded)
+                            }
+                        }
+                    }
+                }
             }
             frame.addView(preview, FrameLayout.LayoutParams(-1, dp(104)))
             val index = selected.keys.indexOf(item.uri.toString())
@@ -349,10 +394,27 @@ class MediaImportActivity : ComponentActivity() {
     }
 
     private fun loadThumbnail(item: ImportMediaItem): Bitmap? = runCatching {
-        if (Build.VERSION.SDK_INT >= 29) contentResolver.loadThumbnail(item.uri, android.util.Size(dp(160), dp(120)), null)
-        else if (item.isVideo) {
-            MediaMetadataRetriever().let { retriever -> try { retriever.setDataSource(this, item.uri); retriever.getFrameAtTime(0) } finally { retriever.release() } }
-        } else contentResolver.openInputStream(item.uri)?.use { BitmapFactory.decodeStream(it, null, BitmapFactory.Options().apply { inSampleSize = 4 }) }
+        if (Build.VERSION.SDK_INT >= 29) {
+            contentResolver.loadThumbnail(item.uri, android.util.Size(dp(160), dp(120)), null)
+        } else if (item.isVideo) {
+            MediaMetadataRetriever().let { retriever ->
+                try {
+                    retriever.setDataSource(this, item.uri)
+                    if (Build.VERSION.SDK_INT >= 27) retriever.getScaledFrameAtTime(0L, MediaMetadataRetriever.OPTION_CLOSEST_SYNC, dp(160), dp(120))
+                    else retriever.getFrameAtTime(0L)
+                } finally {
+                    retriever.release()
+                }
+            }
+        } else {
+            val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+            contentResolver.openInputStream(item.uri)?.use { BitmapFactory.decodeStream(it, null, bounds) }
+            var sample = 1
+            while (maxOf(bounds.outWidth, bounds.outHeight) / sample > dp(320)) sample *= 2
+            contentResolver.openInputStream(item.uri)?.use {
+                BitmapFactory.decodeStream(it, null, BitmapFactory.Options().apply { inSampleSize = sample })
+            }
+        }
     }.getOrNull()
 
     private fun formatDuration(ms: Long): String = String.format(Locale.US, "%d:%02d", ms / 60000, (ms / 1000) % 60)

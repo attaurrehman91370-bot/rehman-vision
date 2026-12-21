@@ -6,7 +6,11 @@ import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.content.res.ColorStateList
+import android.graphics.Bitmap
 import android.graphics.BitmapFactory
+import android.os.Handler
+import android.os.Looper
+import android.util.LruCache
 import android.graphics.Color
 import android.graphics.Outline
 import android.graphics.Typeface
@@ -15,8 +19,6 @@ import android.graphics.drawable.RippleDrawable
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
-import android.os.Handler
-import android.os.Looper
 import android.graphics.drawable.BitmapDrawable
 import android.text.InputType
 import android.text.TextUtils
@@ -43,6 +45,7 @@ import androidx.core.app.NotificationManagerCompat
 import androidx.core.view.ViewCompat
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
+import androidx.core.splashscreen.SplashScreen.Companion.installSplashScreen
 import com.personal.aivideostudio.data.MediaImporter
 import com.personal.aivideostudio.data.Project
 import com.personal.aivideostudio.data.ProjectStore
@@ -52,6 +55,7 @@ import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
 import java.util.concurrent.Executors
+import java.util.concurrent.ConcurrentHashMap
 import java.util.zip.ZipEntry
 import java.util.zip.ZipOutputStream
 
@@ -67,10 +71,19 @@ class MainActivity : ComponentActivity() {
     private lateinit var root: LinearLayout
     private lateinit var content: FrameLayout
     private lateinit var bottomNav: LinearLayout
+    private var settingsNavButton: View? = null
     private lateinit var store: ProjectStore
     private lateinit var importer: MediaImporter
 
     private val ioExecutor = Executors.newSingleThreadExecutor()
+    private var cachedThemeImageUri: String? = null
+    private var cachedThemeImageBitmap: Bitmap? = null
+    private val thumbnailExecutor = Executors.newFixedThreadPool(2)
+    private val thumbnailHandler = Handler(Looper.getMainLooper())
+    private val thumbnailRequests = ConcurrentHashMap.newKeySet<String>()
+    private val thumbnailCache = object : LruCache<String, Bitmap>(8 * 1024) {
+        override fun sizeOf(key: String, value: Bitmap): Int = value.byteCount / 1024
+    }
     private var downloadReceiverRegistered = false
     private val updateDownloadReceiver = object : android.content.BroadcastReceiver() {
         override fun onReceive(context: android.content.Context?, intent: Intent?) {
@@ -104,8 +117,21 @@ class MainActivity : ComponentActivity() {
     private val settingsPrefs by lazy { getSharedPreferences("vcs_settings", MODE_PRIVATE) }
     private val notificationPermissionLauncher = registerForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
         settingsPrefs.edit().putBoolean("notifications.updates", granted).apply()
+        notificationsToggleButton?.apply {
+            text = (if (granted) "On  ·  " else "Off  ·  ") + "Update notifications"
+            contentDescription = "Update notifications, currently ${if (granted) "on" else "off"}. Activate to toggle."
+            isSelected = granted
+        }
         AccessibilityHelper.announce(root, if (granted) "Update notifications enabled" else "Notification permission not granted")
-        render()
+    }
+    private var notificationsToggleButton: Button? = null
+    private var mediaPermissionStatusRow: View? = null
+    private var microphonePermissionStatusRow: View? = null
+    private var microphonePermissionButton: Button? = null
+    private val microphonePermissionLauncher = registerForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
+        updateSettingsInfoRow(microphonePermissionStatusRow ?: View(this), if (granted) "Granted" else "Not granted")
+        microphonePermissionButton?.visibility = if (granted) View.GONE else View.VISIBLE
+        AccessibilityHelper.announce(root, if (granted) "Microphone permission granted" else "Microphone permission not granted")
     }
     private val themeImagePicker = registerForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri ->
         if (uri != null) {
@@ -132,6 +158,7 @@ class MainActivity : ComponentActivity() {
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
+        installSplashScreen()
         super.onCreate(savedInstanceState)
 
         window.statusBarColor = Color.BLACK
@@ -186,7 +213,12 @@ class MainActivity : ComponentActivity() {
         onBackPressedDispatcher.addCallback(this, object : OnBackPressedCallback(true) {
             override fun handleOnBackPressed() {
                 if (screen != Screen.HOME) {
+                    val cameFromSettings = screen == Screen.SETTINGS
                     navigateTo(Screen.HOME)
+                    if (cameFromSettings) root.post {
+                        settingsNavButton?.requestFocus()
+                        settingsNavButton?.sendAccessibilityEvent(android.view.accessibility.AccessibilityEvent.TYPE_VIEW_ACCESSIBILITY_FOCUSED)
+                    }
                 } else {
                     isEnabled = false
                     onBackPressedDispatcher.onBackPressed()
@@ -244,13 +276,45 @@ class MainActivity : ComponentActivity() {
                 editorReturnProjectId = null
                 render()
             }
+            if (screen == Screen.SETTINGS) refreshPermissionStatusRows()
         }
+    }
+
+    private fun currentMediaPermissionSummary(): String = if (Build.VERSION.SDK_INT >= 34) {
+        when {
+            checkSelfPermission(android.Manifest.permission.READ_MEDIA_IMAGES) == PackageManager.PERMISSION_GRANTED &&
+                checkSelfPermission(android.Manifest.permission.READ_MEDIA_VIDEO) == PackageManager.PERMISSION_GRANTED -> "Full photo and video access is enabled"
+            checkSelfPermission(android.Manifest.permission.READ_MEDIA_VISUAL_USER_SELECTED) == PackageManager.PERMISSION_GRANTED -> "Selected photos and videos access is enabled"
+            else -> "Photo and video access is limited or not granted"
+        }
+    } else if (Build.VERSION.SDK_INT >= 33) {
+        if (checkSelfPermission(android.Manifest.permission.READ_MEDIA_IMAGES) == PackageManager.PERMISSION_GRANTED &&
+            checkSelfPermission(android.Manifest.permission.READ_MEDIA_VIDEO) == PackageManager.PERMISSION_GRANTED) {
+            "Full photo and video access is enabled"
+        } else "Photo and video access is limited or not granted"
+    } else {
+        if (checkSelfPermission(android.Manifest.permission.READ_EXTERNAL_STORAGE) == PackageManager.PERMISSION_GRANTED) "Media access is granted" else "Media access is limited or not granted"
+    }
+
+    private fun refreshPermissionStatusRows() {
+        mediaPermissionStatusRow?.let { updateSettingsInfoRow(it, currentMediaPermissionSummary()) }
+        val micGranted = checkSelfPermission(android.Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED
+        microphonePermissionStatusRow?.let { updateSettingsInfoRow(it, if (micGranted) "Granted" else "Not granted") }
+        microphonePermissionButton?.visibility = if (micGranted) View.GONE else View.VISIBLE
     }
 
     override fun onDestroy() {
         if (downloadReceiverRegistered) runCatching { unregisterReceiver(updateDownloadReceiver) }
         super.onDestroy()
-        ioExecutor.shutdown()
+        ioExecutor.shutdownNow()
+        thumbnailHandler.removeCallbacksAndMessages(null)
+        cachedThemeImageBitmap?.takeIf { !it.isRecycled }?.recycle()
+        cachedThemeImageBitmap = null
+        cachedThemeImageUri = null
+        thumbnailExecutor.shutdownNow()
+        thumbnailRequests.clear()
+        thumbnailCache.snapshot().values.forEach { bitmap -> if (!bitmap.isRecycled) runCatching { bitmap.recycle() } }
+        thumbnailCache.evictAll()
     }
 
     private fun checkCompletedUpdateDownload() {
@@ -373,8 +437,8 @@ class MainActivity : ComponentActivity() {
             }
             Screen.SETTINGS -> content.addView(buildSettings(), FrameLayout.LayoutParams(MATCH, MATCH))
         }
-        bottomNav.visibility = if (screen == Screen.HOME) View.VISIBLE else View.GONE
-        if (screen == Screen.HOME) updateNav()
+        bottomNav.visibility = if (screen == Screen.HOME || screen == Screen.SETTINGS) View.VISIBLE else View.GONE
+        if (screen == Screen.HOME || screen == Screen.SETTINGS) updateNav()
         applyInsets()
     }
 
@@ -388,22 +452,63 @@ class MainActivity : ComponentActivity() {
 
     private fun buildHome(): View {
         val projects = store.all()
-        // Recent: last edited first. Projects: newest created first. Both list every project.
-        val shown = if (tab == Tab.RECENT) projects else projects.sortedByDescending { it.createdAt }
+        // Project tab is a clean new-project entry point. Existing files live only in Recents.
+        val shown = if (tab == Tab.RECENT) projects.sortedByDescending { it.editedAt } else emptyList()
 
         val page = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             background = themeBackgroundDrawable()
         }
 
-        // Clean breathing room below the camera cutout (no title, no search icon).
-        page.addView(View(this), LinearLayout.LayoutParams(MATCH, dp(16)))
+        // Keep the Projects tab focused on one prominent New Project action.
+        page.addView(View(this), LinearLayout.LayoutParams(MATCH, if (tab == Tab.PROJECTS) dp(52) else dp(16)))
 
-        page.addView(buildHeroButton(), LinearLayout.LayoutParams(MATCH, WRAP).apply {
-            setMargins(dp(20), 0, dp(20), 0)
-        })
+        if (tab == Tab.PROJECTS) {
+            val resumableProject = projects.firstOrNull { !it.editorStateJson.isNullOrBlank() }
+            val interruptedExport = !ExportCoordinator.isExporting && directoryBytes(File(filesDir, "exports")) > 0L
+            if (resumableProject != null || interruptedExport) {
+                val banner = LinearLayout(this).apply {
+                    orientation = LinearLayout.VERTICAL
+                    gravity = Gravity.CENTER_VERTICAL
+                    setPadding(dp(14), dp(10), dp(14), dp(10))
+                    background = rounded(0xff141417.toInt(), 12)
+                    minimumHeight = dp(68)
+                    isClickable = true
+                    isFocusable = true
+                    contentDescription = if (resumableProject != null) "Resume Draft. Continue ${resumableProject.title}" else "Resume Draft. An interrupted export was found."
+                    setOnClickListener {
+                        AccessibilityHelper.tick(this)
+                        if (resumableProject != null) {
+                            openProject = resumableProject
+                            navigateTo(Screen.EDITOR)
+                            AccessibilityHelper.announce(root, "Resuming ${resumableProject.title}")
+                        } else {
+                            tab = Tab.RECENT
+                            render()
+                            AccessibilityHelper.announce(root, "Open your latest project to retry the interrupted export.")
+                        }
+                    }
+                }
+                banner.addView(label("Resume Draft", 15f, Color.WHITE, true), LinearLayout.LayoutParams(MATCH, WRAP))
+                banner.addView(
+                    label(
+                        resumableProject?.let { "Continue ${it.title}" } ?: "An interrupted export was found. Open a project to retry.",
+                        12f,
+                        0xff8e8e93.toInt(),
+                        false
+                    ),
+                    LinearLayout.LayoutParams(MATCH, WRAP)
+                )
+                page.addView(banner, LinearLayout.LayoutParams(MATCH, dp(68)).apply {
+                    setMargins(dp(20), dp(4), dp(20), dp(10))
+                })
+            }
+            page.addView(buildHeroButton(), LinearLayout.LayoutParams(MATCH, WRAP).apply {
+                setMargins(dp(20), 0, dp(20), 0)
+            })
+        }
 
-        // Section header
+        // Recent section header
         val header = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
@@ -411,7 +516,9 @@ class MainActivity : ComponentActivity() {
         }
         val headerTitle = label(getString(R.string.recent_projects), 18f, Color.WHITE, true)
         ViewCompat.setAccessibilityHeading(headerTitle, true)
-        header.addView(headerTitle, LinearLayout.LayoutParams(0, WRAP, 1f))
+        if (tab == Tab.RECENT) {
+            header.addView(headerTitle, LinearLayout.LayoutParams(0, WRAP, 1f))
+        }
         if (tab == Tab.RECENT && projects.isNotEmpty()) {
             val selectAll = label("Select All", 14f, color(R.color.secondary_text), false).apply {
                 gravity = Gravity.CENTER
@@ -430,27 +537,13 @@ class MainActivity : ComponentActivity() {
             }
             header.addView(selectAll, LinearLayout.LayoutParams(WRAP, WRAP))
         }
-        if (projects.isNotEmpty() && tab == Tab.PROJECTS) {
-            val seeAll = label(getString(R.string.see_all), 14f, color(R.color.secondary_text), false).apply {
-                gravity = Gravity.CENTER_VERTICAL or Gravity.END
-                minHeight = dp(AccessibilityHelper.MIN_TOUCH_TARGET_DP)
-                minWidth = dp(AccessibilityHelper.MIN_TOUCH_TARGET_DP)
-                contentDescription = getString(R.string.see_all_desc)
-                isClickable = true
-                isFocusable = true
-                setOnClickListener {
-                    AccessibilityHelper.tick(this)
-                    tab = Tab.PROJECTS
-                    render()
-                }
-            }
-            header.addView(seeAll, LinearLayout.LayoutParams(WRAP, WRAP))
+        if (tab == Tab.RECENT) {
+            page.addView(header, LinearLayout.LayoutParams(MATCH, WRAP))
         }
-        page.addView(header, LinearLayout.LayoutParams(MATCH, WRAP))
 
-        if (shown.isEmpty()) {
+        if (tab == Tab.RECENT && shown.isEmpty()) {
             page.addView(buildEmptyState(), LinearLayout.LayoutParams(MATCH, 0, 1f))
-        } else {
+        } else if (tab == Tab.RECENT) {
             val scroll = ScrollView(this).apply {
                 isVerticalScrollBarEnabled = false
                 overScrollMode = View.OVER_SCROLL_NEVER
@@ -516,8 +609,8 @@ class MainActivity : ComponentActivity() {
         val hero = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             gravity = Gravity.CENTER
-            minimumHeight = dp(112)
-            setPadding(dp(16), dp(20), dp(16), dp(20))
+            minimumHeight = dp(168)
+            setPadding(dp(20), dp(28), dp(20), dp(28))
             val fill = rounded(color(R.color.button_matte), 20)
             background = RippleDrawable(ColorStateList.valueOf(0x22FFFFFF), fill, null)
             isClickable = true
@@ -533,8 +626,8 @@ class MainActivity : ComponentActivity() {
             gravity = Gravity.CENTER_VERTICAL
             importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS
         }
-        row.addView(icon(R.drawable.ic_add, Color.WHITE), LinearLayout.LayoutParams(dp(24), dp(24)))
-        val title = label(getString(R.string.new_project), 18f, Color.WHITE, true)
+        row.addView(icon(R.drawable.ic_add, Color.WHITE), LinearLayout.LayoutParams(dp(48), dp(48)))
+        val title = label(getString(R.string.new_project), 21f, Color.WHITE, true)
         title.setPadding(dp(8), 0, 0, 0)
         row.addView(title, LinearLayout.LayoutParams(WRAP, WRAP))
         hero.addView(row, LinearLayout.LayoutParams(WRAP, WRAP))
@@ -590,20 +683,34 @@ class MainActivity : ComponentActivity() {
                 openInEditor(project)
             }
         }
-        val bitmap = project.thumbnailPath?.let { BitmapFactory.decodeFile(it) }
-        if (bitmap != null) {
-            val image = ImageView(this).apply {
-                setImageBitmap(bitmap)
-                scaleType = ImageView.ScaleType.CENTER_CROP
-                importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
+        val image = ImageView(this).apply {
+            scaleType = ImageView.ScaleType.CENTER_CROP
+            importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
+            setImageResource(R.drawable.ic_projects)
+            setColorFilter(color(R.color.thumb_placeholder_icon))
+            val path = project.thumbnailPath
+            if (!path.isNullOrBlank()) {
+                tag = path
+                val cached = thumbnailCache.get(path)
+                if (cached != null) {
+                    setImageBitmap(cached)
+                    clearColorFilter()
+                } else if (thumbnailRequests.add(path)) {
+                    thumbnailExecutor.execute {
+                        val loaded = runCatching { BitmapFactory.decodeFile(path) }.getOrNull()
+                        if (loaded != null) thumbnailCache.put(path, loaded)
+                        thumbnailRequests.remove(path)
+                        thumbnailHandler.post {
+                            if (!isFinishing && !isDestroyed && tag == path && loaded != null) {
+                                setImageBitmap(loaded)
+                                clearColorFilter()
+                            }
+                        }
+                    }
+                }
             }
-            thumb.addView(image, FrameLayout.LayoutParams(MATCH, MATCH))
-        } else {
-            thumb.addView(
-                icon(R.drawable.ic_projects, color(R.color.thumb_placeholder_icon)),
-                FrameLayout.LayoutParams(dp(32), dp(32), Gravity.CENTER)
-            )
         }
+        thumb.addView(image, FrameLayout.LayoutParams(MATCH, MATCH))
         val pill = label(duration, 10f, Color.WHITE, false).apply {
             background = rounded(color(R.color.duration_pill), 8)
             setPadding(dp(6), dp(2), dp(6), dp(2))
@@ -775,25 +882,26 @@ class MainActivity : ComponentActivity() {
         bottomNav.removeAllViews()
         val tabHeight = dp(64)
         bottomNav.addView(
-            navTab(R.drawable.ic_projects, R.string.tab_projects, R.string.tab_projects_desc, tab == Tab.PROJECTS) {
+            navTab(R.drawable.ic_projects, R.string.tab_projects, R.string.tab_projects_desc, screen == Screen.HOME && tab == Tab.PROJECTS) {
+                screen = Screen.HOME
                 tab = Tab.PROJECTS
                 render()
             },
             LinearLayout.LayoutParams(0, tabHeight, 1f)
         )
         bottomNav.addView(
-            navTab(R.drawable.ic_recent, R.string.tab_recent, R.string.tab_recent_desc, tab == Tab.RECENT) {
+            navTab(R.drawable.ic_recent, R.string.tab_recent, R.string.tab_recent_desc, screen == Screen.HOME && tab == Tab.RECENT) {
+                screen = Screen.HOME
                 tab = Tab.RECENT
                 render()
             },
             LinearLayout.LayoutParams(0, tabHeight, 1f)
         )
-        bottomNav.addView(
-            navTab(R.drawable.ic_settings, R.string.tab_settings, R.string.tab_settings_desc, false) {
-                navigateTo(Screen.SETTINGS)
-            },
-            LinearLayout.LayoutParams(0, tabHeight, 1f)
-        )
+        val settingsTab = navTab(R.drawable.ic_settings, R.string.tab_settings, R.string.tab_settings_desc, screen == Screen.SETTINGS) {
+            navigateTo(Screen.SETTINGS)
+        }
+        settingsNavButton = settingsTab
+        bottomNav.addView(settingsTab, LinearLayout.LayoutParams(0, tabHeight, 1f))
     }
 
     private fun navTab(
@@ -836,13 +944,36 @@ class MainActivity : ComponentActivity() {
     // ---------------------------------------------------------------- placeholders
 
     private fun buildSettings(): View {
-        val scroll = ScrollView(this).apply { isFillViewport = true; setBackgroundColor(themeBackgroundColor()) }
+        val settingsBackground = if (settingsPrefs.getString("theme.mode", "Dark") == "Light") themeBackgroundColor() else Color.BLACK
+        val scroll = ScrollView(this).apply { isFillViewport = true; setBackgroundColor(settingsBackground) }
         val page = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            setPadding(dp(20), dp(20), dp(20), dp(28))
-            setBackgroundColor(themeBackgroundColor())
+            setPadding(dp(16), dp(16), dp(16), dp(28))
+            setBackgroundColor(settingsBackground)
         }
-        page.addView(label("Settings", 24f, themeTextColor(), true), LinearLayout.LayoutParams(MATCH, dp(56)))
+        val title = label("Settings", 24f, themeTextColor(), true)
+        ViewCompat.setAccessibilityHeading(title, true)
+        page.addView(title, LinearLayout.LayoutParams(MATCH, dp(56)))
+
+        page.addView(settingsSection("Default Export Preset"))
+        page.addView(settingsChoiceRow("Resolution", "export.default_resolution", listOf("720p", "1080p", "4K"), "1080p"))
+        page.addView(settingsChoiceRow("FPS", "export.default_fps", listOf("24", "30", "60"), "30"))
+        page.addView(settingsChoiceRow("Quality", "export.default_quality", listOf("Standard", "High", "Max"), "High"))
+
+        page.addView(settingsSection("Default Subtitle & Font"))
+        page.addView(settingsChoiceRow(
+            "Subtitle font",
+            "subtitle.default_font",
+            listOf("Noto Nastaliq Urdu (RTL)", "Noto Sans (LTR)"),
+            "Noto Sans (LTR)"
+        ))
+        page.addView(settingsStepperRow("Default caption size", "subtitle.default_size", 22, 12, 72, "sp"))
+
+        page.addView(settingsSection("Accessibility Preferences"))
+        page.addView(settingsToggle("Verbose TalkBack Announcements", "accessibility.announcements", true))
+        page.addView(settingsToggle("Haptic Feedback", "accessibility.haptics", true))
+        page.addView(settingsChoiceRow("Default Step Size", "accessibility.step_size", listOf("1%", "5%", "10%"), "5%"))
+
         page.addView(settingsSection("Theme"))
         val themeRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
         listOf("Black", "Dark", "Light").forEach { mode ->
@@ -867,41 +998,201 @@ class MainActivity : ComponentActivity() {
                 themeImagePicker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
             }, LinearLayout.LayoutParams(MATCH, dp(48)).apply { topMargin = dp(6) })
         }
+
         page.addView(settingsSection("Language"))
         val language = settingsPrefs.getString("language", "English") ?: "English"
         page.addView(settingsButton("App Language: $language", "Change app language") {
             val options = arrayOf("English", "اردو")
-            AlertDialog.Builder(this).setTitle("App Language").setSingleChoiceItems(options, if (language == "English") 0 else 1) { dialog, which ->
-                settingsPrefs.edit().putString("language", options[which]).apply()
-                dialog.dismiss()
-                recreate()
-                AccessibilityHelper.announce(root, "Language set to " + options[which])
-            }.setNegativeButton(R.string.cancel, null).show()
+            AlertDialog.Builder(this).setTitle("App Language")
+                .setSingleChoiceItems(options, if (language == "English") 0 else 1) { dialog, which ->
+                    settingsPrefs.edit().putString("language", options[which]).apply()
+                    dialog.dismiss()
+                    recreate()
+                }.setNegativeButton(R.string.cancel, null).show()
         }, LinearLayout.LayoutParams(MATCH, dp(48)))
-        page.addView(settingsSection("Accessibility"))
-        page.addView(settingsToggle("TalkBack announcements", "accessibility.announcements", true))
-        page.addView(settingsToggle("Touch haptics", "accessibility.haptics", true))
-        page.addView(settingsSection("Storage"))
-        val cacheBytes = runCatching { cacheDir.walkTopDown().filter { it.isFile }.sumOf { it.length() } }.getOrDefault(0L)
-        page.addView(label("Temporary cache: " + android.text.format.Formatter.formatShortFileSize(this, cacheBytes), 13f, themeSecondaryText(), false))
-        page.addView(settingsButton("Clear Temporary Cache", "Clear temporary cache files") {
-            AlertDialog.Builder(this).setTitle("Clear temporary cache?").setMessage("Export previews and temporary files will be removed. Saved projects will remain.").setNegativeButton(R.string.cancel, null).setPositiveButton("Clear") { _, _ ->
-                runCatching { cacheDir.deleteRecursively(); cacheDir.mkdirs() }
-                render()
-                AccessibilityHelper.announce(root, "Temporary cache cleared")
-            }.show()
-        }, LinearLayout.LayoutParams(MATCH, dp(48)).apply { topMargin = dp(6) })
+
+        page.addView(settingsSection("Storage & Cache"))
+        val thumbsBytes = directoryBytes(File(filesDir, "thumbs")) + thumbnailMemoryBytes()
+        val temporaryBytes = directoryBytes(cacheDir) + directoryBytes(codeCacheDir) +
+            directoryBytes(File(filesDir, "exports")) + directoryBytes(File(filesDir, "preview-cache"))
+        val thumbnailInfoRow = settingsInfoRow("Thumbnail cache", formatMegabytes(thumbsBytes))
+        val temporaryInfoRow = settingsInfoRow("Temporary files", formatMegabytes(temporaryBytes))
+        page.addView(thumbnailInfoRow)
+        page.addView(temporaryInfoRow)
+        page.addView(settingsButton("Clear Cache", "Clear thumbnail and temporary cache files without deleting saved projects") {
+            val activeExport = ExportCoordinator.isExporting
+            val before = directoryBytes(cacheDir) + directoryBytes(codeCacheDir) +
+                directoryBytes(File(filesDir, "thumbs")) + thumbnailMemoryBytes() + directoryBytes(File(filesDir, "preview-cache")) +
+                if (activeExport) 0L else directoryBytes(File(filesDir, "exports"))
+            AlertDialog.Builder(this).setTitle("Clear Cache?")
+                .setMessage(if (activeExport) {
+                    "Thumbnail and app cache files will be cleared. Active export files will be kept. Saved projects and drafts will remain."
+                } else {
+                    "Thumbnail and temporary files will be cleared. Saved projects and editing drafts will remain."
+                })
+                .setNegativeButton(R.string.cancel, null)
+                .setPositiveButton("Clear") { _, _ ->
+                    runCatching { cacheDir.deleteRecursively(); cacheDir.mkdirs() }
+                    runCatching { codeCacheDir.deleteRecursively(); codeCacheDir.mkdirs() }
+                    runCatching { File(filesDir, "thumbs").deleteRecursively(); File(filesDir, "thumbs").mkdirs() }
+                    runCatching { File(filesDir, "preview-cache").deleteRecursively() }
+                    if (!ExportCoordinator.isExporting) runCatching { File(filesDir, "exports").deleteRecursively(); File(filesDir, "exports").mkdirs() }
+                    thumbnailCache.snapshot().values.forEach { bitmap -> if (!bitmap.isRecycled) runCatching { bitmap.recycle() } }
+                    thumbnailCache.evictAll()
+                    thumbnailRequests.clear()
+                    val after = directoryBytes(cacheDir) + directoryBytes(codeCacheDir) +
+                        directoryBytes(File(filesDir, "thumbs")) + thumbnailMemoryBytes() + directoryBytes(File(filesDir, "preview-cache")) +
+                        if (ExportCoordinator.isExporting) 0L else directoryBytes(File(filesDir, "exports"))
+                    val freedMb = ((before - after).coerceAtLeast(0L)) / 1048576f
+                    updateSettingsInfoRow(thumbnailInfoRow, formatMegabytes(directoryBytes(File(filesDir, "thumbs")) + thumbnailMemoryBytes()))
+                    updateSettingsInfoRow(temporaryInfoRow, formatMegabytes(
+                        directoryBytes(cacheDir) + directoryBytes(codeCacheDir) +
+                            directoryBytes(File(filesDir, "exports")) + directoryBytes(File(filesDir, "preview-cache"))
+                    ))
+                    AccessibilityHelper.announce(
+                        root,
+                        "Cache cleared, ${String.format(Locale.US, "%.2f", freedMb)} megabytes freed"
+                    )
+                }.show()
+        }, LinearLayout.LayoutParams(MATCH, dp(52)).apply { topMargin = dp(6) })
+
+        page.addView(settingsSection("Privacy & Permissions"))
+        mediaPermissionStatusRow = settingsInfoRow("Selected media access", currentMediaPermissionSummary())
+        page.addView(mediaPermissionStatusRow)
+        page.addView(settingsButton("Manage Selected Media", "Open Android settings to manage full or partial photo and video access") {
+            runCatching {
+                startActivity(Intent(android.provider.Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:$packageName")))
+            }.onFailure { AccessibilityHelper.announce(root, "Could not open Android app permission settings") }
+        }, LinearLayout.LayoutParams(MATCH, dp(48)))
+        val microphoneGranted = checkSelfPermission(android.Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED
+        microphonePermissionStatusRow = settingsInfoRow("Microphone permission", if (microphoneGranted) "Granted" else "Not granted")
+        page.addView(microphonePermissionStatusRow)
+        microphonePermissionButton = null
+        if (!microphoneGranted) {
+            val micButton = settingsButton("Grant Microphone Permission", "Request microphone permission for voice recording") {
+                microphonePermissionLauncher.launch(android.Manifest.permission.RECORD_AUDIO)
+            }
+            microphonePermissionButton = micButton
+            page.addView(micButton, LinearLayout.LayoutParams(MATCH, dp(48)))
+        }
+
         page.addView(settingsSection("Notifications"))
         page.addView(settingsToggle("Update notifications", "notifications.updates", true))
-        page.addView(settingsSection("Privacy"))
-        page.addView(label("Projects and editing drafts are stored locally on this device. Media access is requested only when you import or select media.", 13f, themeSecondaryText(), false))
-        page.addView(settingsSection("About"))
-        page.addView(label("Vision Craft Studio  ·  Version " + BuildConfig.VERSION_NAME, 13f, themeSecondaryText(), false))
+
+        page.addView(settingsSection("About & Diagnostics"))
+        page.addView(settingsInfoRow("App name", "Vision Craft Studio"))
+        page.addView(settingsInfoRow("Version", "${BuildConfig.VERSION_NAME}  ·  Code ${BuildConfig.VERSION_CODE}"))
+        page.addView(settingsInfoRow("Package ID", "com.personal.aivideostudio"))
+        page.addView(settingsButton("Share Export Diagnostic Log", "Share the latest saved export failure report") {
+            val report = File(filesDir, "export_crash_log.txt")
+            if (!report.exists() || report.length() == 0L) {
+                AccessibilityHelper.announce(root, "No export diagnostic log is available.")
+            } else {
+                runCatching {
+                    val uri = androidx.core.content.FileProvider.getUriForFile(this, "$packageName.fileprovider", report)
+                    val share = Intent(Intent.ACTION_SEND).apply {
+                        type = "text/plain"
+                        putExtra(Intent.EXTRA_STREAM, uri)
+                        addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                    }
+                    startActivity(Intent.createChooser(share, "Share export diagnostic log"))
+                }.onFailure { AccessibilityHelper.announce(root, "Could not share export diagnostic log.") }
+            }
+        }, LinearLayout.LayoutParams(MATCH, dp(48)).apply { topMargin = dp(6) })
         page.addView(settingsButton("Check for App Updates", "Check for a newer app version") { checkForAppUpdate() }, LinearLayout.LayoutParams(MATCH, dp(48)).apply { topMargin = dp(6) })
-        page.addView(settingsButton("Back", "Return to projects") { navigateTo(Screen.HOME) }, LinearLayout.LayoutParams(MATCH, dp(48)).apply { topMargin = dp(14) })
+
         scroll.addView(page, ViewGroup.LayoutParams(MATCH, WRAP))
         return scroll
     }
+
+    private fun settingsChoiceRow(title: String, key: String, options: List<String>, defaultValue: String): View {
+        val current = settingsPrefs.getString(key, defaultValue) ?: defaultValue
+        lateinit var choiceButton: Button
+        choiceButton = settingsButton("$title: $current", "Choose $title. Current value $current") {
+            val selected = options.indexOf(settingsPrefs.getString(key, defaultValue)).coerceAtLeast(0)
+            AlertDialog.Builder(this).setTitle(title)
+                .setSingleChoiceItems(options.toTypedArray(), selected) { dialog, which ->
+                    val chosen = options[which]
+                    settingsPrefs.edit().putString(key, chosen).apply()
+                    choiceButton.text = "$title: $chosen"
+                    choiceButton.contentDescription = "Choose $title. Current value $chosen"
+                    dialog.dismiss()
+                    AccessibilityHelper.announce(root, "$title set to $chosen")
+                }.setNegativeButton(R.string.cancel, null).show()
+        }
+        choiceButton.minHeight = dp(48)
+        return choiceButton
+    }
+
+    private fun settingsStepperRow(title: String, key: String, defaultValue: Int, minimum: Int, maximum: Int, suffix: String): View {
+        val row = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(0, dp(3), 0, dp(3))
+        }
+        val current = settingsPrefs.getInt(key, defaultValue).coerceIn(minimum, maximum)
+        lateinit var value: Button
+        fun update(next: Int) {
+            val safe = next.coerceIn(minimum, maximum)
+            settingsPrefs.edit().putInt(key, safe).apply()
+            value.text = "$safe $suffix"
+            value.contentDescription = "$title $safe $suffix. Tap to enter an exact value."
+            AccessibilityHelper.announce(root, "$title $safe $suffix")
+        }
+        value = settingsButton("$current $suffix", "$title $current $suffix. Tap to enter an exact value.") {
+            val field = EditText(this).apply {
+                inputType = android.text.InputType.TYPE_CLASS_NUMBER
+                setText(settingsPrefs.getInt(key, defaultValue).toString())
+                selectAll()
+            }
+            AlertDialog.Builder(this).setTitle("Set $title").setView(field)
+                .setNegativeButton(R.string.cancel, null)
+                .setPositiveButton("Apply") { _, _ ->
+                    field.text.toString().toIntOrNull()?.let { update(it) }
+                        ?: AccessibilityHelper.announce(root, "Enter a valid number.")
+                }.show()
+        }
+        row.addView(settingsButton("+1", "Increase $title by one $suffix") {
+            update(settingsPrefs.getInt(key, defaultValue) + 1)
+        }, LinearLayout.LayoutParams(0, dp(52), 1f))
+        row.addView(value, LinearLayout.LayoutParams(0, dp(52), 1f))
+        row.addView(settingsButton("-1", "Decrease $title by one $suffix") {
+            update(settingsPrefs.getInt(key, defaultValue) - 1)
+        }, LinearLayout.LayoutParams(0, dp(52), 1f))
+        return row
+    }
+
+    private fun updateSettingsInfoRow(row: View, subtitle: String) {
+        (row as? LinearLayout)?.getChildAt(1)?.let { child ->
+            (child as? TextView)?.text = subtitle
+        }
+    }
+
+    private fun settingsInfoRow(title: String, subtitle: String): View {
+        val row = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(12), dp(8), dp(12), dp(8))
+            background = rounded(
+                if (settingsPrefs.getString("theme.mode", "Dark") == "Light") 0xffe5e5e5.toInt() else 0xff0c0c0f.toInt(),
+                10
+            )
+            minimumHeight = dp(48)
+        }
+        row.addView(label(title, 14f, themeTextColor(), true), LinearLayout.LayoutParams(MATCH, WRAP))
+        row.addView(label(subtitle, 12f, themeSecondaryText(), false), LinearLayout.LayoutParams(MATCH, WRAP))
+        return row
+    }
+
+    private fun directoryBytes(directory: File): Long =
+        runCatching { if (directory.exists()) directory.walkTopDown().filter { it.isFile }.sumOf { it.length() } else 0L }.getOrDefault(0L)
+
+    private fun thumbnailMemoryBytes(): Long =
+        thumbnailCache.snapshot().values.sumOf { bitmap ->
+            runCatching { if (!bitmap.isRecycled) bitmap.allocationByteCount.toLong() else 0L }.getOrDefault(0L)
+        }
+
+    private fun formatMegabytes(bytes: Long): String =
+        String.format(Locale.US, "%.2f MB", bytes.coerceAtLeast(0L) / 1048576f)
 
     private fun settingsSection(title: String): TextView = label(title, 17f, themeTextColor(), true).apply {
         setPadding(0, dp(22), 0, dp(8))
@@ -914,7 +1205,8 @@ class MainActivity : ComponentActivity() {
         isAllCaps = false
         minHeight = dp(48)
         setTextColor(themeTextColor())
-        background = rounded(if (settingsPrefs.getString("theme.mode", "Dark") == "Light") 0xffe5e5e5.toInt() else 0xff202027.toInt(), 10)
+        minWidth = dp(48)
+        background = rounded(if (settingsPrefs.getString("theme.mode", "Dark") == "Light") 0xffe5e5e5.toInt() else 0xff141417.toInt(), 10)
         setOnClickListener {
             if (settingsPrefs.getBoolean("accessibility.haptics", true)) AccessibilityHelper.tick(this)
             action()
@@ -923,15 +1215,25 @@ class MainActivity : ComponentActivity() {
 
     private fun settingsToggle(title: String, key: String, default: Boolean): View {
         val enabled = settingsPrefs.getBoolean(key, default)
-        return settingsButton((if (enabled) "On  ·  " else "Off  ·  ") + title, "Toggle $title") {
-            if (key == "notifications.updates" && !enabled && Build.VERSION.SDK_INT >= 33 && checkSelfPermission(android.Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) {
+        lateinit var toggleButton: Button
+        toggleButton = settingsButton(
+            (if (enabled) "On  ·  " else "Off  ·  ") + title,
+            "$title, currently ${if (enabled) "on" else "off"}. Activate to toggle."
+        ) {
+            if (key == "notifications.updates" && !settingsPrefs.getBoolean(key, default) && Build.VERSION.SDK_INT >= 33 && checkSelfPermission(android.Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) {
                 notificationPermissionLauncher.launch(android.Manifest.permission.POST_NOTIFICATIONS)
                 return@settingsButton
             }
-            settingsPrefs.edit().putBoolean(key, !settingsPrefs.getBoolean(key, default)).apply()
-            render()
-            AccessibilityHelper.announce(root, "$title " + if (!enabled) "enabled" else "disabled")
-        }.also { it.isSelected = enabled }
+            val next = !settingsPrefs.getBoolean(key, default)
+            settingsPrefs.edit().putBoolean(key, next).apply()
+            toggleButton.text = (if (next) "On  ·  " else "Off  ·  ") + title
+            toggleButton.contentDescription = "$title, currently ${if (next) "on" else "off"}. Activate to toggle."
+            toggleButton.isSelected = next
+            AccessibilityHelper.announce(root, "$title " + if (next) "enabled" else "disabled")
+        }
+        toggleButton.isSelected = enabled
+        if (key == "notifications.updates") notificationsToggleButton = toggleButton
+        return toggleButton
     }
 
     private fun themeBackgroundColor(): Int = when (settingsPrefs.getString("theme.mode", "Dark")) {
@@ -940,15 +1242,35 @@ class MainActivity : ComponentActivity() {
         else -> 0xff0c0c0f.toInt()
     }
 
+    private fun loadThemeBackgroundBitmap(rawUri: String): Bitmap? {
+        if (cachedThemeImageUri == rawUri && cachedThemeImageBitmap?.isRecycled == false) return cachedThemeImageBitmap
+        val decoded = runCatching {
+            val uri = Uri.parse(rawUri)
+            val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+            contentResolver.openInputStream(uri)?.use { BitmapFactory.decodeStream(it, null, bounds) }
+            var sample = 1
+            while (maxOf(bounds.outWidth, bounds.outHeight) / sample > 1440) sample *= 2
+            contentResolver.openInputStream(uri)?.use {
+                BitmapFactory.decodeStream(it, null, BitmapFactory.Options().apply { inSampleSize = sample })
+            }
+        }.getOrNull()
+        if (decoded != null) {
+            cachedThemeImageBitmap?.takeIf { it !== decoded }?.recycle()
+            cachedThemeImageUri = rawUri
+            cachedThemeImageBitmap = decoded
+        }
+        return decoded
+    }
+
     private fun themeBackgroundDrawable(): android.graphics.drawable.Drawable {
         val slot = settingsPrefs.getInt("theme.active_slot", -1)
         val uri = if (settingsPrefs.getString("theme.mode", "Dark") == "Custom" && slot in 0..4) settingsPrefs.getString("theme.slot.$slot", null) else null
-        val bitmap = uri?.let { raw -> runCatching { contentResolver.openInputStream(Uri.parse(raw))?.use { BitmapFactory.decodeStream(it) } }.getOrNull() }
+        val bitmap = uri?.let { loadThemeBackgroundBitmap(it) }
         return if (bitmap != null) BitmapDrawable(resources, bitmap).also { it.alpha = 170 } else android.graphics.drawable.ColorDrawable(themeBackgroundColor())
     }
 
     private fun themeTextColor(): Int = if (settingsPrefs.getString("theme.mode", "Dark") == "Light") Color.BLACK else Color.WHITE
-    private fun themeSecondaryText(): Int = if (settingsPrefs.getString("theme.mode", "Dark") == "Light") 0xff555555.toInt() else Color.LTGRAY
+    private fun themeSecondaryText(): Int = if (settingsPrefs.getString("theme.mode", "Dark") == "Light") 0xff555555.toInt() else 0xff8e8e93.toInt()
 
     private fun notifyUpdateAvailable(tag: String) {
         runCatching {
@@ -1078,7 +1400,7 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun formatDate(millis: Long): String =
-        SimpleDateFormat("d MMM yyyy", Locale.getDefault()).format(Date(millis))
+        SimpleDateFormat("d MMM yyyy, HH:mm", Locale.getDefault()).format(Date(millis))
 
     companion object {
         private const val MATCH = ViewGroup.LayoutParams.MATCH_PARENT
