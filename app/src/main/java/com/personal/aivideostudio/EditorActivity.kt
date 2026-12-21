@@ -1990,21 +1990,6 @@ class EditorActivity : Activity() {
             announce("No exportable media selected.")
             return
         }
-        mediaSources.forEachIndexed { index, raw ->
-            try {
-                val uri = Uri.parse(raw)
-                contentResolver.openAssetFileDescriptor(uri, "r")?.use { descriptor ->
-                    if (descriptor.length == 0L) throw IllegalStateException("Clip ${index + 1} is empty or unreadable.")
-                } ?: throw IllegalStateException("Clip ${index + 1} is no longer accessible.")
-            } catch (failure: Throwable) {
-                runCatching { ExportDiagnostics.write(this, "EXPORT PREFLIGHT CLIP ${index + 1}", failure) }
-                announce("Export stopped. Clip ${index + 1} is unreadable.")
-                AlertDialog.Builder(this).setTitle("Media unavailable")
-                    .setMessage("Clip ${index + 1} cannot be read. Re-import that clip and try again.")
-                    .setPositiveButton("OK", null).show()
-                return
-            }
-        }
         val firstVideoIndexForEstimate = mediaSources.indexOf(sourceVideo)
         val speedForEstimate = playbackSpeed.coerceIn(0.2f, 8f)
         val estimatedClipDurationsMs = mediaSources.mapIndexed { index, raw ->
@@ -2027,6 +2012,7 @@ class EditorActivity : Activity() {
             return
         }
         if (!ExportCoordinator.tryBegin()) { announce("An export is already running."); return }
+        exportMetadataReady = false
         ExportDiagnostics.setExportContext(
             "Export settings: resolution=$exportResolution, fps=$exportFrameRate, quality=$exportQuality, codec=$exportCodec, bitrate=${exportBitrate()}, softwareEncoderPreferred=$preferSoftwareEncoder, clips=${mediaSources.size}, estimatedDurationMs=$estimatedDurationMs, estimatedOutputBytes=$estimatedBytes"
         )
