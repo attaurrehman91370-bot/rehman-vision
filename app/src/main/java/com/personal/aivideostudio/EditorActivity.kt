@@ -1362,6 +1362,8 @@ class EditorActivity : Activity() {
         else { outputHeight = baseSize; outputWidth = (baseSize * ratio).toInt() }
         videoEffects.add(Presentation.createForWidthAndHeight(outputWidth, outputHeight, Presentation.LAYOUT_SCALE_TO_FIT))
         videoEffects.add(FrameDropEffect.createDefaultFrameDropEffect(30f))
+        val sharpenAmount = toolSettings.optInt("adjust.sharpen", 0).coerceIn(0, 100)
+        if (sharpenAmount > 0) videoEffects.add(SharpenEffect(sharpenAmount / 100f))
         val filterName = toolSettings.optString("filter.filter", filterPreset)
         val filterStrength = toolSettings.optInt("filter.intensity", 100).coerceIn(0, 100) / 100f
         if (filterName == "B&W" && filterStrength > 0f) videoEffects.add(HslAdjustment.Builder().adjustSaturation(-100f * filterStrength).build())
