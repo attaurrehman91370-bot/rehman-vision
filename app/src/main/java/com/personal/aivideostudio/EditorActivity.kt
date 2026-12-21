@@ -2161,17 +2161,12 @@ class EditorActivity : Activity() {
             setCancelable(true)
             setButton(android.content.DialogInterface.BUTTON_NEGATIVE, "Cancel") { _, _ -> cancel() }
             setOnCancelListener {
+                // Keep the export session locked until Media3 confirms cancellation through onError().
                 ExportCoordinator.requestCancel()
+                pendingSafeRetry = false
                 activeTransformer?.cancel()
-                isExporting = false
-                this@EditorActivity.window?.clearFlags(android.view.WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
-                ExportService.finish(applicationContext)
-                exportProgressHandler.removeCallbacks(exportProgressTask)
-                output.delete(); processedFramesDirectory.deleteRecursively()
-                exportProgressBar = null; exportProgressLabel = null
-                exportPreviewBitmap?.let { if (!it.isRecycled) it.recycle() }; exportPreviewBitmap = null
-                announce("Export cancelled"); root.performHapticFeedback(HapticFeedbackConstants.CONFIRM)
-                Toast.makeText(this@EditorActivity, "Export cancelled.", Toast.LENGTH_SHORT).show()
+                setMessage("Cancelling export and cleaning temporary files…")
+                announce("Cancelling export")
             }
             show()
         }
