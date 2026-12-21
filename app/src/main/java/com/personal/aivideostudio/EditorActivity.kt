@@ -1096,8 +1096,16 @@ class EditorActivity : Activity() {
                 }
                 val speedPair = if (isVideo && playbackSpeed != 1f && !audioMuted && hasSourceAudio) {
                     Effects.createExperimentalSpeedChangingEffect(object : SpeedProvider {
-                        override fun getSpeed(timeUs: Long) = playbackSpeed.coerceIn(0.25f, 4f)
-                        override fun getNextSpeedChangeTimeUs(timeUs: Long) = C.TIME_UNSET
+                        override fun getSpeed(timeUs: Long):Float {
+                            val base=playbackSpeed.coerceIn(0.25f,4f)
+                            val curve=toolSettings.optString("speed.speed_curve","None")
+                            val phase=((timeUs/1_000_000L)%4L).toInt()
+                            val factor=when(curve){"Montage"->if(phase%2==0)1.8f else 0.65f;"Hero"->when(phase){0->0.45f;1,2->1f;else->0.55f};"Jump Cut"->if(phase%2==0)2.2f else 0.8f;else->1f}
+                            return (base*factor).coerceIn(0.25f,4f)
+                        }
+                        override fun getNextSpeedChangeTimeUs(timeUs: Long):Long {
+                            return if(toolSettings.optString("speed.speed_curve","None")=="None")C.TIME_UNSET else ((timeUs/1_000_000L)+1L)*1_000_000L
+                        }
                     })
                 } else null
                 if (speedPair != null) segmentEffects.add(speedPair.second)
