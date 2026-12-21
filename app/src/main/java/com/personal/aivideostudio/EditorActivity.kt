@@ -367,7 +367,7 @@ class EditorActivity : Activity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         ExportDiagnostics.install(this)
-        ExportDiagnostics.capturePreviousProcessExit(this)
+        val previousProcessFailureDetected = ExportDiagnostics.capturePreviousProcessExit(this)
         window.statusBarColor = bg
         window.navigationBarColor = bg
         WindowCompat.setDecorFitsSystemWindows(window, false)
@@ -389,6 +389,16 @@ class EditorActivity : Activity() {
             ins
         }
         render()
+        if (previousProcessFailureDetected) {
+            root.post {
+                if (!isFinishing && !isDestroyed) {
+                    showExportErrorSheet(
+                        "Previous app failure detected",
+                        "Android recorded an earlier app crash, native failure, ANR or low-memory exit. The system details were added to export_crash_log.txt."
+                    )
+                }
+            }
+        }
     }
 
     private fun render() {
