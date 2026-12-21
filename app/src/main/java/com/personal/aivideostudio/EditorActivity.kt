@@ -182,6 +182,9 @@ class EditorActivity : Activity() {
     private var playbackSpeed = 1f
     private var audioVolume = 1f
     private var voiceVolume = 1f
+    private var audioStartMs = 0L
+    private var voiceStartMs = 0L
+    private var voiceRecordingStartMs = 0L
     private var audioMuted = false
     private var aspectRatio = "9:16"
     private var exportResolution = "1080p"
