@@ -16,7 +16,10 @@ internal object ExportDiagnostics {
     @Volatile private var installed = false
     @Volatile private var exportContext: String = "Export settings: unavailable"
 
-    fun setExportContext(value: String) { exportContext = value.take(4000) }
+    fun setExportContext(context: Context, value: String) {
+        exportContext = value.take(4000)
+        runCatching { File(context.filesDir, "export_context.txt").writeText(exportContext) }
+    }
 
     @Synchronized
     fun install(context: Context) {
@@ -44,6 +47,8 @@ internal object ExportDiagnostics {
         val stamp = SimpleDateFormat("yyyy-MM-dd HH:mm:ss.SSS Z", Locale.US).format(Date())
         val memory = runCatching { (context.getSystemService(Context.ACTIVITY_SERVICE) as ActivityManager).let { info -> ActivityManager.MemoryInfo().also { info.getMemoryInfo(it) } } }.getOrNull()
         val storage = runCatching { StatFs(context.filesDir.absolutePath) }.getOrNull()
+        val persistedExportContext = runCatching { File(context.filesDir, "export_context.txt").takeIf { it.exists() }?.readText() }.getOrNull()
+            ?: exportContext
         val report = buildString {
             appendLine("Vision Craft Studio export diagnostic")
             appendLine("Time: $stamp")
@@ -56,7 +61,7 @@ internal object ExportDiagnostics {
             appendLine("Available RAM: ${memory?.availMem ?: -1} bytes")
             appendLine("Low RAM device: ${memory?.lowMemory ?: false}")
             appendLine("Available storage: ${storage?.availableBytes ?: -1} bytes")
-            appendLine(exportContext)
+            appendLine(persistedExportContext)
             appendLine("App: ${runCatching { context.packageManager.getPackageInfo(context.packageName, 0).versionName }.getOrNull()}")
             appendLine()
             append(trace)
@@ -97,6 +102,8 @@ internal object ExportDiagnostics {
                 appendLine("Last PSS: ${exit.pss} kB")
                 appendLine("Last RSS: ${exit.rss} kB")
                 appendLine("Exit status: ${exit.status}")
+                val savedContext = runCatching { File(context.filesDir, "export_context.txt").takeIf { it.exists() }?.readText() }.getOrNull()
+                if (!savedContext.isNullOrBlank()) appendLine("Last export settings: $savedContext")
                 if (trace.isNotBlank()) {
                     appendLine("System trace (Base64; Android native tombstone/ANR trace):")
                     appendLine(trace)
