@@ -22,6 +22,14 @@ jobs:
           distribution: temurin
           java-version: '17'
 
+      - name: Set up Gradle
+        uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.9'
+
+      - name: Run unit tests before release
+        run: gradle --no-daemon :app:testDebugUnitTest
+
       - name: Validate release signing secrets
         env:
           KEYSTORE_BASE64: ${{ secrets.VCS_RELEASE_KEYSTORE_BASE64 }}
@@ -50,8 +58,15 @@ jobs:
           VCS_RELEASE_KEY_PASSWORD: ${{ secrets.VCS_RELEASE_KEY_PASSWORD }}
         run: gradle --no-daemon :app:assembleRelease
 
+      - name: Verify APK and generate checksum
+        run: |
+          test -s app/build/outputs/apk/release/app-release.apk
+          sha256sum app/build/outputs/apk/release/app-release.apk > app/build/outputs/apk/release/app-release.apk.sha256
+
       - name: Publish APK to GitHub Release
         uses: softprops/action-gh-release@v2
         with:
-          files: app/build/outputs/apk/release/app-release.apk
+          files: |
+            app/build/outputs/apk/release/app-release.apk
+            app/build/outputs/apk/release/app-release.apk.sha256
           generate_release_notes: true
