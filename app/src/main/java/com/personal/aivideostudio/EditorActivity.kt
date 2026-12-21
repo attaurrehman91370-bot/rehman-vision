@@ -691,14 +691,17 @@ class EditorActivity : Activity() {
             isFocusableInTouchMode=true
             descendantFocusability=ViewGroup.FOCUS_AFTER_DESCENDANTS
             importantForAccessibility=View.IMPORTANT_FOR_ACCESSIBILITY_YES
-            contentDescription=name + " editing controls"
             addView(panel)
         }
         attachSheetToEditor()
+        sheet?.let { ViewCompat.setAccessibilityPaneTitle(it, "$name tool controls") }
         val header = panel.getChildAt(0) as? ViewGroup
         val firstControl = header?.getChildAt(0) ?: panel.getChildAt(0)
-        firstControl?.requestFocus()
-        firstControl?.sendAccessibilityEvent(android.view.accessibility.AccessibilityEvent.TYPE_VIEW_FOCUSED)
+        firstControl?.post {
+            firstControl.requestFocus()
+            firstControl.sendAccessibilityEvent(android.view.accessibility.AccessibilityEvent.TYPE_VIEW_ACCESSIBILITY_FOCUSED)
+        }
+        panel.announceForAccessibility("$name controls opened. Swipe right to read the available functions.")
     }
 
     private fun settingKey(tool:String,name:String)=tool.lowercase().replace(" ","_")+"."+name.lowercase().replace(" ","_").replace("/","_")
@@ -2289,14 +2292,17 @@ class EditorActivity : Activity() {
             isFocusableInTouchMode = true
             descendantFocusability = ViewGroup.FOCUS_AFTER_DESCENDANTS
             importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_YES
-            contentDescription = "Keyframe editing controls"
             addView(p)
         }
         attachSheetToEditor()
+        sheet?.let { ViewCompat.setAccessibilityPaneTitle(it, "Keyframe tool controls") }
         val header = p.getChildAt(0) as? ViewGroup
         val firstControl = header?.getChildAt(0) ?: p.getChildAt(0)
-        firstControl?.requestFocus()
-        firstControl?.sendAccessibilityEvent(android.view.accessibility.AccessibilityEvent.TYPE_VIEW_FOCUSED)
+        firstControl?.post {
+            firstControl.requestFocus()
+            firstControl.sendAccessibilityEvent(android.view.accessibility.AccessibilityEvent.TYPE_VIEW_ACCESSIBILITY_FOCUSED)
+        }
+        p.announceForAccessibility("Keyframe controls opened. Swipe right to read the available functions.")
     }
 
     private fun control(name:String,value:Int,unit:String,min:Int,max:Int,change:(Int)->Unit):View {
