@@ -4,6 +4,8 @@ import android.app.Activity
 import android.Manifest
 import android.content.pm.PackageManager
 import android.media.MediaRecorder
+import android.media.MediaMuxer
+import java.nio.ByteBuffer
 import android.speech.SpeechRecognizer
 import android.speech.RecognizerIntent
 import android.speech.RecognitionListener
@@ -197,7 +199,7 @@ class EditorActivity : Activity() {
     data class Frame(val time: Long, val zoom: Int, val x: Int, val y: Int, val rotation: Int, val opacity: Int, val easing: String)
     data class ClipTrim(val startMs: Int, val endMs: Int)
     data class State(val zoom: Int, val x: Int, val y: Int, val rotation: Int, val opacity: Int, val time: Long, val easing: String, val frames: List<Frame>, val trimStart: Int, val trimEnd: Int, val speed: Float, val volume: Float, val muted: Boolean, val audio: String?, val overlay: String?, val text: String, val textSize: Int, val ratio: String, val filter: String, val fx: String, val brightness: Int, val contrast: Int, val saturation: Int, val splits: List<Long>, val voice: String?, val resolution: String, val voiceVol: Float, val clipTrims: Map<String, ClipTrim>, val clipSplits: Map<String, List<Long>>, val settingsJson: String)
-    companion object { const val EXTRA_PROJECT_ID = "project_id"; const val EXTRA_PROJECT_TITLE = "project_title"; const val EXTRA_MEDIA_URIS = "media_uris"; private const val REQUEST_AUDIO = 4101; private const val REQUEST_OVERLAY = 4102; private const val REQUEST_VOICE = 4103 }
+    companion object { const val EXTRA_PROJECT_ID = "project_id"; const val EXTRA_PROJECT_TITLE = "project_title"; const val EXTRA_MEDIA_URIS = "media_uris"; private const val REQUEST_AUDIO = 4101; private const val REQUEST_OVERLAY = 4102; private const val REQUEST_VOICE = 4103; private const val REQUEST_REPLACE = 4105 }
     private val bg = 0xff0c0c0f.toInt()
     private val tile = 0xff17171c.toInt()
 
@@ -601,7 +603,7 @@ class EditorActivity : Activity() {
         fun pick(t:String,vararg values:String){panel.addView(choiceControl(t,settingKey(name,t),values.toList()))}
         fun toggle(t:String){panel.addView(toggleControl(t,settingKey(name,t)))}
         when(name){
-            "Edit"->{pick("Animation","None","Fade","Slide","Zoom","Pop","Typewriter");num("Animation Duration",500,0,5000,"ms",listOf(100,250,500));pick("Transform","None","Rotate 90°","Rotate 180°","Flip H","Flip V","Mirror");panel.addView(button("Move Clip Left","Move clip earlier"){movePreviewClip(currentPreviewIndex,-1)},lp(-1,dp(48)));panel.addView(button("Move Clip Right","Move clip later"){movePreviewClip(currentPreviewIndex,1)},lp(-1,dp(48)))}
+            "Edit"->{pick("Animation","None","Fade","Slide","Zoom","Pop","Typewriter");num("Animation Duration",500,0,5000,"ms",listOf(100,250,500));pick("Transform","None","Rotate 90°","Rotate 180°","Flip H","Flip V","Mirror");panel.addView(button("Move Clip Left","Move clip earlier"){movePreviewClip(currentPreviewIndex,-1)},lp(-1,dp(48)));panel.addView(button("Move Clip Right","Move clip later"){movePreviewClip(currentPreviewIndex,1)},lp(-1,dp(48)));panel.addView(button("Replace Clip","Replace selected timeline clip"){chooseFile("video/*,image/*",REQUEST_REPLACE)},lp(-1,dp(48)));panel.addView(button("Duplicate Clip","Duplicate selected clip"){if(previewMediaUris.isNotEmpty()){saveSnapshot();val a=previewMediaUris.toMutableList();a.add(currentPreviewIndex+1,a[currentPreviewIndex]);previewMediaUris=a;savedMediaOrder=a.map{it.toString()};currentPreviewIndex++;saveDraft();render();announce("Clip duplicated.")}},lp(-1,dp(48)));panel.addView(button("Freeze Frame","Create a still image from current video frame"){freezeCurrentFrame()},lp(-1,dp(48)));panel.addView(button("Extract Audio","Extract selected video audio to SFX track"){extractSelectedAudio()},lp(-1,dp(48)));panel.addView(button("Delete Clip","Delete selected timeline clip"){deleteSelectedClip()},lp(-1,dp(48)));pick("Crop","Fit","Fill","Center")}
             "Audio"->{num("Volume",100,0,200,"%",listOf(1,5,10));num("Fade In",0,0,30,"s",listOf(1,5,10));num("Fade Out",0,0,30,"s",listOf(1,5,10));num("Pitch",0,-12,12,"st",listOf(1,2,4));toggle("Mute");toggle("Auto Ducking");toggle("Noise Reduction");panel.addView(button(if(isVoiceRecording) "Stop and Save Voiceover" else "Record Voiceover","Record voiceover with countdown and microphone level meter"){if(isVoiceRecording)stopVoiceRecording() else requestVoiceRecording()},lp(-1,dp(48)));panel.addView(ProgressBar(this,null,android.R.attr.progressBarStyleHorizontal).also{recordingMeter=it;it.max=32767;it.progress=0},lp(-1,dp(18)));panel.addView(label(if(isVoiceRecording)"Recording voiceover…" else "Microphone level appears while recording",11,Color.LTGRAY));pick("Quick SFX","Whoosh","Pop","Boom","Click","Ambient")}
             "Text"->{num("Text Size",22,8,120,"sp",listOf(1,5,10));num("Letter Spacing",0,-20,100,"",listOf(1,5,10));num("Line Spacing",100,50,300,"%",listOf(1,5,10));num("Outline",0,0,20,"px",listOf(1,2,5));num("Shadow",0,0,30,"px",listOf(1,2,5));num("Glow",0,0,30,"px",listOf(1,2,5));num("Background Opacity",0,0,100,"%",listOf(1,5,10));num("Corner Radius",0,0,60,"dp",listOf(1,5,10));pick("Font","Noto Sans","Noto Nastaliq Urdu","System");pick("Direction","RTL","LTR");pick("Alignment","Start","Center","End");pick("Text Animation","None","Fade","Slide","Typewriter","Pop");panel.addView(button("Auto Captions (Urdu)","Recognize Urdu speech and add editable captions"){startAutoCaptions()},lp(-1,dp(48)));panel.addView(button("Edit Caption Text","Edit current caption text"){editCaptionText()},lp(-1,dp(48)));panel.addView(button("Export Captions as SRT","Show SRT captions"){saveCaptionsAsSrt()},lp(-1,dp(48)))}
             "Overlay"->{num("Opacity",100,0,100,"%",listOf(1,5,10));num("Mask Feather",0,0,100,"px",listOf(1,5,10));pick("Blend Mode","Normal","Screen","Overlay","Multiply");pick("Mask","None","Circle","Rectangle","Linear");toggle("Remove Background");toggle("Chroma Key");pick("Sticker","None","Star","Heart","Fire","Sparkle")}
@@ -613,6 +615,38 @@ class EditorActivity : Activity() {
         }
     }
 
+
+    private fun deleteSelectedClip(){
+        if(previewMediaUris.size<=1){announce("At least one source clip must remain.");return}
+        saveSnapshot();val a=previewMediaUris.toMutableList();a.removeAt(currentPreviewIndex);previewMediaUris=a;currentPreviewIndex=currentPreviewIndex.coerceAtMost(a.lastIndex);savedMediaOrder=a.map{it.toString()};saveDraft();render();announce("Clip deleted.")
+    }
+    private fun freezeCurrentFrame(){
+        val uri=previewMediaUris.getOrNull(currentPreviewIndex)?:return
+        runCatching{
+            val retriever=MediaMetadataRetriever()
+            val bitmap=try{retriever.setDataSource(this,uri);retriever.getFrameAtTime((videoView?.currentPosition?:0).toLong()*1000,MediaMetadataRetriever.OPTION_CLOSEST_SYNC)}finally{retriever.release()}
+            if(bitmap==null){announce("Could not capture this frame.");return}
+            val file=File(cacheDir,"freeze-${System.currentTimeMillis()}.jpg")
+            FileOutputStream(file).use{bitmap.compress(Bitmap.CompressFormat.JPEG,94,it)}
+            saveSnapshot();val frozen=FileProvider.getUriForFile(this,"${packageName}.fileprovider",file);val a=previewMediaUris.toMutableList();a.add(currentPreviewIndex+1,frozen);previewMediaUris=a;savedMediaOrder=a.map{it.toString()};currentPreviewIndex++;saveDraft();render();announce("Freeze frame inserted as a still clip.")
+        }.onFailure{announce("Freeze frame failed: "+(it.message?:"unknown error"))}
+    }
+    private fun extractSelectedAudio(){
+        val uri=previewMediaUris.getOrNull(currentPreviewIndex)?:return
+        val file=File(cacheDir,"extracted-audio-${System.currentTimeMillis()}.m4a")
+        var extractor:MediaExtractor?=null;var muxer:MediaMuxer?=null
+        runCatching{
+            extractor=MediaExtractor().apply{setDataSource(this@EditorActivity,uri,null)}
+            val ex=extractor?:throw IllegalStateException("Could not read selected clip")
+            val index=(0 until ex.trackCount).firstOrNull{ex.getTrackFormat(it).getString(MediaFormat.KEY_MIME)?.startsWith("audio/")==true}?:throw IllegalStateException("Selected clip has no audio track")
+            ex.selectTrack(index);muxer=MediaMuxer(file.absolutePath,MediaMuxer.OutputFormat.MUXER_OUTPUT_MPEG_4)
+            val track=muxer!!.addTrack(ex.getTrackFormat(index));muxer!!.start()
+            val buffer=ByteBuffer.allocate(1024*1024);val info=MediaMuxer.BufferInfo()
+            while(true){buffer.clear();val size=ex.readSampleData(buffer,0);if(size<0)break;info.offset=0;info.size=size;info.presentationTimeUs=ex.sampleTime;info.flags=ex.sampleFlags;muxer!!.writeSampleData(track,buffer,info);ex.advance()}
+            muxer!!.stop();saveSnapshot();audioTargetTrack="SFX/Voiceover";voiceUri=FileProvider.getUriForFile(this,"${packageName}.fileprovider",file).toString();prepareAudioTrack(Uri.parse(voiceUri),true);saveDraft();announce("Audio extracted to SFX and Voiceover track.")
+        }.onFailure{announce("Audio extraction failed: "+(it.message?:"unknown error"))}
+        runCatching{muxer?.release()};runCatching{extractor?.release()}
+    }
     private fun generateSfx(name:String){
         val rate=44100;val seconds=when(name){"Ambient"->2.5;"Whoosh"->1.2;"Boom"->1.4;else->0.45};val count=(rate*seconds).toInt()
         val file=File(cacheDir,"sfx-${name.lowercase()}-${System.currentTimeMillis()}.wav")
@@ -1137,6 +1171,7 @@ class EditorActivity : Activity() {
                 saveDraft();audioTargetTrack="SFX/Voiceover";openTool("Audio")
             }
             REQUEST_OVERLAY -> { overlayUri=uri.toString();saveDraft();updatePreviewOverlays();openTool("Overlay") }
+            REQUEST_REPLACE -> { if(previewMediaUris.isNotEmpty()){saveSnapshot();val items=previewMediaUris.toMutableList();items[currentPreviewIndex]=uri;previewMediaUris=items;savedMediaOrder=items.map{it.toString()};saveDraft();render();announce("Selected clip replaced.")} }
         }
     }
 
