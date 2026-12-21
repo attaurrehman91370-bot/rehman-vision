@@ -692,8 +692,12 @@ class EditorActivity : Activity() {
                         return@button
                     }
                     saveSnapshot()
-                    if (selectedSplits.none { kotlin.math.abs(it-localPlayhead)<80 }) selectedSplits.add(localPlayhead)
-                    selectedSplits.sort();saveDraft();announce("Split marker added to selected clip");openTool("Split")
+                    val added = selectedSplits.none { kotlin.math.abs(it-localPlayhead)<80 }
+                    if (added) selectedSplits.add(localPlayhead)
+                    selectedSplits.sort()
+                    saveDraft()
+                    announce(if (added) "Split marker added to selected clip" else "A split marker already exists near the playhead")
+                    openTool("Split")
                 },lp(-1,dp(48)))
                 panel.addView(button("Remove Nearest Split","Remove closest split from selected clip") {
                     if (selectedUri == null || contentResolver.getType(Uri.parse(selectedUri))?.startsWith("video/") != true) {
@@ -701,7 +705,7 @@ class EditorActivity : Activity() {
                         return@button
                     }
                     val n=selectedSplits.minByOrNull { kotlin.math.abs(it-localPlayhead) }
-                    if(n!=null){saveSnapshot();selectedSplits.remove(n);saveDraft();openTool("Split")}else announce("No split markers on this clip")
+                    if(n!=null){saveSnapshot();selectedSplits.remove(n);saveDraft();announce("Split marker removed from selected clip");openTool("Split")}else announce("No split markers on this clip")
                 },lp(-1,dp(48)))
                 panel.addView(label("Split markers: " + selectedSplits.joinToString { clock(it) },11,Color.LTGRAY))
                 panel.addView(label("Split markers are stored per clip and applied during export.",11,Color.LTGRAY))
