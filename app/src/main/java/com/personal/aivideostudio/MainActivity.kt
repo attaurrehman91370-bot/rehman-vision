@@ -1089,7 +1089,10 @@ class MainActivity : ComponentActivity() {
 
     private fun settingsToggle(title: String, key: String, default: Boolean): View {
         val enabled = settingsPrefs.getBoolean(key, default)
-        return settingsButton((if (enabled) "On  ·  " else "Off  ·  ") + title, "Toggle $title") {
+        return settingsButton(
+            (if (enabled) "On  ·  " else "Off  ·  ") + title,
+            "$title, currently ${if (enabled) "on" else "off"}. Activate to toggle."
+        ) {
             if (key == "notifications.updates" && !enabled && Build.VERSION.SDK_INT >= 33 && checkSelfPermission(android.Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) {
                 notificationPermissionLauncher.launch(android.Manifest.permission.POST_NOTIFICATIONS)
                 return@settingsButton
