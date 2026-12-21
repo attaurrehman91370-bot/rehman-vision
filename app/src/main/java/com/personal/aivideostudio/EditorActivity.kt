@@ -39,6 +39,7 @@ class EditorActivity : Activity() {
             if (video != null && video.isPlaying) {
                 playhead = video.currentPosition.toLong()
                 timeLabel?.text = clock(playhead)
+                applyInterpolatedTransform()
                 playbackHandler.postDelayed(this, 250L)
             }
         }
@@ -257,7 +258,7 @@ class EditorActivity : Activity() {
         saveDraft();announce("$e interpolation selected")
     }
     private fun split(){ saveSnapshot(); announce("Split point marked at "+clock(playhead)+". Media clip splitting requires an imported source clip.") ; window.decorView.performHapticFeedback(HapticFeedbackConstants.LONG_PRESS) }
-    private fun move(delta:Long){ playhead=(playhead+delta).coerceAtLeast(0);videoView?.seekTo(playhead.toInt());timeLabel?.text=clock(playhead);saveDraft();announce("Playhead "+clock(playhead)) }
+    private fun move(delta:Long){ playhead=(playhead+delta).coerceAtLeast(0);videoView?.seekTo(playhead.toInt());timeLabel?.text=clock(playhead);applyInterpolatedTransform();saveDraft();announce("Playhead "+clock(playhead)) }
     private fun attachMediaPreview(): Boolean {
         val existingVideo = videoView
         if (existingVideo != null) {
@@ -296,6 +297,36 @@ class EditorActivity : Activity() {
         playButton?.text = if (video.isPlaying) "Ⅱ" else "▶"
         playButton?.contentDescription = if (video.isPlaying) "Pause preview" else "Play preview"
         announce(if (video.isPlaying) "Preview playing" else "Preview paused")
+    }
+
+    private fun applyInterpolatedTransform() {
+        if (frames.isEmpty()) {
+            applyTransform()
+            return
+        }
+        val before = frames.lastOrNull { it.time <= playhead }
+        val after = frames.firstOrNull { it.time >= playhead }
+        if (before != null && after != null && after.time > before.time) {
+            var t = (playhead - before.time).toFloat() / (after.time - before.time).toFloat()
+            t = when (before.easing) {
+                "Ease In" -> t * t
+                "Ease Out" -> 1f - (1f - t) * (1f - t)
+                else -> t
+            }.coerceIn(0f, 1f)
+            scale = (before.zoom + (after.zoom - before.zoom) * t).toInt()
+            xPos = (before.x + (after.x - before.x) * t).toInt()
+            yPos = (before.y + (after.y - before.y) * t).toInt()
+            rotation = (before.rotation + (after.rotation - before.rotation) * t).toInt()
+            opacity = (before.opacity + (after.opacity - before.opacity) * t).toInt()
+        } else {
+            val frame = before ?: after ?: return
+            scale = frame.zoom
+            xPos = frame.x
+            yPos = frame.y
+            rotation = frame.rotation
+            opacity = frame.opacity
+        }
+        applyTransform()
     }
 
     private fun applyTransform(){ if(::preview.isInitialized){preview.scaleX=scale/100f;preview.scaleY=scale/100f;preview.rotation=rotation.toFloat();preview.alpha=opacity/100f;preview.translationX=dp(xPos).toFloat();preview.translationY=dp(yPos).toFloat()} }
