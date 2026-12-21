@@ -160,6 +160,14 @@ class EditorActivity : Activity() {
     private var canvasContainer: FrameLayout? = null
     private var videoView: VideoView? = null
     private var imagePreviewView: ImageView? = null
+    private var processedPreviewView: ImageView? = null
+    private var previewFrameGeneration = 0
+    private var previewFrameDecodePending = false
+    private var previewFrameRetriever: MediaMetadataRetriever? = null
+    private var previewFrameRetrieverUri: String? = null
+    private var previewBlendOverlayBitmap: Bitmap? = null
+    private var previewBlendOverlayStamp: String? = null
+    private val previewFrameExecutor = Executors.newSingleThreadExecutor()
     private var videoPlayer: MediaPlayer? = null
     private var audioPlayer: MediaPlayer? = null
     private var voicePlayer: MediaPlayer? = null
@@ -234,7 +242,12 @@ class EditorActivity : Activity() {
         override fun run() {
             if (!previewPlaying) return
             val video = videoView
-            if (video?.isPlaying == true) {
+            if (processedPreviewView != null) {
+                val elapsedTimeline = (android.os.SystemClock.elapsedRealtime() - imagePreviewStartedAt).coerceAtLeast(0L)
+                if (elapsedTimeline >= clipDurationMs(currentPreviewIndex)) { advancePreviewMedia(); return }
+                playhead = imagePreviewBaseTime + elapsedTimeline
+                requestProcessedPreviewFrame(processedPreviewSourceTimeMs())
+            } else if (video?.isPlaying == true) {
                 val firstVideo = previewMediaUris.take(currentPreviewIndex).none { contentResolver.getType(it)?.startsWith("video/") == true }
                 if (firstVideo && trimEndMs > trimStartMs && video.currentPosition >= trimEndMs) {
                     video.pause()
@@ -629,7 +642,17 @@ class EditorActivity : Activity() {
             "edit.crop" -> { imagePreviewView?.scaleType=when(value as? String){"Fill"->ImageView.ScaleType.CENTER_CROP;"Center"->ImageView.ScaleType.CENTER;else->ImageView.ScaleType.FIT_CENTER} }
         }
         saveDraft()
-        updatePreviewOverlays()
+        if (key == "edit.reverse_clip" || key == "overlay.blend_mode") {
+            displayPreviewMedia(currentPreviewIndex, previewPlaying)
+        } else {
+            if (key.startsWith("overlay.")) {
+                previewBlendOverlayStamp = null
+                previewBlendOverlayBitmap?.let { if (!it.isRecycled) it.recycle() }
+                previewBlendOverlayBitmap = null
+            }
+            updatePreviewOverlays()
+            if (processedPreviewView != null) requestProcessedPreviewFrame(processedPreviewSourceTimeMs())
+        }
     }
     private fun previewTransition(name:String){
         val view=canvasContainer?:return
@@ -1196,7 +1219,7 @@ class EditorActivity : Activity() {
             val removeBg = toolSettings.optBoolean("overlay.remove_background", false)
             val bitmap = if (removeBg && backgroundRemovalUri == raw) backgroundRemovedBitmap else runCatching { contentResolver.openInputStream(Uri.parse(raw))?.use { android.graphics.BitmapFactory.decodeStream(it,null,android.graphics.BitmapFactory.Options().apply{inSampleSize=4}) } }.getOrNull()
             if (removeBg && backgroundRemovedBitmap == null) ensureBackgroundRemoved(raw)
-            if(bitmap!=null) (canvasContainer ?: preview).addView(ImageView(this).apply {
+            if(bitmap!=null && !(processedPreviewView != null && toolSettings.optString("overlay.blend_mode","Normal") != "Normal")) (canvasContainer ?: preview).addView(ImageView(this).apply {
                 setImageBitmap(applyOverlayMask(if(!removeBg && toolSettings.optBoolean("overlay.chroma_key",false))applyGreenScreenKey(bitmap) else bitmap))
                 alpha=toolSettings.optInt("overlay.opacity",opacity).coerceIn(0,100)/100f
                 scaleType=ImageView.ScaleType.FIT_CENTER;contentDescription="Overlay image"
@@ -1279,7 +1302,8 @@ class EditorActivity : Activity() {
         target.removeAllViews()
         overlayVideoView?.stopPlayback();overlayVideoView=null
         videoView?.let { (it.parent as? ViewGroup)?.removeView(it);target.addView(it,FrameLayout.LayoutParams(-1,-1)) }
-        if (videoView == null) imagePreviewView?.let { target.addView(it, FrameLayout.LayoutParams(-1, -1)) }
+        if (processedPreviewView != null) target.addView(processedPreviewView, FrameLayout.LayoutParams(-1, -1))
+        else if (videoView == null) imagePreviewView?.let { target.addView(it, FrameLayout.LayoutParams(-1, -1)) }
         addPreviewOverlays()
         applyAspectRatio()
         preview.contentDescription="Video preview. Ratio "+aspectRatio+". Filter "+filterPreset+". Effect "+fxPreset
@@ -2064,7 +2088,11 @@ class EditorActivity : Activity() {
         val lower = currentClipTimelineStartMs
         val upper = lower + clipDurationMs(currentPreviewIndex).coerceAtLeast(1L)
         playhead = (playhead + delta).coerceIn(lower, upper)
-        if (videoView != null && imagePreviewView == null) {
+        if (processedPreviewView != null) {
+            imagePreviewBaseTime = playhead
+            imagePreviewStartedAt = android.os.SystemClock.elapsedRealtime()
+            requestProcessedPreviewFrame(processedPreviewSourceTimeMs())
+        } else if (videoView != null && imagePreviewView == null) {
             val sourceOffset = ((playhead - lower) * playbackSpeed.coerceIn(0.2f, 8f)).toLong()
             videoView?.seekTo((currentPreviewSourceStartMs + sourceOffset).toInt())
         } else if (imagePreviewView != null) {
@@ -2188,66 +2216,132 @@ class EditorActivity : Activity() {
         return displayPreviewMedia(currentPreviewIndex, false, false)
     }
 
+    private fun requiresProcessedPreview(uri: Uri): Boolean {
+        if (!(contentResolver.getType(uri) ?: "").startsWith("video/")) return false
+        val reverse = toolSettings.optBoolean("edit.reverse_clip", false)
+        val blend = toolSettings.optString("overlay.blend_mode", "Normal")
+        val imageOverlay = overlayUri?.let { raw -> (contentResolver.getType(Uri.parse(raw)) ?: "").startsWith("image/") } == true
+        return reverse || (blend != "Normal" && imageOverlay)
+    }
+    private fun processedPreviewSourceTimeMs(): Long {
+        val localTimelineMs = (playhead - currentClipTimelineStartMs).coerceAtLeast(0L)
+        val sourceOffsetMs = (localTimelineMs * playbackSpeed.coerceIn(0.2f, 8f)).toLong()
+        return if (toolSettings.optBoolean("edit.reverse_clip", false))
+            (currentPreviewSourceEndMs - 1L - sourceOffsetMs).coerceAtLeast(currentPreviewSourceStartMs)
+        else (currentPreviewSourceStartMs + sourceOffsetMs).coerceAtMost((currentPreviewSourceEndMs - 1L).coerceAtLeast(currentPreviewSourceStartMs))
+    }
+    private fun previewBlendOverlay(): Bitmap? {
+        val raw = overlayUri ?: return null
+        if (toolSettings.optString("overlay.blend_mode", "Normal") == "Normal" || !(contentResolver.getType(Uri.parse(raw)) ?: "").startsWith("image/")) return null
+        val stamp = listOf(raw, toolSettings.optBoolean("overlay.remove_background", false), toolSettings.optBoolean("overlay.chroma_key", false), toolSettings.optString("overlay.mask", "None"), toolSettings.optInt("overlay.mask_feather", 0), backgroundRemovalUri == raw).joinToString("|")
+        if (previewBlendOverlayStamp == stamp) return previewBlendOverlayBitmap
+        previewBlendOverlayBitmap?.let { if (!it.isRecycled) it.recycle() }
+        previewBlendOverlayBitmap = null
+        previewBlendOverlayStamp = stamp
+        val removeBackground = toolSettings.optBoolean("overlay.remove_background", false)
+        val source = if (removeBackground && backgroundRemovalUri == raw) backgroundRemovedBitmap else runCatching {
+            contentResolver.openInputStream(Uri.parse(raw))?.use { BitmapFactory.decodeStream(it, null, BitmapFactory.Options().apply { inSampleSize = 2 }) }
+        }.getOrNull() ?: return null
+        val keyed = if (!removeBackground && toolSettings.optBoolean("overlay.chroma_key", false)) applyGreenScreenKey(source) else source
+        previewBlendOverlayBitmap = applyOverlayMask(keyed)
+        return previewBlendOverlayBitmap
+    }
+    private fun requestProcessedPreviewFrame(sourceTimeMs: Long) {
+        val uri = previewMediaUris.getOrNull(currentPreviewIndex) ?: return
+        val view = processedPreviewView ?: return
+        if (previewFrameDecodePending) return
+        previewFrameDecodePending = true
+        val generation = previewFrameGeneration
+        val blendMode = toolSettings.optString("overlay.blend_mode", "Normal")
+        val opacityValue = toolSettings.optInt("overlay.opacity", opacity).coerceIn(0, 100)
+        previewFrameExecutor.execute {
+            var frame: Bitmap? = null
+            try {
+                val raw = uri.toString()
+                if (previewFrameRetrieverUri != raw || previewFrameRetriever == null) {
+                    runCatching { previewFrameRetriever?.release() }
+                    previewFrameRetriever = MediaMetadataRetriever().also { it.setDataSource(this, uri) }
+                    previewFrameRetrieverUri = raw
+                }
+                frame = previewFrameRetriever?.getFrameAtTime(sourceTimeMs.coerceAtLeast(0L) * 1000L, MediaMetadataRetriever.OPTION_CLOSEST)
+                if (frame != null && blendMode != "Normal") {
+                    val overlay = previewBlendOverlay()
+                    val mode = when (blendMode) { "Screen" -> PorterDuff.Mode.SCREEN; "Overlay" -> PorterDuff.Mode.OVERLAY; "Multiply" -> PorterDuff.Mode.MULTIPLY; else -> null }
+                    if (overlay != null && mode != null) {
+                        val w = (frame!!.width * 0.45f).toInt().coerceAtLeast(1)
+                        val h = (frame!!.height * 0.45f).toInt().coerceAtLeast(1)
+                        val scaled = Bitmap.createScaledBitmap(overlay, w, h, true)
+                        val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply { alpha = opacityValue * 255 / 100; xfermode = PorterDuffXfermode(mode) }
+                        Canvas(frame!!).drawBitmap(scaled, frame!!.width * 0.65f - w / 2f, frame!!.height * 0.65f - h / 2f, paint)
+                        paint.xfermode = null
+                        if (scaled !== overlay) scaled.recycle()
+                    }
+                }
+            } catch (_: Exception) { frame?.recycle(); frame = null }
+            val result = frame
+            runOnUiThread {
+                previewFrameDecodePending = false
+                if (generation == previewFrameGeneration && processedPreviewView === view && result != null && !isFinishing) view.setImageBitmap(result)
+                else result?.recycle()
+            }
+        }
+    }
     private fun displayPreviewMedia(index: Int, autoplay: Boolean, refreshOverlays: Boolean = true): Boolean {
         if (index !in previewMediaUris.indices) return false
         val uri = previewMediaUris[index]
         val type = contentResolver.getType(uri) ?: return false
         val target = canvasContainer ?: preview
+        previewFrameGeneration++
+        previewFrameDecodePending = false
         videoView?.pause()
         target.removeAllViews()
         imagePreviewView = null
-        if (type.startsWith("video/")) {
+        processedPreviewView = null
+        if (type.startsWith("video/") && requiresProcessedPreview(uri)) {
+            videoView?.stopPlayback(); videoView = null; videoPlayer = null
+            val trim = clipTrimFor(index)
+            currentPreviewSourceStartMs = trim.startMs.toLong()
+            currentPreviewSourceEndMs = trim.endMs.toLong()
+            processedPreviewView = ImageView(this).apply {
+                scaleType = ImageView.ScaleType.FIT_CENTER
+                contentDescription = "Processed video preview with reverse and image blend effects"
+            }
+            target.addView(processedPreviewView, FrameLayout.LayoutParams(-1, -1))
+            imagePreviewBaseTime = playhead.coerceAtLeast(currentClipTimelineStartMs)
+            imagePreviewStartedAt = android.os.SystemClock.elapsedRealtime()
+            requestProcessedPreviewFrame(processedPreviewSourceTimeMs())
+            if (autoplay && previewPlaying) startPreviewAudio()
+        } else if (type.startsWith("video/")) {
             val playerView = videoView ?: VideoView(this).also { videoView = it }
             (playerView.parent as? ViewGroup)?.removeView(playerView)
             playerView.setVideoURI(uri)
             playerView.setOnPreparedListener { mp ->
-                mp.isLooping = false
-                videoPlayer = mp
+                mp.isLooping = false; videoPlayer = mp
                 mp.setVolume(if (audioMuted) 0f else 1f, if (audioMuted) 0f else 1f)
                 val duration = mp.duration.coerceAtLeast(1)
-                val firstVideo = previewMediaUris.take(index).none { contentResolver.getType(it)?.startsWith("video/") == true }
-                val clipTrim = clipTrimFor(index, duration.toLong())
-                currentPreviewSourceStartMs = clipTrim.startMs.toLong()
-                currentPreviewSourceEndMs = clipTrim.endMs.toLong()
-                val startAt = clipTrim.startMs
+                val trim = clipTrimFor(index, duration.toLong())
+                currentPreviewSourceStartMs = trim.startMs.toLong(); currentPreviewSourceEndMs = trim.endMs.toLong()
+                val offset = ((playhead - currentClipTimelineStartMs).coerceAtLeast(0L) * playbackSpeed.coerceIn(0.2f, 8f)).toLong()
+                val startAt = (trim.startMs.toLong() + offset).coerceAtMost((trim.endMs - 1).toLong()).toInt()
                 playerView.seekTo(startAt.coerceIn(0, duration - 1))
                 runCatching { mp.playbackParams = PlaybackParams().setSpeed(playbackSpeed) }
-                if (autoplay && previewPlaying) {
-                    playerView.start()
-                    startPreviewAudio()
-                }
+                if (autoplay && previewPlaying) { playerView.start(); startPreviewAudio() }
             }
             playerView.setOnCompletionListener { advancePreviewMedia() }
             playerView.contentDescription = "Video clip ${index + 1} of ${previewMediaUris.size}"
             target.addView(playerView, FrameLayout.LayoutParams(-1, -1))
         } else if (type.startsWith("image/")) {
             videoView?.stopPlayback()
-            val bitmap = runCatching {
-                contentResolver.openInputStream(uri)?.use { stream ->
-                    android.graphics.BitmapFactory.decodeStream(stream, null, android.graphics.BitmapFactory.Options().apply { inSampleSize = 4 })
-                }
-            }.getOrNull() ?: return false
-            imagePreviewView = ImageView(this).apply {
-                setImageBitmap(bitmap)
-                scaleType = ImageView.ScaleType.FIT_CENTER
-                contentDescription = "Image clip ${index + 1} of ${previewMediaUris.size}"
-            }
+            val bitmap = runCatching { contentResolver.openInputStream(uri)?.use { BitmapFactory.decodeStream(it, null, BitmapFactory.Options().apply { inSampleSize = 4 }) } }.getOrNull() ?: return false
+            imagePreviewView = ImageView(this).apply { setImageBitmap(bitmap); scaleType = ImageView.ScaleType.FIT_CENTER; contentDescription = "Image clip ${index + 1} of ${previewMediaUris.size}" }
             target.addView(imagePreviewView, FrameLayout.LayoutParams(-1, -1))
             currentPreviewSourceStartMs = 0L
-            if (autoplay && previewPlaying) {
-                imagePreviewBaseTime = playhead
-                imagePreviewStartedAt = android.os.SystemClock.elapsedRealtime()
-            }
+            if (autoplay && previewPlaying) { imagePreviewBaseTime = playhead; imagePreviewStartedAt = android.os.SystemClock.elapsedRealtime() }
         } else return false
-        if (refreshOverlays) {
-            addPreviewOverlays()
-            applyAspectRatio()
-            applyTransform()
-        }
+        if (refreshOverlays) { addPreviewOverlays(); applyAspectRatio(); applyTransform() }
         if (autoplay && previewPlaying) playbackHandler.post(playbackTicker)
         return true
     }
-
     private fun advancePreviewMedia() {
         playbackHandler.removeCallbacks(playbackTicker)
         val next = currentPreviewIndex + 1
@@ -2317,7 +2411,11 @@ class EditorActivity : Activity() {
             playbackHandler.removeCallbacks(playbackTicker)
         } else {
             previewPlaying = true
-            if (imagePreviewView != null) {
+            if (processedPreviewView != null) {
+                imagePreviewBaseTime = playhead
+                imagePreviewStartedAt = android.os.SystemClock.elapsedRealtime()
+                startPreviewAudio()
+            } else if (imagePreviewView != null) {
                 imagePreviewBaseTime = playhead
                 imagePreviewStartedAt = android.os.SystemClock.elapsedRealtime()
                 startPreviewAudio()
@@ -2530,6 +2628,6 @@ class EditorActivity : Activity() {
     private fun clock(ms:Long)=String.format("%02d:%02d.%03d",ms/60000,(ms/1000)%60,ms%1000)
     private fun announce(s:String){if(getSharedPreferences("vcs_settings",MODE_PRIVATE).getBoolean("accessibility.announcements",true))root.announceForAccessibility(s)}
     override fun onPause(){cancelVoiceCountdown();if(isVoiceRecording)stopVoiceRecording(false);previewPlaying=false;playbackHandler.removeCallbacks(playbackTicker);videoView?.pause();audioPlayer?.pause();voicePlayer?.pause();sfxPlayer?.pause();playButton?.text="▶";playButton?.contentDescription="Play preview";saveDraft();super.onPause()}
-    override fun onDestroy(){backgroundRemovalExecutor.shutdownNow();cancelVoiceCountdown();if(isVoiceRecording)stopVoiceRecording(false);shakeAnimator?.cancel();playbackHandler.removeCallbacks(playbackTicker);exportProgressHandler.removeCallbacks(exportProgressTask);videoView?.stopPlayback();videoView=null;audioPlayer?.release();audioPlayer=null;voicePlayer?.release();voicePlayer=null;sfxPlayer?.release();sfxPlayer=null;runCatching{recordingNoiseSuppressor?.release()};recordingNoiseSuppressor=null;runCatching{voiceRecorder?.release()};voiceRecorder=null;speechRecognizer?.destroy();speechRecognizer=null;recordingHandler.removeCallbacksAndMessages(null);if(selfieSegmenterLazy.isInitialized())runCatching{selfieSegmenter.close()};backgroundRemovedBitmap?.recycle();super.onDestroy()}
+    override fun onDestroy(){backgroundRemovalExecutor.shutdownNow();previewFrameExecutor.shutdownNow();runCatching{previewFrameRetriever?.release()};previewFrameRetriever=null;previewBlendOverlayBitmap?.let{if(!it.isRecycled)it.recycle()};previewBlendOverlayBitmap=null;cancelVoiceCountdown();if(isVoiceRecording)stopVoiceRecording(false);shakeAnimator?.cancel();playbackHandler.removeCallbacks(playbackTicker);exportProgressHandler.removeCallbacks(exportProgressTask);videoView?.stopPlayback();videoView=null;audioPlayer?.release();audioPlayer=null;voicePlayer?.release();voicePlayer=null;sfxPlayer?.release();sfxPlayer=null;runCatching{recordingNoiseSuppressor?.release()};recordingNoiseSuppressor=null;runCatching{voiceRecorder?.release()};voiceRecorder=null;speechRecognizer?.destroy();speechRecognizer=null;recordingHandler.removeCallbacksAndMessages(null);if(selfieSegmenterLazy.isInitialized())runCatching{selfieSegmenter.close()};backgroundRemovedBitmap?.recycle();super.onDestroy()}
     override fun onBackPressed(){if(sheet!=null)closeSheet()else{saveDraft();super.onBackPressed()}}
 }
