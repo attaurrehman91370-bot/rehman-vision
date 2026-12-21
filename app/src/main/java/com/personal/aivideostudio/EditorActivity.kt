@@ -1005,6 +1005,7 @@ class EditorActivity : Activity() {
     }
 
     private fun prepareAudioTrack(uri: Uri, isVoice: Boolean) {
+        if (isVoice) voiceDurationMs = 0L
         runCatching {
             val player = MediaPlayer().apply {
                 setDataSource(this@EditorActivity, uri)
