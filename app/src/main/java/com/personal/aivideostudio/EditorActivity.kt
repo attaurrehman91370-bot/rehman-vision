@@ -572,6 +572,8 @@ class EditorActivity : Activity() {
             "adjust.contrast" -> contrast = value as? Int ?: contrast
             "adjust.saturation" -> saturation = value as? Int ?: saturation
             "adjust.exposure" -> brightness = ((value as? Int ?: 0)+toolSettings.optInt("adjust.brightness",0)).coerceIn(-100,100)
+            "adjust.vignette" -> if((value as? Int ?: 0)>0)fxPreset="Vignette"
+            "adjust.fade" -> if((value as? Int ?: 0)>0)fxPreset="Fade"
             "edit.transform" -> applyClipTransform(value as? String ?: "None")
             "edit.crop" -> { imagePreviewView?.scaleType=when(value as? String){"Fill"->ImageView.ScaleType.CENTER_CROP;"Center"->ImageView.ScaleType.CENTER;else->ImageView.ScaleType.FIT_CENTER} }
         }
@@ -809,7 +811,7 @@ class EditorActivity : Activity() {
         flashOverlay = null
         shakeAnimator?.cancel();shakeAnimator=null
         if(fxPreset=="Shake"&&canvasContainer!=null){shakeAnimator=ObjectAnimator.ofFloat(canvasContainer,View.TRANSLATION_X,-dp(4).toFloat(),dp(4).toFloat()).apply{duration=90;repeatMode=android.animation.ValueAnimator.REVERSE;repeatCount=android.animation.ValueAnimator.INFINITE;start()}}
-        if(Build.VERSION.SDK_INT>=31)canvasContainer?.setRenderEffect(if(fxPreset=="Blur")RenderEffect.createBlurEffect(7f,7f,Shader.TileMode.CLAMP) else null)
+        if(Build.VERSION.SDK_INT>=31){val bgBlur=when(toolSettings.optString("ratio.canvas_background","")){"Blur Low"->3f;"Blur Medium"->7f;"Blur High"->12f;else->0f};val radius=if(fxPreset=="Blur")maxOf(7f,bgBlur)else bgBlur;canvasContainer?.setRenderEffect(if(radius>0f)RenderEffect.createBlurEffect(radius,radius,Shader.TileMode.CLAMP)else null)}
         overlayUri?.let { raw ->
             val overlayType=contentResolver.getType(Uri.parse(raw))?: ""
             if(overlayType.startsWith("video/")){
@@ -852,6 +854,11 @@ class EditorActivity : Activity() {
             flashOverlay = View(this).apply { setBackgroundColor(Color.WHITE); alpha = 0f; isClickable = false }
             (canvasContainer ?: preview).addView(flashOverlay, FrameLayout.LayoutParams(-1, -1))
         }
+        val temperature=toolSettings.optInt("adjust.temperature",0);if(temperature!=0)(canvasContainer?:preview).addView(View(this).apply{setBackgroundColor(if(temperature>0)0xffff6b00.toInt() else 0xff287bff.toInt());alpha=kotlin.math.abs(temperature)/500f},FrameLayout.LayoutParams(-1,-1))
+        val tintAdjust=toolSettings.optInt("adjust.tint",0);if(tintAdjust!=0)(canvasContainer?:preview).addView(View(this).apply{setBackgroundColor(if(tintAdjust>0)0xffcc22aa.toInt() else 0xff22aa55.toInt());alpha=kotlin.math.abs(tintAdjust)/500f},FrameLayout.LayoutParams(-1,-1))
+        val highlights=toolSettings.optInt("adjust.highlights",0);if(highlights>0)(canvasContainer?:preview).addView(View(this).apply{setBackgroundColor(Color.WHITE);alpha=highlights/500f},FrameLayout.LayoutParams(-1,-1))
+        val shadows=toolSettings.optInt("adjust.shadows",0);if(shadows<0)(canvasContainer?:preview).addView(View(this).apply{setBackgroundColor(Color.BLACK);alpha=kotlin.math.abs(shadows)/500f},FrameLayout.LayoutParams(-1,-1))
+        val adjustVignette=toolSettings.optInt("adjust.vignette",0);if(adjustVignette>0)fxPreset="Vignette"
         if(brightness!=0) (canvasContainer ?: preview).addView(View(this).apply {
             setBackgroundColor(if(brightness>0)Color.WHITE else Color.BLACK);alpha=kotlin.math.abs(brightness)/300f
         },FrameLayout.LayoutParams(-1,-1))
