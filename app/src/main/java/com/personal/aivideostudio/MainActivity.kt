@@ -1,6 +1,7 @@
 package com.personal.aivideostudio
 
 import android.app.AlertDialog
+import android.content.Context
 import android.content.Intent
 import android.content.res.ColorStateList
 import android.graphics.BitmapFactory
@@ -51,6 +52,10 @@ import java.util.zip.ZipEntry
 import java.util.zip.ZipOutputStream
 
 class MainActivity : ComponentActivity() {
+    override fun attachBaseContext(newBase: Context) {
+        super.attachBaseContext(AppLocale.wrap(newBase))
+    }
+
 
     private enum class Screen { HOME, EDITOR, SETTINGS }
     private enum class Tab { PROJECTS, RECENT }
@@ -860,7 +865,7 @@ class MainActivity : ComponentActivity() {
             AlertDialog.Builder(this).setTitle("App Language").setSingleChoiceItems(options, if (language == "English") 0 else 1) { dialog, which ->
                 settingsPrefs.edit().putString("language", options[which]).apply()
                 dialog.dismiss()
-                render()
+                recreate()
                 AccessibilityHelper.announce(root, "Language set to " + options[which])
             }.setNegativeButton(R.string.cancel, null).show()
         }, LinearLayout.LayoutParams(MATCH, dp(48)))
