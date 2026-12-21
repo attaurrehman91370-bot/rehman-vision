@@ -210,6 +210,7 @@ class EditorActivity : Activity() {
     private var exportFrameRate = 30
     private var exportQuality = "High"
     private var exportCodec = "H.264 Compatible"
+    private var preferSoftwareEncoder = false
     @Volatile private var isExporting = false
     private var exportStartedAtMs = 0L
     private var lastAnnouncedExportMilestone = 0
@@ -1609,10 +1610,10 @@ class EditorActivity : Activity() {
             values.forEach { value -> row.addView(Button(this@EditorActivity).apply { text = if (selected() == value) "✓ $value" else value; isAllCaps = false; minHeight = dp(48); minWidth = dp(48); contentDescription = "$title: $value"; setTextColor(Color.WHITE); setBackgroundColor(if (selected() == value) 0xff303039.toInt() else 0xff17171c.toInt()); setOnClickListener { choose(value); for (i in 0 until row.childCount) (row.getChildAt(i) as Button).text = if (values[i] == selected()) "✓ ${values[i]}" else values[i]; refreshSummary() } }, LinearLayout.LayoutParams(0, dp(48), 1f)) }
             panel.addView(row)
         }
-        optionRow("Resolution", listOf("720p", "1080p", "4K"), { exportResolution }) { exportResolution = it; exportBitrateOverride = 0 }
-        optionRow("Frame rate", listOf("24fps", "30fps", "60fps"), { "${exportFrameRate}fps" }) { exportFrameRate = it.removeSuffix("fps").toInt(); exportBitrateOverride = 0 }
-        optionRow("Quality", listOf("Standard", "High", "Maximum"), { exportQuality }) { exportQuality = it; exportBitrateOverride = 0 }
-        optionRow("Codec", listOf("H.264 Compatible", "H.265/HEVC"), { exportCodec }) { exportCodec = it; exportBitrateOverride = 0 }
+        optionRow("Resolution", listOf("720p", "1080p", "4K"), { exportResolution }) { exportResolution = it; exportBitrateOverride = 0; preferSoftwareEncoder = false }
+        optionRow("Frame rate", listOf("24fps", "30fps", "60fps"), { "${exportFrameRate}fps" }) { exportFrameRate = it.removeSuffix("fps").toInt(); exportBitrateOverride = 0; preferSoftwareEncoder = false }
+        optionRow("Quality", listOf("Standard", "High", "Maximum"), { exportQuality }) { exportQuality = it; exportBitrateOverride = 0; preferSoftwareEncoder = false }
+        optionRow("Codec", listOf("H.264 Compatible", "H.265/HEVC"), { exportCodec }) { exportCodec = it; exportBitrateOverride = 0; preferSoftwareEncoder = false }
         val bitrateRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
         val bitrateValue = TextView(this).apply { textSize = 15f; setTextColor(Color.WHITE); gravity = Gravity.CENTER; contentDescription = "Custom bitrate" }
         fun refreshBitrateLabel() {
@@ -1819,12 +1820,12 @@ class EditorActivity : Activity() {
         val dialog = AlertDialog.Builder(this).setTitle(title).setView(panel).setNegativeButton("Close", null).create()
         panel.addView(button("Retry 1080p · 30fps · H.264 (8 Mbps)", "Retry export using 1080p, 30 frames per second and 8 megabits per second") {
             dialog.dismiss()
-            exportResolution = "1080p"; exportFrameRate = 30; exportQuality = "Standard"; exportCodec = "H.264 Compatible"; exportBitrateOverride = 8_000_000
+            exportResolution = "1080p"; exportFrameRate = 30; exportQuality = "Standard"; exportCodec = "H.264 Compatible"; exportBitrateOverride = 8_000_000; preferSoftwareEncoder = false
             saveDraft(); exportProject()
         }, lp(-1, dp(52)))
-        panel.addView(button("Retry Safe Mode · 720p · 4 Mbps", "Retry export using 720p, 30 frames per second and 4 megabits per second") {
+        panel.addView(button("Retry Safe Mode · 720p · 4 Mbps", "Retry export using 720p, 30 frames per second, 4 megabits per second and prefer software H.264 encoder when available") {
             dialog.dismiss()
-            exportResolution = "720p"; exportFrameRate = 30; exportQuality = "Standard"; exportCodec = "H.264 Compatible"; exportBitrateOverride = 4_000_000
+            exportResolution = "720p"; exportFrameRate = 30; exportQuality = "Standard"; exportCodec = "H.264 Compatible"; exportBitrateOverride = 4_000_000; preferSoftwareEncoder = true
             saveDraft(); exportProject()
         }, lp(-1, dp(52)))
         panel.addView(button("View Error Log", "View the full export diagnostic log") { showExportLog() }, lp(-1, dp(52)))
@@ -2469,7 +2470,7 @@ class EditorActivity : Activity() {
                         root.performHapticFeedback(HapticFeedbackConstants.CONFIRM)
                         if (pendingSafeRetry) {
                             pendingSafeRetry = false
-                            exportResolution = "720p"; exportFrameRate = 30; exportQuality = "Standard"
+                            exportResolution = "720p"; exportFrameRate = 30; exportQuality = "Standard"; exportCodec = "H.264 Compatible"; exportBitrateOverride = 4_000_000; preferSoftwareEncoder = true
                             saveDraft()
                             exportProgressHandler.postDelayed({ if (!isFinishing && !isExporting) exportProject() }, 350L)
                         }
@@ -2493,10 +2494,20 @@ class EditorActivity : Activity() {
             check(Looper.myLooper() == Looper.getMainLooper()) { "Media3 Transformer must be created and started on the main looper." }
             releasePreviewDecodersForExport()
             val targetBitrate = exportBitrate()
-            val encoderFactory = DefaultEncoderFactory.Builder(this)
+            val encoderBuilder = DefaultEncoderFactory.Builder(this)
                 .setRequestedVideoEncoderSettings(VideoEncoderSettings.Builder().setBitrate(targetBitrate).build())
                 .setEnableFallback(true)
-                .build()
+            if (preferSoftwareEncoder && exportCodec == "H.264 Compatible") {
+                encoderBuilder.setVideoEncoderSelector(androidx.media3.transformer.EncoderSelector { mimeType ->
+                    val encoders = androidx.media3.transformer.EncoderUtil.getSupportedEncoders(mimeType)
+                    val softwareEncoders = encoders.filterNot {
+                        androidx.media3.transformer.EncoderUtil.isHardwareAccelerated(it, mimeType)
+                    }
+                    if (softwareEncoders.isNotEmpty()) com.google.common.collect.ImmutableList.copyOf(softwareEncoders)
+                    else androidx.media3.transformer.EncoderSelector.DEFAULT.selectEncoderInfos(mimeType)
+                })
+            }
+            val encoderFactory = encoderBuilder.build()
             activeTransformer = Transformer.Builder(this)
                 .setVideoMimeType(selectedVideoMimeType)
                 .setAudioMimeType(MimeTypes.AUDIO_AAC)
