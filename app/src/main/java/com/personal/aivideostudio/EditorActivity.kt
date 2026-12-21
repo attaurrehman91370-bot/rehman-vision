@@ -576,6 +576,7 @@ class EditorActivity : Activity() {
             return
         }
         val videoItems = mutableListOf<EditedMediaItem>()
+        var videoTotalDurationMs = 0L
         mediaSources.forEachIndexed { mediaIndex, raw ->
             val uri = Uri.parse(raw)
             val isVideo = contentResolver.getType(uri)?.startsWith("video/") == true
@@ -610,6 +611,7 @@ class EditorActivity : Activity() {
                 } else {
                     mediaBuilder.setImageDurationMs(((segmentEnd - segmentStart) / playbackSpeed.coerceIn(0.25f, 4f)).toLong().coerceAtLeast(500L))
                 }
+                videoTotalDurationMs += if (isVideo) ((segmentEnd - segmentStart) / playbackSpeed.coerceIn(0.25f, 4f)).toLong() else ((segmentEnd - segmentStart) / playbackSpeed.coerceIn(0.25f, 4f)).toLong()
                 val segmentEffects = videoEffects.toMutableList()
                 segmentEffects.add(object : MatrixTransformation {
                     override fun getMatrix(presentationTimeUs: Long): Matrix {
@@ -668,18 +670,31 @@ class EditorActivity : Activity() {
             return
         }
         val videoSequence = EditedMediaItemSequence.Builder(videoItems).build()
-        val composition = if (!audioUri.isNullOrBlank()) {
-            val musicItem = EditedMediaItem.Builder(MediaItem.fromUri(Uri.parse(audioUri!!)))
+        val sequences = mutableListOf(videoSequence)
+        fun buildAudioSequence(rawUri: String, looping: Boolean): EditedMediaItemSequence {
+            val audioMediaBuilder = MediaItem.Builder().setUri(Uri.parse(rawUri))
+            if (videoTotalDurationMs > 0L) {
+                audioMediaBuilder.setClippingConfiguration(
+                    MediaItem.ClippingConfiguration.Builder()
+                        .setStartPositionMs(0)
+                        .setEndPositionMs(videoTotalDurationMs)
+                        .build()
+                )
+            }
+            val gain = if (audioMuted) 0f else audioVolume.coerceIn(0f, 1f)
+            val processor = ChannelMixingAudioProcessor().apply {
+                putChannelMixingMatrix(ChannelMixingMatrix.create(1, 1).scaleBy(gain))
+                putChannelMixingMatrix(ChannelMixingMatrix.create(2, 2).scaleBy(gain))
+            }
+            val audioItem = EditedMediaItem.Builder(audioMediaBuilder.build())
                 .setRemoveVideo(true)
-                .setEffects(Effects(listOf(ChannelMixingAudioProcessor().apply {
-                    val gain = if (audioMuted) 0f else audioVolume.coerceIn(0f, 1f)
-                    putChannelMixingMatrix(ChannelMixingMatrix.create(1, 1).scaleBy(gain))
-                    putChannelMixingMatrix(ChannelMixingMatrix.create(2, 2).scaleBy(gain))
-                }), emptyList()))
+                .setEffects(Effects(listOf(processor), emptyList()))
                 .build()
-            val musicSequence = EditedMediaItemSequence.Builder(musicItem).setIsLooping(true).build()
-            Composition.Builder(videoSequence, musicSequence).build()
-        } else Composition.Builder(videoSequence).build()
+            return EditedMediaItemSequence.Builder(audioItem).setIsLooping(looping).build()
+        }
+        if (!audioUri.isNullOrBlank()) sequences.add(buildAudioSequence(audioUri!!, true))
+        if (!voiceUri.isNullOrBlank()) sequences.add(buildAudioSequence(voiceUri!!, false))
+        val composition = Composition.Builder(sequences).build()
 
         exportDialog = ProgressDialog(this).apply {
             setTitle("Exporting video")
