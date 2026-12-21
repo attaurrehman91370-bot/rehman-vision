@@ -923,7 +923,7 @@ class EditorActivity : Activity() {
         box.addView(steps,lp(-1,dp(50)));return box
     }
     private fun choiceControl(title:String,key:String,options:List<String>):View{
-        val group=LinearLayout(this).apply{orientation=LinearLayout.VERTICAL};group.addView(label(title,12,Color.WHITE),lp(-1,dp(24)));val row=LinearLayout(this).apply{gravity=Gravity.CENTER_VERTICAL}
+        val group=LinearLayout(this).apply{orientation=LinearLayout.VERTICAL;contentDescription=title+" options"};group.addView(label(title,12,Color.WHITE).apply{contentDescription=title+" options";isFocusable=true;importantForAccessibility=View.IMPORTANT_FOR_ACCESSIBILITY_YES},lp(-1,dp(28)));val row=LinearLayout(this).apply{gravity=Gravity.CENTER_VERTICAL}
         options.forEach{v->
             val selected = toolSettings.optString(key,options.first()) == v
             val optionButton = button(if(selected)"✓ "+v else v,"Choose "+title+" "+v){putSetting(key,v);if(key=="audio.quick_sfx")generateSfx(v);if(key=="fx.transition")previewTransition(v);announce(title+" "+v+" selected");openTool(activeToolName)}.apply {
