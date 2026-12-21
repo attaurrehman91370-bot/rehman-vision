@@ -1556,7 +1556,7 @@ class EditorActivity : Activity() {
                 (0 until captionArray.length()).mapNotNull { index -> captionArray.optJSONObject(index)?.let { it.optLong("startMs") to it.optLong("endMs") } }
             } else if (duckMusic) listOf(0L to videoTotalDurationMs) else emptyList()
             if (fadeInMs > 0L || fadeOutMs > 0L || duckIntervals.isNotEmpty() || duckMusic) {
-                processors.add(FadeEnvelopeProcessor(fadeInMs, fadeOutMs, videoTotalDurationMs, duckIntervals, if (duckMusic) 0.28f else 1f))
+                processors.add(FadeEnvelopeProcessor(fadeInMs, fadeOutMs, remainingDurationMs, duckIntervals, if (duckMusic) 0.28f else 1f))
             }
             val pitchSemitones = toolSettings.optInt("audio.pitch", 0).coerceIn(-12, 12)
             if (pitchSemitones != 0) {
@@ -1569,7 +1569,7 @@ class EditorActivity : Activity() {
                 .setEffects(Effects(processors, emptyList()))
                 .build()
             val sequenceBuilder = if (offsetMs > 0L) {
-                val silenceItem = EditedMediaItem.Builder(MediaItem.fromUri(createSilenceWav(offsetMs).toUri())).setRemoveVideo(true).build()
+                val silenceItem = EditedMediaItem.Builder(MediaItem.fromUri(Uri.fromFile(createSilenceWav(offsetMs)))).setRemoveVideo(true).build()
                 EditedMediaItemSequence.Builder(silenceItem).addItem(audioItem)
             } else {
                 EditedMediaItemSequence.Builder(audioItem)
