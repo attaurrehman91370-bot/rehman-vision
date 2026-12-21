@@ -858,7 +858,8 @@ class EditorActivity : Activity() {
                 if (options.outWidth > 0 && options.outHeight > 0) sourceRatio = options.outWidth.toFloat() / options.outHeight.toFloat()
             }
         }
-        val bitmap = Bitmap.createBitmap(outputWidth, outputHeight, Bitmap.Config.ARGB_8888)
+        if (kotlin.math.abs(sourceRatio - outputRatio) < 0.005f) return null
+        val bitmap = Bitmap.createBitmap(outputWidth, outputHeight, Bitmap.Config.RGB_565)
         val canvas = Canvas(bitmap)
         val fill = when (backgroundName) {
             "White" -> Color.WHITE
@@ -1654,8 +1655,19 @@ class EditorActivity : Activity() {
             announce("No exportable media selected.")
             return
         }
-        val estimatedDurationMs = mediaSources.sumOf { mediaDurationMs(Uri.parse(it)).coerceAtLeast(1000L) }.coerceAtLeast(5000L)
-        val estimatedBytes = (estimatedDurationMs * exportBitrate().toLong() / 8000L * 1.12f).toLong()
+        val firstVideoIndexForEstimate = mediaSources.indexOf(sourceVideo)
+        val speedForEstimate = playbackSpeed.coerceIn(0.2f, 8f)
+        val estimatedDurationMs = mediaSources.mapIndexed { index, raw ->
+            val uri = Uri.parse(raw)
+            val sourceDuration = mediaDurationMs(uri).coerceAtLeast(1L)
+            val savedTrim = clipTrims[raw]
+            val start = savedTrim?.startMs?.toLong()
+                ?: if (index == firstVideoIndexForEstimate) trimStartMs.toLong().coerceAtLeast(0L) else 0L
+            val end = savedTrim?.endMs?.takeIf { it > 0 }?.toLong()
+                ?: if (index == firstVideoIndexForEstimate && trimEndMs > start) trimEndMs.toLong() else sourceDuration
+            ((end.coerceIn(start + 1L, sourceDuration) - start.coerceAtLeast(0L)) / speedForEstimate).toLong().coerceAtLeast(1L)
+        }.sum().coerceAtLeast(1000L)
+        val estimatedBytes = (estimatedDurationMs * exportBitrate().toLong() / 8000L * 1.12).toLong()
         val availableBytes = android.os.StatFs(filesDir.absolutePath).availableBytes
         if (!storageWarningConfirmed && availableBytes < estimatedBytes * 2L) {
             AlertDialog.Builder(this).setTitle("Low storage space").setMessage("Available: ${availableBytes / 1048576L} MB. Estimated export: ${estimatedBytes / 1048576L} MB. Free space below 2x the estimate may cause export failure.").setNegativeButton("Cancel", null).setPositiveButton("Continue") { _, _ -> storageWarningConfirmed = true; exportProject() }.show()
@@ -1833,22 +1845,15 @@ class EditorActivity : Activity() {
             }
         } else null
         val videoItems = mutableListOf<EditedMediaItem>()
+        val exportAudioTrackCache = mutableMapOf<String, Boolean>()
+        val exportCanvasOverlayCache = mutableMapOf<String, androidx.media3.effect.TextureOverlay?>()
         var videoTotalDurationMs = 0L
         var sequenceOffsetMs = 0L
         mediaSources.forEachIndexed { mediaIndex, raw ->
             val uri = Uri.parse(raw)
             val isVideo = contentResolver.getType(uri)?.startsWith("video/") == true
             val useFramePipeline = isVideo && (reverseClip || (overlayBlendBitmap != null && overlayBlendMode != "Normal"))
-            val duration = if (isVideo) {
-                if (raw == sourceVideo) firstVideoDuration else runCatching {
-                    MediaMetadataRetriever().let { retriever ->
-                        try {
-                            retriever.setDataSource(this, uri)
-                            retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_DURATION)?.toLongOrNull() ?: 5000L
-                        } finally { retriever.release() }
-                    }
-                }.getOrDefault(5000L)
-            } else 5000L
+            val duration = if (isVideo) mediaDurationMs(uri).coerceAtLeast(1L) else imagePreviewDurationMs
             val savedTrim = clipTrims[raw]
             val isFirstVideo = mediaIndex == mediaSources.indexOf(sourceVideo)
             val clipStart = (savedTrim?.startMs?.toLong() ?: if (isFirstVideo) firstClipStart else 0L).coerceIn(0L, duration.coerceAtLeast(2L) - 1L)
@@ -1858,7 +1863,7 @@ class EditorActivity : Activity() {
             val clipSplitPoints = clipSplits[raw] ?: if (raw == sourceVideo) splitMarkers else emptyList()
             val splitPoints = if (isVideo) clipSplitPoints.filter { it > clipStart && it < clipEnd }.distinct().sorted() else emptyList()
             val boundaries = (listOf(clipStart) + splitPoints + listOf(clipEnd)).distinct().sorted()
-            val hasSourceAudio = isVideo && hasAudioTrack(uri)
+            val hasSourceAudio = isVideo && exportAudioTrackCache.getOrPut(raw) { hasAudioTrack(uri) }
             for (segmentIndex in 0 until boundaries.size - 1) {
                 val segmentStart = boundaries[segmentIndex]
                 val segmentEnd = boundaries[segmentIndex + 1]
@@ -1925,7 +1930,10 @@ class EditorActivity : Activity() {
                     val sharpY = if (sourceRatio > ratio) ratio / sourceRatio else 1f
                     segmentEffects.add(GaussianBlurWithFrameOverlaid(sigma, sharpX.coerceIn(0.05f,1f), sharpY.coerceIn(0.05f,1f)))
                 } else {
-                    buildCanvasBarsOverlay(uri, ratio, outputWidth, outputHeight)?.let { segmentEffects.add(OverlayEffect(listOf(it))) }
+                    if (!exportCanvasOverlayCache.containsKey(raw)) {
+                        exportCanvasOverlayCache[raw] = buildCanvasBarsOverlay(uri, ratio, outputWidth, outputHeight)
+                    }
+                    exportCanvasOverlayCache[raw]?.let { segmentEffects.add(OverlayEffect(listOf(it))) }
                 }
                 if (overlays.isNotEmpty()) segmentEffects.add(OverlayEffect(overlays))
                 segmentEffects.add(OverlayEffect(listOf(object : BitmapOverlay() {
