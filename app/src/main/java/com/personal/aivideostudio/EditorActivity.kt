@@ -1744,12 +1744,19 @@ class EditorActivity : Activity() {
                     }
                 }
                 override fun onError(composition: Composition, exportResult: ExportResult, exportException: ExportException) {
-                    val wasCancelled = ExportCoordinator.cancellationRequested
-                    runCatching { ExportDiagnostics.write(this@EditorActivity, "ENCODER SELF-TEST", exportException) }
-                    activeTransformer = null; ExportCoordinator.finish(); ExportService.finish(applicationContext)
-                    restorePreviewDecodersAfterExport(); progress.dismiss(); testImage.delete(); output.delete()
-                    if (wasCancelled) announce("Encoder self-test cancelled.")
-                    else showExportErrorSheet("Encoder test failed", userFacingExportFailure(exportException))
+                    try {
+                        val wasCancelled = ExportCoordinator.cancellationRequested
+                        runCatching { ExportDiagnostics.write(this@EditorActivity, "ENCODER SELF-TEST", exportException) }
+                        activeTransformer = null; ExportCoordinator.finish(); ExportService.finish(applicationContext)
+                        restorePreviewDecodersAfterExport(); progress.dismiss(); testImage.delete(); output.delete()
+                        if (wasCancelled) announce("Encoder self-test cancelled.")
+                        else showExportErrorSheet("Encoder test failed", userFacingExportFailure(exportException))
+                    } catch (failure: Throwable) {
+                        runCatching { ExportDiagnostics.write(this@EditorActivity, "ENCODER SELF-TEST ERROR CALLBACK", failure) }
+                        activeTransformer = null; ExportCoordinator.finish(); ExportService.finish(applicationContext)
+                        restorePreviewDecodersAfterExport()
+                        showExportErrorSheet("Encoder test error handler failed", userFacingExportFailure(failure))
+                    }
                 }
             }
             val transformer = Transformer.Builder(this)
