@@ -580,6 +580,17 @@ class EditorActivity : Activity() {
         saveDraft()
         updatePreviewOverlays()
     }
+    private fun previewTransition(name:String){
+        val view=canvasContainer?:return
+        val duration=(toolSettings.optInt("fx.transition_duration",5)*100L).coerceIn(100L,3000L)
+        view.animate().cancel();view.alpha=1f;view.translationX=0f;view.scaleX=1f;view.scaleY=1f
+        when(name){
+            "Fade","Dissolve"->{view.alpha=0f;view.animate().alpha(1f).setDuration(duration).start()}
+            "Slide"->{view.translationX=dp(80).toFloat();view.animate().translationX(0f).setDuration(duration).start()}
+            "Zoom"->{view.scaleX=.7f;view.scaleY=.7f;view.animate().scaleX(1f).scaleY(1f).setDuration(duration).start()}
+            "Flash"->{flashOverlay?.alpha=1f;flashOverlay?.animate()?.alpha(0f)?.setDuration(duration)?.start()}
+        }
+    }
     private fun applyAudioEnvelope(){
         val duration=previewMediaUris.getOrNull(currentPreviewIndex)?.let{mediaDurationMs(it)}?.toLong()?:0L
         val fadeIn=(toolSettings.optInt("audio.fade_in",0)*1000L).coerceAtLeast(0)
@@ -648,7 +659,7 @@ class EditorActivity : Activity() {
     }
     private fun choiceControl(title:String,key:String,options:List<String>):View{
         val group=LinearLayout(this).apply{orientation=LinearLayout.VERTICAL};group.addView(label(title,12,Color.WHITE),lp(-1,dp(24)));val row=LinearLayout(this).apply{gravity=Gravity.CENTER_VERTICAL}
-        options.forEach{v->row.addView(button(if(toolSettings.optString(key,options.first())==v)"✓ "+v else v,"Choose "+title+" "+v){putSetting(key,v);if(key=="audio.quick_sfx")generateSfx(v);announce(title+" "+v+" selected");openTool(activeToolName)},LinearLayout.LayoutParams(0,dp(48),1f))}
+        options.forEach{v->row.addView(button(if(toolSettings.optString(key,options.first())==v)"✓ "+v else v,"Choose "+title+" "+v){putSetting(key,v);if(key=="audio.quick_sfx")generateSfx(v);if(key=="fx.transition")previewTransition(v);announce(title+" "+v+" selected");openTool(activeToolName)},LinearLayout.LayoutParams(0,dp(48),1f))}
         group.addView(HorizontalScrollView(this).apply{isHorizontalScrollBarEnabled=false;addView(row)},lp(-1,dp(52)));return group
     }
     private fun toggleControl(title:String,key:String):View{val on=toolSettings.optBoolean(key,false);return button((if(on)"ON " else "OFF ")+title,"Toggle "+title){putSetting(key,!toolSettings.optBoolean(key,false));openTool(activeToolName);announce(title+" toggled")}.apply{minHeight=dp(48)}}
