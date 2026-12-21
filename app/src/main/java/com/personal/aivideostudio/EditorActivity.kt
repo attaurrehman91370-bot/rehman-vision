@@ -137,7 +137,7 @@ class EditorActivity : Activity() {
                     advancePreviewMedia()
                     return
                 }
-                playhead = currentClipTimelineStartMs + (video.currentPosition - currentPreviewSourceStartMs).coerceAtLeast(0)
+                playhead = currentClipTimelineStartMs + ((video.currentPosition - currentPreviewSourceStartMs).coerceAtLeast(0) / playbackSpeed.coerceIn(0.25f, 4f)).toLong()
             } else if (imagePreviewView != null) {
                 playhead = imagePreviewBaseTime + (android.os.SystemClock.elapsedRealtime() - imagePreviewStartedAt)
                 if (playhead >= imagePreviewBaseTime + imagePreviewDurationMs) {
@@ -1026,17 +1026,18 @@ class EditorActivity : Activity() {
         saveDraft();announce("$e interpolation selected")
     }
     private fun move(delta:Long){
-        val lower = trimStartMs.toLong().coerceAtLeast(0L)
-        val upper = trimEndMs.takeIf { it > 0 }?.toLong() ?: Long.MAX_VALUE
+        val lower = currentClipTimelineStartMs
+        val upper = lower + clipDurationMs(currentPreviewIndex).coerceAtLeast(1L)
         playhead = (playhead + delta).coerceIn(lower, upper)
-        if (currentPreviewIndex == 0 && videoView != null) {
-            videoView?.seekTo((playhead + currentPreviewSourceStartMs).toInt())
+        if (videoView != null && imagePreviewView == null) {
+            val sourceOffset = ((playhead - lower) * playbackSpeed.coerceIn(0.25f, 4f)).toLong()
+            videoView?.seekTo((currentPreviewSourceStartMs + sourceOffset).toInt())
         } else if (imagePreviewView != null) {
             imagePreviewBaseTime = playhead
             imagePreviewStartedAt = android.os.SystemClock.elapsedRealtime()
         }
-        audioPlayer?.let { runCatching { it.seekTo((playhead - currentClipTimelineStartMs).coerceAtLeast(0).toInt()) } }
-        voicePlayer?.let { runCatching { it.seekTo((playhead - currentClipTimelineStartMs).coerceAtLeast(0).toInt()) } }
+        audioPlayer?.let { runCatching { it.seekTo((playhead - lower).coerceAtLeast(0).toInt()) } }
+        voicePlayer?.let { runCatching { it.seekTo((playhead - lower).coerceAtLeast(0).toInt()) } }
         timeLabel?.text=clock(playhead);applyInterpolatedTransform();applyFadeEffect();saveDraft();announce("Playhead "+clock(playhead))
     }
     private fun mediaDurationMs(uri: Uri): Long {
@@ -1053,7 +1054,12 @@ class EditorActivity : Activity() {
 
     private fun clipTrimFor(index: Int, durationMs: Long = mediaDurationMs(previewMediaUris[index])): ClipTrim {
         val key = previewMediaUris[index].toString()
-        clipTrims[key]?.let { return ClipTrim(it.startMs.coerceIn(0, durationMs.toInt()), it.endMs.coerceIn(it.startMs + 1, durationMs.toInt())) }
+        clipTrims[key]?.let {
+            val maxDuration = durationMs.coerceIn(1L, Int.MAX_VALUE.toLong()).toInt()
+            val start = it.startMs.coerceIn(0, maxDuration - 1)
+            val end = it.endMs.coerceIn(start + 1, maxDuration)
+            return ClipTrim(start, end)
+        }
         val firstVideoIndex = previewMediaUris.indexOfFirst { contentResolver.getType(it)?.startsWith("video/") == true }
         if (index == firstVideoIndex) {
             val start = trimStartMs.coerceIn(0, durationMs.toInt() - 1)
@@ -1080,6 +1086,9 @@ class EditorActivity : Activity() {
         currentPreviewIndex = index
         currentClipTimelineStartMs = (0 until index).sumOf { clipDurationMs(it) }
         playhead = currentClipTimelineStartMs
+        val selectedTrim = clipTrimFor(index)
+        trimStartMs = selectedTrim.startMs
+        trimEndMs = selectedTrim.endMs
         displayPreviewMedia(index, false)
         timeLabel?.text = clock(playhead)
         saveDraft()
