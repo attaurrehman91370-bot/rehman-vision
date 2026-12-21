@@ -17,6 +17,8 @@ import androidx.media3.common.C
 import androidx.media3.common.Effect
 import androidx.media3.common.MediaItem
 import androidx.media3.common.audio.SpeedProvider
+import androidx.media3.common.audio.ChannelMixingAudioProcessor
+import androidx.media3.common.audio.ChannelMixingMatrix
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.effect.BitmapOverlay
 import androidx.media3.effect.Contrast
@@ -28,6 +30,8 @@ import androidx.media3.effect.RgbFilter
 import androidx.media3.effect.ScaleAndRotateTransformation
 import androidx.media3.effect.SpeedChangeEffect
 import androidx.media3.transformer.EditedMediaItem
+import androidx.media3.transformer.EditedMediaItemSequence
+import androidx.media3.transformer.Composition
 import androidx.media3.transformer.Effects
 import androidx.media3.transformer.ExportException
 import androidx.media3.transformer.ExportResult
@@ -456,16 +460,6 @@ class EditorActivity : Activity() {
         val startMs = trimStartMs.coerceAtLeast(0).toLong()
         val durationMs = (videoView?.duration ?: 5000).coerceAtLeast(1)
         val endMs = if (sourceVideo != null) trimEndMs.takeIf { it > startMs && it <= durationMs }?.toLong() ?: durationMs.toLong() else 5000L
-        val mediaBuilder = MediaItem.Builder().setUri(Uri.parse(source))
-        if (sourceVideo != null) {
-            mediaBuilder.setClippingConfiguration(
-                MediaItem.ClippingConfiguration.Builder()
-                    .setStartPositionMs(startMs.coerceAtMost(endMs - 1))
-                    .setEndPositionMs(endMs)
-                    .build()
-            )
-        } else mediaBuilder.setImageDurationMs(5000L)
-
         val videoEffects = mutableListOf<Effect>()
         if (scale != 100 || rotation != 0) {
             videoEffects.add(ScaleAndRotateTransformation.Builder()
@@ -512,18 +506,94 @@ class EditorActivity : Activity() {
             }
             overlays.add(BitmapOverlay.createStaticBitmapOverlay(textBitmap))
         }
+        val tintColor = when (filterPreset) {
+            "Warm" -> 0x33ff8800
+            "Cool" -> 0x330066ff
+            "Sepia" -> 0x33a56a32
+            else -> 0
+        }
+        if (tintColor != 0 || fxPreset == "Warm Glow") {
+            val tintBitmap = Bitmap.createBitmap(1080, 1920, Bitmap.Config.ARGB_8888)
+            Canvas(tintBitmap).drawColor(if (tintColor != 0) tintColor else 0x22ffbb55)
+            overlays.add(BitmapOverlay.createStaticBitmapOverlay(tintBitmap))
+        }
+        if (fxPreset == "Fade" || fxPreset == "Flash") {
+            val fxBitmap = Bitmap.createBitmap(1080, 1920, Bitmap.Config.ARGB_8888)
+            Canvas(fxBitmap).drawColor(if (fxPreset == "Fade") Color.BLACK else Color.WHITE)
+            val clipDurationUs = ((endMs - startMs).coerceAtLeast(1L)) * 1000L
+            val currentFx = fxPreset
+            overlays.add(object : BitmapOverlay() {
+                override fun getBitmap(presentationTimeUs: Long) = fxBitmap
+                override fun getOverlaySettings(presentationTimeUs: Long): OverlaySettings {
+                    val alpha = if (currentFx == "Fade") {
+                        val edge = 500_000L
+                        val progress = minOf(presentationTimeUs.toFloat() / edge, (clipDurationUs - presentationTimeUs).toFloat() / edge).coerceIn(0f, 1f)
+                        1f - progress
+                    } else if ((presentationTimeUs / 250_000L) % 8L == 0L) 0.38f else 0f
+                    return OverlaySettings.Builder().setAlphaScale(alpha).build()
+                }
+            })
+        }
         if (overlays.isNotEmpty()) videoEffects.add(OverlayEffect(overlays))
 
-        val speedPair = if (playbackSpeed != 1f && sourceVideo != null) {
-            Effects.createExperimentalSpeedChangingEffect(object : SpeedProvider {
-                override fun getSpeed(timeUs: Long) = playbackSpeed.coerceIn(0.25f, 4f)
-                override fun getNextSpeedChangeTimeUs(timeUs: Long) = C.TIME_UNSET
-            })
-        } else null
-        val audioProcessors = speedPair?.let { listOf(it.first) }.orEmpty()
-        if (speedPair != null) videoEffects.add(speedPair.second)
-        val editedItem = EditedMediaItem.Builder(mediaBuilder.build())
-            .setEffects(Effects(audioProcessors, videoEffects)).build()
+        val videoItems = mutableListOf<EditedMediaItem>()
+        val boundaries = if (sourceVideo != null) {
+            (listOf(startMs) + splitMarkers.filter { it > startMs && it < endMs }.distinct().sorted() + listOf(endMs))
+                .distinct().sorted()
+        } else listOf(0L, 5000L)
+        for (index in 0 until boundaries.size - 1) {
+            val segmentStart = boundaries[index]
+            val segmentEnd = boundaries[index + 1]
+            if (segmentEnd <= segmentStart) continue
+            val itemBuilder = MediaItem.Builder().setUri(Uri.parse(source))
+            if (sourceVideo != null) {
+                itemBuilder.setClippingConfiguration(
+                    MediaItem.ClippingConfiguration.Builder()
+                        .setStartPositionMs(segmentStart)
+                        .setEndPositionMs(segmentEnd)
+                        .build()
+                )
+            } else itemBuilder.setImageDurationMs(5000L)
+            val segmentEffects = videoEffects.toMutableList()
+            val speedPair = if (playbackSpeed != 1f && sourceVideo != null) {
+                Effects.createExperimentalSpeedChangingEffect(object : SpeedProvider {
+                    override fun getSpeed(timeUs: Long) = playbackSpeed.coerceIn(0.25f, 4f)
+                    override fun getNextSpeedChangeTimeUs(timeUs: Long) = C.TIME_UNSET
+                })
+            } else null
+            val processors = speedPair?.let { listOf(it.first) }.orEmpty()
+            if (speedPair != null) segmentEffects.add(speedPair.second)
+            videoItems.add(
+                EditedMediaItem.Builder(itemBuilder.build())
+                    .setRemoveAudio(audioMuted)
+                    .setEffects(Effects(processors, segmentEffects))
+                    .build()
+            )
+        }
+        if (videoItems.isEmpty()) throw IllegalStateException("The selected trim range contains no video frames.")
+        val videoSequence = EditedMediaItemSequence.Builder(videoItems).build()
+        val composition = if (!audioUri.isNullOrBlank()) {
+            val musicBuilder = MediaItem.Builder().setUri(Uri.parse(audioUri!!))
+            if (sourceVideo != null) {
+                musicBuilder.setClippingConfiguration(
+                    MediaItem.ClippingConfiguration.Builder()
+                        .setStartPositionMs(0)
+                        .setEndPositionMs((endMs - startMs).coerceAtLeast(1L))
+                        .build()
+                )
+            }
+            val musicGain = if (audioMuted) 0f else audioVolume.coerceIn(0f, 1f)
+            val mixer = ChannelMixingAudioProcessor().apply {
+                putChannelMixingMatrix(ChannelMixingMatrix.create(1, 1).scaleBy(musicGain))
+                putChannelMixingMatrix(ChannelMixingMatrix.create(2, 2).scaleBy(musicGain))
+            }
+            val musicItem = EditedMediaItem.Builder(musicBuilder.build())
+                .setRemoveVideo(true)
+                .setEffects(Effects(listOf(mixer), emptyList()))
+                .build()
+            val musicSequence = EditedMediaItemSequence.Builder(musicItem).setIsLooping(true).build()
+            Composition.Builder(videoSequence, musicSequence).build()
+        } else Composition.Builder(videoSequence).build()
 
         exportDialog = ProgressDialog(this).apply {
             setTitle("Exporting video")
@@ -559,7 +629,7 @@ class EditorActivity : Activity() {
         }
         runCatching {
             activeTransformer = Transformer.Builder(this).addListener(listener).build()
-            activeTransformer?.start(editedItem, output.absolutePath)
+            activeTransformer?.start(composition, output.absolutePath)
             exportProgressHandler.post(exportProgressTask)
             announce("Video export started.")
         }.onFailure {
