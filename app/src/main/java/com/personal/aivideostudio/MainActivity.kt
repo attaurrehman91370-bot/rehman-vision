@@ -812,7 +812,7 @@ class MainActivity : ComponentActivity() {
         page.addView(label("Vision Craft Studio  ·  Version " + BuildConfig.VERSION_NAME, 13f, themeSecondaryText(), false))
         page.addView(settingsButton("Check for App Updates", "Check for a newer app version") { checkForAppUpdate() }, LinearLayout.LayoutParams(MATCH, dp(48)).apply { topMargin = dp(6) })
         page.addView(settingsButton("Back", "Return to projects") { navigateTo(Screen.HOME) }, LinearLayout.LayoutParams(MATCH, dp(48)).apply { topMargin = dp(14) })
-        scroll.addView(page, LinearLayout.LayoutParams(MATCH, WRAP))
+        scroll.addView(page, ViewGroup.LayoutParams(MATCH, WRAP))
         return scroll
     }
 
