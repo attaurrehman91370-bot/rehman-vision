@@ -2026,8 +2026,9 @@ class EditorActivity : Activity() {
         }
         val estimatedDurationMs = ExportSizing.totalDurationMs(estimatedClipDurationsMs)
         val estimatedBytes = ExportSizing.estimatedOutputBytes(estimatedDurationMs, exportBitrate())
+        val requiredFreeBytes = if (estimatedBytes > Long.MAX_VALUE / 2L) Long.MAX_VALUE else estimatedBytes * 2L
         val availableBytes = android.os.StatFs(filesDir.absolutePath).availableBytes
-        if (!storageWarningConfirmed && availableBytes < estimatedBytes * 2L) {
+        if (!storageWarningConfirmed && availableBytes < requiredFreeBytes) {
             dismissExportPreparationDialog()
             AlertDialog.Builder(this).setTitle("Low storage space").setMessage("Available: ${availableBytes / 1048576L} MB. Estimated export: ${estimatedBytes / 1048576L} MB. Free space below 2x the estimate may cause export failure.").setNegativeButton("Cancel", null).setPositiveButton("Continue") { _, _ -> storageWarningConfirmed = true; exportProject() }.show()
             return
