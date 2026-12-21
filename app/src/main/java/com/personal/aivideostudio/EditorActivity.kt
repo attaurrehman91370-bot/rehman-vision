@@ -2257,7 +2257,8 @@ class EditorActivity : Activity() {
         exportDialog?.getButton(android.content.DialogInterface.BUTTON_NEGATIVE)?.apply { minHeight = dp(48); contentDescription = "Cancel video export"; setTextColor(Color.WHITE) }
         val listener = object : Transformer.Listener {
             override fun onCompleted(composition: androidx.media3.transformer.Composition, exportResult: ExportResult) {
-                activeTransformer = null; isExporting = false; this@EditorActivity.window?.clearFlags(android.view.WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+                try {
+                    activeTransformer = null; isExporting = false; this@EditorActivity.window?.clearFlags(android.view.WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
                 ExportCoordinator.finish()
                 restorePreviewDecodersAfterExport()
                 exportProgressHandler.removeCallbacks(exportProgressTask)
@@ -2267,8 +2268,19 @@ class EditorActivity : Activity() {
                 exportPreviewBitmap?.let { if (!it.isRecycled) it.recycle() }; exportPreviewBitmap = null
                 processedFramesDirectory.deleteRecursively()
                 overlayBlendBitmap?.takeIf { !it.isRecycled }?.recycle()
-                announce("Export complete, video saved to gallery"); root.performHapticFeedback(HapticFeedbackConstants.CONFIRM)
-                publishExport(output)
+                    announce("Export complete, video saved to gallery"); root.performHapticFeedback(HapticFeedbackConstants.CONFIRM)
+                    publishExport(output)
+                } catch (failure: Throwable) {
+                    runCatching { ExportDiagnostics.write(this@EditorActivity, "EXPORT COMPLETION CALLBACK", failure) }
+                    activeTransformer = null; isExporting = false
+                    runCatching { this@EditorActivity.window?.clearFlags(android.view.WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON) }
+                    ExportCoordinator.finish(); ExportService.finish(applicationContext)
+                    restorePreviewDecodersAfterExport()
+                    exportProgressHandler.removeCallbacks(exportProgressTask)
+                    runCatching { output.delete(); processedFramesDirectory.deleteRecursively() }
+                    runCatching { exportDialog?.dismiss() }; exportDialog = null
+                    showExportErrorSheet("Export completion failed", failure.message ?: failure.javaClass.simpleName)
+                }
             }
             override fun onError(composition: androidx.media3.transformer.Composition, exportResult: ExportResult, exportException: ExportException) {
                 val wasCancelled = ExportCoordinator.cancellationRequested
