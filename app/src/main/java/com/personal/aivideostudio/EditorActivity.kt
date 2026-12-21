@@ -554,11 +554,11 @@ class EditorActivity : Activity() {
                     ) { selectPreviewClip(clipIndex) }
                     chip.background = shape(if (clipIndex == currentPreviewIndex) 0xff315b45.toInt() else 0xff303038.toInt())
                     chip.setPadding(dp(4), 0, dp(4), 0)
-                    clipButtons.addView(chip, lp(segmentWidth, dp(36)))
+                    clipButtons.addView(chip, lp(segmentWidth, dp(48)))
                 }
-                row.addView(HorizontalScrollView(this@EditorActivity).apply { isHorizontalScrollBarEnabled = false; addView(clipButtons) }, LinearLayout.LayoutParams(0, dp(36), 1f))
+                row.addView(HorizontalScrollView(this@EditorActivity).apply { isHorizontalScrollBarEnabled = false; addView(clipButtons) }, LinearLayout.LayoutParams(0, dp(48), 1f))
             } else {
-                row.addView(clip,lp(dp(220),dp(34)))
+                row.addView(clip,lp(dp(220),dp(48)))
             }
             rows.addView(row,lp(-1,dp(48)))
             if (i == 0 && frames.isNotEmpty()) rows.addView(keyframeTimelineRow(), lp(-1, dp(48)))
@@ -595,7 +595,7 @@ class EditorActivity : Activity() {
         gravity = Gravity.CENTER_VERTICAL
         setPadding(dp(4), dp(2), dp(4), dp(2))
         setBackgroundColor(0xff111116.toInt())
-        addView(label("KEYFRAMES", 10, Color.LTGRAY), lp(dp(112), dp(34)))
+        addView(label("KEYFRAMES", 10, Color.LTGRAY), lp(dp(112), dp(48)))
         val markerStrip = LinearLayout(this@EditorActivity).apply { gravity = Gravity.CENTER_VERTICAL }
         frames.sortedBy { it.time }.forEachIndexed { index, frame ->
             val marker = button("◇ " + clock(frame.time), "Keyframe " + (index + 1) + " at " + clock(frame.time) + ". Select to move playhead") {
@@ -607,11 +607,11 @@ class EditorActivity : Activity() {
                 announce("Keyframe " + (index + 1) + " at " + clock(frame.time))
             }.apply {
                 minWidth = dp(72)
-                minHeight = dp(36)
+                minHeight = dp(48)
                 contentDescription = "Keyframe " + (index + 1) + ", " + clock(frame.time)
                 isSelected = frame.time == playhead
             }
-            markerStrip.addView(marker, lp(dp(82), dp(36)))
+            markerStrip.addView(marker, lp(dp(82), dp(48)))
         }
         addView(HorizontalScrollView(this@EditorActivity).apply {
             isHorizontalScrollBarEnabled = true
@@ -1671,7 +1671,7 @@ class EditorActivity : Activity() {
         panel.addView(bitrateRow, lp(-1, dp(52)))
         refreshBitrateLabel()
         refreshSummary(); panel.addView(summary, lp(-1, dp(72)))
-        panel.addView(label("Advanced", 13, Color.LTGRAY), lp(-1, dp(36)))
+        panel.addView(label("Advanced", 13, Color.LTGRAY), lp(-1, dp(48)))
         panel.addView(button("Test Export (2s)", "Run a two-second H.264 encoder self-test on this device") {
             settingsDialog?.dismiss()
             runEncoderSelfTest()
