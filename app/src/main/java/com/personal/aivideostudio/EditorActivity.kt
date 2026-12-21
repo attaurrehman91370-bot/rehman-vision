@@ -406,6 +406,38 @@ class EditorActivity : Activity() {
         return box
     }
 
+    private fun prepareAudioTrack(uri: Uri, isVoice: Boolean) {
+        runCatching {
+            val player = MediaPlayer().apply {
+                setDataSource(this@EditorActivity, uri)
+                isLooping = !isVoice
+                setOnPreparedListener { mp ->
+                    mp.setVolume(if (audioMuted) 0f else audioVolume, if (audioMuted) 0f else audioVolume)
+                    runCatching { mp.playbackParams = PlaybackParams().setSpeed(playbackSpeed) }
+                    val videoPosition = (videoView?.currentPosition ?: trimStartMs) - trimStartMs
+                    if (videoView?.isPlaying == true) {
+                        mp.seekTo(videoPosition.coerceAtLeast(0))
+                        mp.start()
+                    }
+                }
+                setOnErrorListener { _, _, _ ->
+                    announce(if (isVoice) "Voiceover audio could not be played." else "Music audio could not be played.")
+                    true
+                }
+                prepareAsync()
+            }
+            if (isVoice) {
+                voicePlayer?.release()
+                voicePlayer = player
+            } else {
+                audioPlayer?.release()
+                audioPlayer = player
+            }
+        }.onFailure {
+            announce(if (isVoice) "Voiceover audio could not be opened." else "Music audio could not be opened.")
+        }
+    }
+
     private fun chooseFile(type:String,request:Int) {
         saveSnapshot()
         startActivityForResult(Intent(Intent.ACTION_OPEN_DOCUMENT).apply {
@@ -788,33 +820,12 @@ class EditorActivity : Activity() {
         when(requestCode){
             REQUEST_AUDIO -> {
                 audioUri=uri.toString()
-                runCatching {
-                    audioPlayer?.release()
-                    audioPlayer=MediaPlayer().apply {
-                        setDataSource(this@EditorActivity,uri)
-                        setOnPreparedListener { mp ->
-                            mp.isLooping=true;mp.setVolume(if(audioMuted)0f else audioVolume,if(audioMuted)0f else audioVolume)
-                            if(videoView?.isPlaying==true){mp.seekTo(videoView?.currentPosition?:0);mp.start()}
-                        }
-                        prepareAsync()
-                    }
-                }.onFailure { announce("Audio file could not be opened.") }
-                saveDraft();openTool("Audio")
+                prepareAudioTrack(uri, false)
+                saveDraft();audioTargetTrack="Music";openTool("Audio")
             }
             REQUEST_VOICE -> {
                 voiceUri=uri.toString()
-                runCatching {
-                    voicePlayer?.release()
-                    voicePlayer=MediaPlayer().apply {
-                        setDataSource(this@EditorActivity,uri)
-                        setOnPreparedListener { mp ->
-                            mp.isLooping=false
-                            mp.setVolume(if(audioMuted)0f else audioVolume,if(audioMuted)0f else audioVolume)
-                            if(videoView?.isPlaying==true){mp.seekTo((videoView?.currentPosition?:0)-trimStartMs);mp.start()}
-                        }
-                        prepareAsync()
-                    }
-                }.onFailure { announce("Voiceover or sound file could not be opened.") }
+                prepareAudioTrack(uri, true)
                 saveDraft();audioTargetTrack="SFX/Voiceover";openTool("Audio")
             }
             REQUEST_OVERLAY -> { overlayUri=uri.toString();saveDraft();updatePreviewOverlays();openTool("Overlay") }
@@ -1025,7 +1036,7 @@ class EditorActivity : Activity() {
     private fun applyTransform(){ val target=canvasContainer; if(target!=null){target.scaleX=scale/100f;target.scaleY=scale/100f;target.rotation=rotation.toFloat();target.alpha=opacity/100f;target.translationX=dp(xPos).toFloat();target.translationY=dp(yPos).toFloat()} }
     private fun state()=State(scale,xPos,yPos,rotation,opacity,playhead,selectedEasing,frames.toList(),trimStartMs,trimEndMs,playbackSpeed,audioVolume,audioMuted,audioUri,overlayUri,textOverlay,textSizeSp,aspectRatio,filterPreset,fxPreset,brightness,contrast,saturation,splitMarkers.toList(),voiceUri)
     private fun saveSnapshot(){undo.addLast(state());if(undo.size>40)undo.removeFirst();redo.clear()}
-    private fun restore(s:State){scale=s.zoom;xPos=s.x;yPos=s.y;rotation=s.rotation;opacity=s.opacity;playhead=s.time;selectedEasing=s.easing;frames.clear();frames.addAll(s.frames);trimStartMs=s.trimStart;trimEndMs=s.trimEnd;playbackSpeed=s.speed;audioVolume=s.volume;audioMuted=s.muted;audioUri=s.audio;voiceUri=s.voice;overlayUri=s.overlay;textOverlay=s.text;textSizeSp=s.textSize;aspectRatio=s.ratio;filterPreset=s.filter;fxPreset=s.fx;brightness=s.brightness;contrast=s.contrast;saturation=s.saturation;splitMarkers.clear();splitMarkers.addAll(s.splits);saveDraft();render()}
+    private fun restore(s:State){scale=s.zoom;xPos=s.x;yPos=s.y;rotation=s.rotation;opacity=s.opacity;playhead=s.time;selectedEasing=s.easing;frames.clear();frames.addAll(s.frames);trimStartMs=s.trimStart;trimEndMs=s.trimEnd;playbackSpeed=s.speed;audioVolume=s.volume;audioMuted=s.muted;audioUri=s.audio;voiceUri=s.voice;audioUri?.let { prepareAudioTrack(Uri.parse(it), false) } ?: run { audioPlayer?.release();audioPlayer=null };voiceUri?.let { prepareAudioTrack(Uri.parse(it), true) } ?: run { voicePlayer?.release();voicePlayer=null };overlayUri=s.overlay;textOverlay=s.text;textSizeSp=s.textSize;aspectRatio=s.ratio;filterPreset=s.filter;fxPreset=s.fx;brightness=s.brightness;contrast=s.contrast;saturation=s.saturation;splitMarkers.clear();splitMarkers.addAll(s.splits);saveDraft();render()}
     private fun undoEdit(){if(undo.isNotEmpty()){redo.addLast(state());restore(undo.removeLast())}}
     private fun redoEdit(){if(redo.isNotEmpty()){undo.addLast(state());restore(redo.removeLast())}}
     private fun saveDraft(){
@@ -1037,7 +1048,7 @@ class EditorActivity : Activity() {
     private fun loadDraft(){
         val p=draftPreferences()
         playhead=p.getLong("playhead",0);scale=p.getInt("scale",100);xPos=p.getInt("x",0);yPos=p.getInt("y",0);rotation=p.getInt("rotation",0);opacity=p.getInt("opacity",100);selectedEasing=p.getString("selectedEasing","Linear") ?: "Linear"
-        trimStartMs=p.getInt("trimStartMs",0);trimEndMs=p.getInt("trimEndMs",0);playbackSpeed=p.getFloat("playbackSpeed",1f);audioVolume=p.getFloat("audioVolume",1f);audioMuted=p.getBoolean("audioMuted",false);audioUri=p.getString("audioUri",null);voiceUri=p.getString("voiceUri",null);overlayUri=p.getString("overlayUri",null);textOverlay=p.getString("textOverlay","") ?: "";textSizeSp=p.getInt("textSizeSp",22);aspectRatio=p.getString("aspectRatio","9:16") ?: "9:16";filterPreset=p.getString("filterPreset","Original") ?: "Original";fxPreset=p.getString("fxPreset","None") ?: "None";brightness=p.getInt("brightness",0);contrast=p.getInt("contrast",100);saturation=p.getInt("saturation",100)
+        trimStartMs=p.getInt("trimStartMs",0);trimEndMs=p.getInt("trimEndMs",0);playbackSpeed=p.getFloat("playbackSpeed",1f);audioVolume=p.getFloat("audioVolume",1f);audioMuted=p.getBoolean("audioMuted",false);audioUri=p.getString("audioUri",null);voiceUri=p.getString("voiceUri",null);audioUri?.let { prepareAudioTrack(Uri.parse(it), false) };voiceUri?.let { prepareAudioTrack(Uri.parse(it), true) };overlayUri=p.getString("overlayUri",null);textOverlay=p.getString("textOverlay","") ?: "";textSizeSp=p.getInt("textSizeSp",22);aspectRatio=p.getString("aspectRatio","9:16") ?: "9:16";filterPreset=p.getString("filterPreset","Original") ?: "Original";fxPreset=p.getString("fxPreset","None") ?: "None";brightness=p.getInt("brightness",0);contrast=p.getInt("contrast",100);saturation=p.getInt("saturation",100)
         runCatching { val a=JSONArray(p.getString("splitMarkers","[]")); for(i in 0 until a.length()) splitMarkers.add(a.getLong(i)) }
         runCatching{val a=JSONArray(p.getString("keyframes","[]"));for(i in 0 until a.length()){val o=a.getJSONObject(i);frames.add(Frame(o.getLong("timeMs"),o.getInt("scale"),o.getInt("posX"),o.getInt("posY"),o.getInt("rotation"),o.getInt("opacity"),o.optString("easing","Linear")))}}
     }
