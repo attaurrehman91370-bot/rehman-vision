@@ -357,6 +357,7 @@ class EditorActivity : Activity() {
                     group.addView(button("←", "Move clip ${clipIndex + 1} earlier") { movePreviewClip(clipIndex, -1) }, lp(dp(32), dp(34)))
                     group.addView(button("→", "Move clip ${clipIndex + 1} later") { movePreviewClip(clipIndex, 1) }, lp(dp(32), dp(34)))
                     clipButtons.addView(group, lp(-2, dp(36)))
+                    if(clipIndex<previewMediaUris.lastIndex){clipButtons.addView(button("◇","Transition after clip "+(clipIndex+1)){toolSettings.put("fx.transition_clip",clipIndex);openTool("FX")},lp(dp(42),dp(36)))}
                 }
                 row.addView(HorizontalScrollView(this@EditorActivity).apply { isHorizontalScrollBarEnabled = false; addView(clipButtons) }, LinearLayout.LayoutParams(0, dp(36), 1f))
             } else {
