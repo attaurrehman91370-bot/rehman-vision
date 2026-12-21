@@ -209,6 +209,7 @@ class EditorActivity : Activity() {
     private var exportResolution = "1080p"
     private var exportFrameRate = 30
     private var exportQuality = "High"
+    private var exportCodec = "H.264 Compatible"
     @Volatile private var isExporting = false
     private var exportStartedAtMs = 0L
     private var lastAnnouncedExportMilestone = 0
@@ -1585,7 +1586,7 @@ class EditorActivity : Activity() {
         val panel = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(dp(20), dp(12), dp(20), dp(12)); setBackgroundColor(0xff0c0c0f.toInt()) }
         val summary = TextView(this).apply { setTextColor(Color.WHITE); textSize = 13f; contentDescription = "Estimated MP4 file size and encoding summary" }
         fun estimateBytes(): Long { val sources = previewMediaUris.ifEmpty { intent.getStringArrayListExtra(EXTRA_MEDIA_URIS).orEmpty().map { Uri.parse(it) } }; val duration = sources.sumOf { mediaDurationMs(it).coerceAtLeast(1000L) }.coerceAtLeast(5000L); return (duration * exportBitrate().toLong() / 8000L * 1.12f).toLong() }
-        fun refreshSummary() { val bytes = estimateBytes(); summary.text = "Estimated size: ${String.format(java.util.Locale.US, "%.1f", bytes / 1048576f)} MB\\nMP4 · H.264 video · AAC audio · ${String.format(java.util.Locale.US, "%.1f", exportBitrate() / 1_000_000f)} Mbps · $exportFrameRate fps · $exportQuality" }
+        fun refreshSummary() { val bytes = estimateBytes(); summary.text = "Estimated size: ${String.format(java.util.Locale.US, "%.1f", bytes / 1048576f)} MB\\nMP4 · $exportCodec · AAC audio · ${String.format(java.util.Locale.US, "%.1f", exportBitrate() / 1_000_000f)} Mbps · $exportFrameRate fps · $exportQuality" }
         fun optionRow(title: String, values: List<String>, selected: () -> String, choose: (String) -> Unit) {
             panel.addView(TextView(this).apply { text = title; setTextColor(Color.LTGRAY); textSize = 13f; setPadding(0, dp(10), 0, dp(4)) })
             val row = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
@@ -1595,6 +1596,26 @@ class EditorActivity : Activity() {
         optionRow("Resolution", listOf("720p", "1080p", "4K"), { exportResolution }) { exportResolution = it; exportBitrateOverride = 0 }
         optionRow("Frame rate", listOf("24fps", "30fps", "60fps"), { "${exportFrameRate}fps" }) { exportFrameRate = it.removeSuffix("fps").toInt(); exportBitrateOverride = 0 }
         optionRow("Quality", listOf("Standard", "High", "Maximum"), { exportQuality }) { exportQuality = it; exportBitrateOverride = 0 }
+        optionRow("Codec", listOf("H.264 Compatible", "H.265/HEVC"), { exportCodec }) { exportCodec = it; exportBitrateOverride = 0 }
+        val bitrateRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
+        val bitrateValue = TextView(this).apply { textSize = 15f; setTextColor(Color.WHITE); gravity = Gravity.CENTER; contentDescription = "Custom bitrate" }
+        fun refreshBitrateLabel() {
+            val mbps = exportBitrate() / 1_000_000f
+            bitrateValue.text = String.format(java.util.Locale.US, "%.1f Mbps", mbps)
+            bitrateValue.contentDescription = "Bitrate ${String.format(java.util.Locale.US, "%.1f", mbps)} megabits per second"
+        }
+        bitrateRow.addView(button("+1 Mbps", "Increase export bitrate by one megabit per second") {
+            exportBitrateOverride = (exportBitrate() + 1_000_000).coerceAtMost(50_000_000)
+            refreshBitrateLabel(); refreshSummary(); announce(bitrateValue.contentDescription.toString())
+        }, LinearLayout.LayoutParams(0, dp(52), 1f))
+        bitrateRow.addView(bitrateValue, LinearLayout.LayoutParams(0, dp(52), 1f))
+        bitrateRow.addView(button("−1 Mbps", "Decrease export bitrate by one megabit per second") {
+            exportBitrateOverride = (exportBitrate() - 1_000_000).coerceAtLeast(1_000_000)
+            refreshBitrateLabel(); refreshSummary(); announce(bitrateValue.contentDescription.toString())
+        }, LinearLayout.LayoutParams(0, dp(52), 1f))
+        panel.addView(label("Custom bitrate", 13, Color.LTGRAY), lp(-1, dp(32)))
+        panel.addView(bitrateRow, lp(-1, dp(52)))
+        refreshBitrateLabel()
         refreshSummary(); panel.addView(summary, lp(-1, dp(72)))
         panel.addView(label("Advanced", 13, Color.LTGRAY), lp(-1, dp(36)))
         panel.addView(button("Test Export (2s)", "Run a two-second H.264 encoder self-test on this device") {
@@ -1890,7 +1911,7 @@ class EditorActivity : Activity() {
         }
         if (!ExportCoordinator.tryBegin()) { announce("An export is already running."); return }
         ExportDiagnostics.setExportContext(
-            "Export settings: resolution=$exportResolution, fps=$exportFrameRate, quality=$exportQuality, codec=H.264, bitrate=${exportBitrate()}, clips=${mediaSources.size}, estimatedDurationMs=$estimatedDurationMs, estimatedOutputBytes=$estimatedBytes"
+            "Export settings: resolution=$exportResolution, fps=$exportFrameRate, quality=$exportQuality, codec=$exportCodec, bitrate=${exportBitrate()}, clips=${mediaSources.size}, estimatedDurationMs=$estimatedDurationMs, estimatedOutputBytes=$estimatedBytes"
         )
         storageWarningConfirmed = false; isExporting = true; exportStartedAtMs = System.currentTimeMillis(); lastAnnouncedExportMilestone = 0
         lastExportProgressAtMs = exportStartedAtMs; lastExportProgressValue = -1; exportStallAlertShown = false; pendingSafeRetry = false
@@ -1910,11 +1931,12 @@ class EditorActivity : Activity() {
         val evenHeight = (outputHeight / 2) * 2
         val safeWidth = evenWidth.coerceAtLeast(2)
         val safeHeight = evenHeight.coerceAtLeast(2)
+        val selectedVideoMimeType = if (exportCodec == "H.265/HEVC") MimeTypes.VIDEO_H265 else MimeTypes.VIDEO_H264
         val h264Supported = runCatching {
             android.media.MediaCodecList(android.media.MediaCodecList.REGULAR_CODECS).codecInfos.any { codec ->
-                codec.isEncoder && codec.supportedTypes.any { it.equals(MimeTypes.VIDEO_H264, true) } &&
+                codec.isEncoder && codec.supportedTypes.any { it.equals(selectedVideoMimeType, true) } &&
                     runCatching {
-                        val caps = codec.getCapabilitiesForType(MimeTypes.VIDEO_H264).videoCapabilities
+                        val caps = codec.getCapabilitiesForType(selectedVideoMimeType).videoCapabilities
                         caps.areSizeAndRateSupported(safeWidth, safeHeight, exportFrameRate.toDouble()) ||
                             caps.areSizeAndRateSupported(safeHeight, safeWidth, exportFrameRate.toDouble())
                     }.getOrDefault(false)
@@ -2433,7 +2455,7 @@ class EditorActivity : Activity() {
                 .setRequestedVideoEncoderSettings(VideoEncoderSettings.Builder().setBitrate(targetBitrate).build())
                 .build()
             activeTransformer = Transformer.Builder(this)
-                .setVideoMimeType(MimeTypes.VIDEO_H264)
+                .setVideoMimeType(selectedVideoMimeType)
                 .setAudioMimeType(MimeTypes.AUDIO_AAC)
                 .setEncoderFactory(encoderFactory)
                 .addListener(listener)
