@@ -80,8 +80,11 @@ class MediaImportActivity : ComponentActivity() {
     }
 
     override fun onDestroy() {
+        thumbnailHandler.removeCallbacksAndMessages(null)
         thumbnailExecutor.shutdownNow()
         thumbnailRequests.clear()
+        thumbnailCache.snapshot().values.forEach { bitmap -> if (!bitmap.isRecycled) runCatching { bitmap.recycle() } }
+        thumbnailCache.evictAll()
         super.onDestroy()
     }
 
