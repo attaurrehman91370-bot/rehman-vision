@@ -239,13 +239,7 @@ class MainActivity : ComponentActivity() {
                     FrameLayout.LayoutParams(MATCH, MATCH)
                 )
             }
-            Screen.SETTINGS -> content.addView(
-                buildPlaceholder(
-                    getString(R.string.settings_title),
-                    getString(R.string.settings_placeholder)
-                ),
-                FrameLayout.LayoutParams(MATCH, MATCH)
-            )
+            Screen.SETTINGS -> content.addView(buildSettings(), FrameLayout.LayoutParams(MATCH, MATCH))
         }
         bottomNav.visibility = if (screen == Screen.HOME) View.VISIBLE else View.GONE
         if (screen == Screen.HOME) updateNav()
@@ -707,6 +701,149 @@ class MainActivity : ComponentActivity() {
     }
 
     // ---------------------------------------------------------------- placeholders
+
+    private fun buildSettings(): View {
+        val scroll = ScrollView(this).apply { isFillViewport = true; setBackgroundColor(themeBackgroundColor()) }
+        val page = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(20), dp(20), dp(20), dp(28))
+            setBackgroundColor(themeBackgroundColor())
+        }
+        page.addView(label("Settings", 24f, themeTextColor(), true), LinearLayout.LayoutParams(MATCH, dp(56)))
+        page.addView(settingsSection("Theme"))
+        val themeRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
+        listOf("Black", "Dark", "Light").forEach { mode ->
+            themeRow.addView(settingsButton(mode, "Set $mode theme") {
+                settingsPrefs.edit().putString("theme.mode", mode).apply()
+                render()
+                AccessibilityHelper.announce(root, "$mode theme applied")
+            }, LinearLayout.LayoutParams(0, dp(48), 1f).apply { rightMargin = dp(6) })
+        }
+        page.addView(themeRow, LinearLayout.LayoutParams(MATCH, WRAP))
+        val customSlots = (0..4).filter { !settingsPrefs.getString("theme.slot.$it", null).isNullOrBlank() }
+        customSlots.forEach { slot ->
+            page.addView(settingsButton("Custom Theme ${slot + 1}  ·  Change Theme", "Replace custom theme ${slot + 1}") {
+                settingsPrefs.edit().putInt("theme.pending_slot", slot).apply()
+                themeImagePicker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
+            }, LinearLayout.LayoutParams(MATCH, dp(48)).apply { topMargin = dp(6) })
+        }
+        if (customSlots.size < 5) {
+            page.addView(settingsButton("Add Custom Theme", "Add a custom background theme. Maximum five themes.") {
+                val slot = (0..4).firstOrNull { settingsPrefs.getString("theme.slot.$it", null).isNullOrBlank() } ?: return@settingsButton
+                settingsPrefs.edit().putInt("theme.pending_slot", slot).apply()
+                themeImagePicker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
+            }, LinearLayout.LayoutParams(MATCH, dp(48)).apply { topMargin = dp(6) })
+        }
+        page.addView(settingsSection("Language"))
+        val language = settingsPrefs.getString("language", "English") ?: "English"
+        page.addView(settingsButton("App Language: $language", "Change app language") {
+            val options = arrayOf("English", "اردو")
+            AlertDialog.Builder(this).setTitle("App Language").setSingleChoiceItems(options, if (language == "English") 0 else 1) { dialog, which ->
+                settingsPrefs.edit().putString("language", options[which]).apply()
+                dialog.dismiss()
+                render()
+                AccessibilityHelper.announce(root, "Language set to " + options[which])
+            }.setNegativeButton(R.string.cancel, null).show()
+        }, LinearLayout.LayoutParams(MATCH, dp(48)))
+        page.addView(settingsSection("Accessibility"))
+        page.addView(settingsToggle("TalkBack announcements", "accessibility.announcements", true))
+        page.addView(settingsToggle("Touch haptics", "accessibility.haptics", true))
+        page.addView(settingsSection("Storage"))
+        val cacheBytes = runCatching { cacheDir.walkTopDown().filter { it.isFile }.sumOf { it.length() } }.getOrDefault(0L)
+        page.addView(label("Temporary cache: " + android.text.format.Formatter.formatShortFileSize(this, cacheBytes), 13f, themeSecondaryText(), false))
+        page.addView(settingsButton("Clear Temporary Cache", "Clear temporary cache files") {
+            AlertDialog.Builder(this).setTitle("Clear temporary cache?").setMessage("Export previews and temporary files will be removed. Saved projects will remain.").setNegativeButton(R.string.cancel, null).setPositiveButton("Clear") { _, _ ->
+                runCatching { cacheDir.deleteRecursively(); cacheDir.mkdirs() }
+                render()
+                AccessibilityHelper.announce(root, "Temporary cache cleared")
+            }.show()
+        }, LinearLayout.LayoutParams(MATCH, dp(48)).apply { topMargin = dp(6) })
+        page.addView(settingsSection("Notifications"))
+        page.addView(settingsToggle("Update notifications", "notifications.updates", true))
+        page.addView(settingsSection("Privacy"))
+        page.addView(label("Projects and editing drafts are stored locally on this device. Media access is requested only when you import or select media.", 13f, themeSecondaryText(), false))
+        page.addView(settingsSection("About"))
+        page.addView(label("Vision Craft Studio  ·  Version " + BuildConfig.VERSION_NAME, 13f, themeSecondaryText(), false))
+        page.addView(settingsButton("Check for App Updates", "Check for a newer app version") { checkForAppUpdate() }, LinearLayout.LayoutParams(MATCH, dp(48)).apply { topMargin = dp(6) })
+        page.addView(settingsButton("Back", "Return to projects") { navigateTo(Screen.HOME) }, LinearLayout.LayoutParams(MATCH, dp(48)).apply { topMargin = dp(14) })
+        scroll.addView(page, ScrollView.LayoutParams(MATCH, WRAP))
+        return scroll
+    }
+
+    private fun settingsSection(title: String): TextView = label(title, 17f, themeTextColor(), true).apply {
+        setPadding(0, dp(22), 0, dp(8))
+        ViewCompat.setAccessibilityHeading(this, true)
+    }
+
+    private fun settingsButton(text: String, description: String, action: () -> Unit): Button = Button(this).apply {
+        this.text = text
+        contentDescription = description
+        isAllCaps = false
+        minHeight = dp(48)
+        setTextColor(themeTextColor())
+        background = rounded(if (settingsPrefs.getString("theme.mode", "Dark") == "Light") 0xffe5e5e5.toInt() else 0xff202027.toInt(), 10)
+        setOnClickListener {
+            if (settingsPrefs.getBoolean("accessibility.haptics", true)) AccessibilityHelper.tick(this)
+            action()
+        }
+    }
+
+    private fun settingsToggle(title: String, key: String, default: Boolean): View {
+        val enabled = settingsPrefs.getBoolean(key, default)
+        return settingsButton((if (enabled) "On  ·  " else "Off  ·  ") + title, "Toggle $title") {
+            settingsPrefs.edit().putBoolean(key, !settingsPrefs.getBoolean(key, default)).apply()
+            render()
+            AccessibilityHelper.announce(root, "$title " + if (!enabled) "enabled" else "disabled")
+        }.also { it.isSelected = enabled }
+    }
+
+    private fun themeBackgroundColor(): Int = when (settingsPrefs.getString("theme.mode", "Dark")) {
+        "Black" -> Color.BLACK
+        "Light" -> 0xfff5f5f5.toInt()
+        else -> 0xff0c0c0f.toInt()
+    }
+
+    private fun themeTextColor(): Int = if (settingsPrefs.getString("theme.mode", "Dark") == "Light") Color.BLACK else Color.WHITE
+    private fun themeSecondaryText(): Int = if (settingsPrefs.getString("theme.mode", "Dark") == "Light") 0xff555555.toInt() else Color.LTGRAY
+
+    private fun checkForAppUpdate() {
+        AccessibilityHelper.announce(root, "Checking for app updates")
+        ioExecutor.execute {
+            val result = runCatching {
+                val connection = java.net.URL("https://api.github.com/repos/attaurrehman91370-bot/rehman-vision/releases/latest").openConnection() as java.net.HttpURLConnection
+                connection.connectTimeout = 10000
+                connection.readTimeout = 10000
+                connection.setRequestProperty("Accept", "application/vnd.github+json")
+                val json = org.json.JSONObject(connection.inputStream.bufferedReader().use { it.readText() })
+                connection.disconnect()
+                val tag = json.optString("tag_name")
+                val asset = json.optJSONArray("assets")?.let { assets -> (0 until assets.length()).map { assets.getJSONObject(it) }.firstOrNull { it.optString("name").endsWith(".apk", true) } }
+                tag to asset?.optString("browser_download_url")
+            }
+            runOnUiThread {
+                if (isFinishing || isDestroyed) return@runOnUiThread
+                result.onSuccess { (tag, url) ->
+                    val latest = tag.removePrefix("v").toBigDecimalOrNull()
+                    val current = BuildConfig.VERSION_NAME.removePrefix("v").toBigDecimalOrNull()
+                    if (url.isNullOrBlank()) {
+                        AlertDialog.Builder(this).setTitle("App Update").setMessage("No APK release is available yet.").setPositiveButton("OK", null).show()
+                    } else if (latest != null && current != null && latest > current) {
+                        AlertDialog.Builder(this).setTitle("Update available").setMessage("Version $tag is available.").setNegativeButton(R.string.cancel, null).setPositiveButton("Download") { _, _ ->
+                            val request = android.app.DownloadManager.Request(Uri.parse(url)).setTitle("Vision Craft Studio update").setDescription("Downloading update APK").setNotificationVisibility(android.app.DownloadManager.Request.VISIBILITY_VISIBLE_NOTIFY_COMPLETED).setDestinationInExternalFilesDir(this, android.os.Environment.DIRECTORY_DOWNLOADS, "VisionCraftStudio-update.apk")
+                            val manager = getSystemService(android.app.DownloadManager::class.java)
+                            val id = manager.enqueue(request)
+                            settingsPrefs.edit().putLong("update.download_id", id).apply()
+                            AccessibilityHelper.announce(root, "Update download started")
+                        }.show()
+                    } else {
+                        AlertDialog.Builder(this).setTitle("App Update").setMessage("You are using the latest version.").setPositiveButton("OK", null).show()
+                    }
+                }.onFailure {
+                    AlertDialog.Builder(this).setTitle("Update check failed").setMessage(it.message ?: "Check your internet connection.").setPositiveButton("OK", null).show()
+                }
+            }
+        }
+    }
 
     private fun buildPlaceholder(title: String, body: String): View {
         val page = LinearLayout(this).apply {
