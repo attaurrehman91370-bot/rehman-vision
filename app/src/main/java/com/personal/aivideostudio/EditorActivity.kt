@@ -2004,6 +2004,8 @@ class EditorActivity : Activity() {
             announce("Export will start after AI background removal finishes")
             return
         }
+        exportPreparationDialog?.setMessage("Building video composition and preparing encoder…")
+        announce("Building export composition.")
         val uris = if (previewMediaUris.isNotEmpty()) previewMediaUris.map { it.toString() } else intent.getStringArrayListExtra(EXTRA_MEDIA_URIS).orEmpty()
         val mediaSources = uris.filter { raw ->
             val type = contentResolver.getType(Uri.parse(raw)) ?: ""
