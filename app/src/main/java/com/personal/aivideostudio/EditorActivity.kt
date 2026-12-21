@@ -1869,6 +1869,7 @@ class EditorActivity : Activity() {
         playbackHandler.removeCallbacks(playbackTicker)
         videoView?.let { runCatching { it.pause(); it.stopPlayback() } }
         videoView = null
+        videoPlayer?.let { runCatching { it.stop(); it.release() } }
         videoPlayer = null
         overlayVideoView?.let { runCatching { it.pause(); it.stopPlayback() } }
         overlayVideoView = null
