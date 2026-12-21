@@ -658,6 +658,10 @@ class EditorActivity : Activity() {
             Toast.makeText(this, "Trim range is invalid. Check Edit settings.", Toast.LENGTH_LONG).show()
             return
         }
+        val opacityBitmap = Bitmap.createBitmap(1080, 1920, Bitmap.Config.ARGB_8888).also { Canvas(it).drawColor(Color.BLACK) }
+        val fxBitmap = if (fxPreset == "Fade" || fxPreset == "Flash") {
+            Bitmap.createBitmap(1080, 1920, Bitmap.Config.ARGB_8888).also { Canvas(it).drawColor(if (fxPreset == "Fade") Color.BLACK else Color.WHITE) }
+        } else null
         val videoItems = mutableListOf<EditedMediaItem>()
         var videoTotalDurationMs = 0L
         var sequenceOffsetMs = 0L
@@ -710,8 +714,6 @@ class EditorActivity : Activity() {
                     }
                 })
                 if (overlays.isNotEmpty()) segmentEffects.add(OverlayEffect(overlays))
-                val opacityBitmap = Bitmap.createBitmap(1080, 1920, Bitmap.Config.ARGB_8888)
-                Canvas(opacityBitmap).drawColor(Color.BLACK)
                 segmentEffects.add(OverlayEffect(listOf(object : BitmapOverlay() {
                     override fun getBitmap(presentationTimeUs: Long) = opacityBitmap
                     override fun getOverlaySettings(presentationTimeUs: Long): OverlaySettings {
@@ -720,12 +722,10 @@ class EditorActivity : Activity() {
                     }
                 })))
                 if (fxPreset == "Fade" || fxPreset == "Flash") {
-                    val fxBitmap = Bitmap.createBitmap(1080, 1920, Bitmap.Config.ARGB_8888)
-                    Canvas(fxBitmap).drawColor(if (fxPreset == "Fade") Color.BLACK else Color.WHITE)
                     val segmentDurationUs = (segmentEnd - segmentStart).coerceAtLeast(1L) * 1000L
                     val selectedFx = fxPreset
                     segmentEffects.add(OverlayEffect(listOf(object : BitmapOverlay() {
-                        override fun getBitmap(presentationTimeUs: Long) = fxBitmap
+                        override fun getBitmap(presentationTimeUs: Long) = fxBitmap!!
                         override fun getOverlaySettings(presentationTimeUs: Long): OverlaySettings {
                             val alpha = if (selectedFx == "Fade") {
                                 val edge = 500_000L
