@@ -129,6 +129,12 @@ class EditorActivity : Activity() {
             if (!previewPlaying) return
             val video = videoView
             if (video?.isPlaying == true) {
+                val firstVideo = previewMediaUris.take(currentPreviewIndex).none { contentResolver.getType(it)?.startsWith("video/") == true }
+                if (firstVideo && trimEndMs > trimStartMs && video.currentPosition >= trimEndMs) {
+                    video.pause()
+                    advancePreviewMedia()
+                    return
+                }
                 playhead = currentClipTimelineStartMs + (video.currentPosition - currentPreviewSourceStartMs).coerceAtLeast(0)
             } else if (imagePreviewView != null) {
                 playhead = imagePreviewBaseTime + (android.os.SystemClock.elapsedRealtime() - imagePreviewStartedAt)
@@ -1024,9 +1030,9 @@ class EditorActivity : Activity() {
                 mp.setVolume(if (audioMuted) 0f else 1f, if (audioMuted) 0f else 1f)
                 val duration = mp.duration.coerceAtLeast(1)
                 val firstVideo = previewMediaUris.take(index).none { contentResolver.getType(it)?.startsWith("video/") == true }
-                currentPreviewSourceStartMs = if (index == 0 && firstVideo) trimStartMs.toLong() else 0L
-                if (index == 0 && trimEndMs <= 0) trimEndMs = duration
-                val startAt = if (index == 0) trimStartMs else 0
+                currentPreviewSourceStartMs = if (firstVideo) trimStartMs.toLong() else 0L
+                if (firstVideo && trimEndMs <= 0) trimEndMs = duration
+                val startAt = if (firstVideo) trimStartMs else 0
                 playerView.seekTo(startAt.coerceIn(0, duration - 1))
                 runCatching { mp.playbackParams = PlaybackParams().setSpeed(playbackSpeed) }
                 if (autoplay && previewPlaying) {
@@ -1074,6 +1080,11 @@ class EditorActivity : Activity() {
             voicePlayer?.pause()
             playButton?.text = "▶"
             playButton?.contentDescription = "Play preview"
+            currentPreviewIndex = 0
+            currentClipTimelineStartMs = 0L
+            playhead = 0L
+            displayPreviewMedia(0, false)
+            timeLabel?.text = clock(playhead)
             announce("Preview finished.")
             return
         }
@@ -1081,7 +1092,8 @@ class EditorActivity : Activity() {
             imagePreviewDurationMs
         } else {
             val videoDuration = videoView?.duration?.takeIf { it > 0 }?.toLong() ?: 0L
-            if (currentPreviewIndex == 0 && trimEndMs > trimStartMs) (trimEndMs - trimStartMs).toLong() else videoDuration
+            val firstVideo = previewMediaUris.take(currentPreviewIndex).none { contentResolver.getType(it)?.startsWith("video/") == true }
+            if (firstVideo && trimEndMs > trimStartMs) (trimEndMs - trimStartMs).toLong() else videoDuration
         }
         currentClipTimelineStartMs += (completedDuration / playbackSpeed.coerceIn(0.25f, 4f)).toLong()
         playhead = currentClipTimelineStartMs
@@ -1241,7 +1253,7 @@ class EditorActivity : Activity() {
     private fun dp(v:Int)=(v*resources.displayMetrics.density).toInt()
     private fun clock(ms:Long)=String.format("%02d:%02d.%03d",ms/60000,(ms/1000)%60,ms%1000)
     private fun announce(s:String){root.announceForAccessibility(s)}
-    override fun onPause(){playbackHandler.removeCallbacks(playbackTicker);videoView?.pause();audioPlayer?.pause();voicePlayer?.pause();saveDraft();super.onPause()}
+    override fun onPause(){previewPlaying=false;playbackHandler.removeCallbacks(playbackTicker);videoView?.pause();audioPlayer?.pause();voicePlayer?.pause();playButton?.text="▶";playButton?.contentDescription="Play preview";saveDraft();super.onPause()}
     override fun onDestroy(){playbackHandler.removeCallbacks(playbackTicker);exportProgressHandler.removeCallbacks(exportProgressTask);activeTransformer?.cancel();videoView?.stopPlayback();videoView=null;audioPlayer?.release();audioPlayer=null;voicePlayer?.release();voicePlayer=null;super.onDestroy()}
     override fun onBackPressed(){if(sheet!=null)closeSheet()else{saveDraft();super.onBackPressed()}}
 }
