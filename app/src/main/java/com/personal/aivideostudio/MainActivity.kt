@@ -951,6 +951,9 @@ class MainActivity : ComponentActivity() {
     private fun themeSecondaryText(): Int = if (settingsPrefs.getString("theme.mode", "Dark") == "Light") 0xff555555.toInt() else Color.LTGRAY
 
     private fun notifyUpdateAvailable(tag: String) {
+        if (Build.VERSION.SDK_INT >= 33 &&
+            checkSelfPermission(android.Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED
+        ) return
         runCatching {
             val channelId = "vcs_updates"
             if (Build.VERSION.SDK_INT >= 26) {
