@@ -972,6 +972,14 @@ class EditorActivity : Activity() {
         }
 
         val overlays = mutableListOf<androidx.media3.effect.TextureOverlay>()
+        val stickerText = when (toolSettings.optString("overlay.sticker", "None")) { "Star" -> "⭐"; "Heart" -> "❤️"; "Fire" -> "🔥"; "Sparkle" -> "✨"; else -> "" }
+        if (stickerText.isNotEmpty()) {
+            val stickerBitmap = Bitmap.createBitmap(256, 256, Bitmap.Config.ARGB_8888)
+            val stickerPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { textSize = 150f; textAlign = Paint.Align.CENTER; color = Color.WHITE }
+            Canvas(stickerBitmap).drawText(stickerText, 128f, 178f, stickerPaint)
+            val stickerSettings = OverlaySettings.Builder().setScale(0.18f, 0.18f).setOverlayFrameAnchor(0.08f, 0.08f).build()
+            overlays.add(BitmapOverlay.createStaticBitmapOverlay(stickerBitmap, stickerSettings))
+        }
         overlayUri?.let { raw ->
             val bitmap = runCatching {
                 contentResolver.openInputStream(Uri.parse(raw))?.use {
