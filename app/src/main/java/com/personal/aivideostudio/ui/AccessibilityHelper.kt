@@ -18,16 +18,20 @@ object AccessibilityHelper {
 
     /** Speaks [message] through TalkBack (no-op when no screen reader is active). */
     fun announce(view: View, message: CharSequence) {
-        @Suppress("DEPRECATION")
-        view.announceForAccessibility(message)
+        if (view.context.getSharedPreferences("vcs_settings", android.content.Context.MODE_PRIVATE).getBoolean("accessibility.announcements", true)) {
+            @Suppress("DEPRECATION")
+            view.announceForAccessibility(message)
+        }
     }
 
     /** Light haptic tick. Works even if the system haptic setting for touch is off for the view. */
     fun tick(view: View) {
-        view.performHapticFeedback(
-            HapticFeedbackConstants.CLOCK_TICK,
-            HapticFeedbackConstants.FLAG_IGNORE_VIEW_SETTING
-        )
+        if (view.context.getSharedPreferences("vcs_settings", android.content.Context.MODE_PRIVATE).getBoolean("accessibility.haptics", true)) {
+            view.performHapticFeedback(
+                HapticFeedbackConstants.CLOCK_TICK,
+                HapticFeedbackConstants.FLAG_IGNORE_VIEW_SETTING
+            )
+        }
     }
 
     /** Applies the minimum touch target and a mandatory content description to [view]. */
