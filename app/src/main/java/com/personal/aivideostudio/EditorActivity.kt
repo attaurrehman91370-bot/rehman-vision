@@ -259,6 +259,7 @@ class EditorActivity : Activity() {
     private var currentPreviewSourceEndMs = 0L
     private val clipTrims = mutableMapOf<String, ClipTrim>()
     private val clipSplits = mutableMapOf<String, MutableList<Long>>()
+    private val mediaDurationCache = mutableMapOf<String, Long>()
     private val imagePreviewDurationMs = 5000L
     private val playbackTicker = object : Runnable {
         override fun run() {
@@ -2385,15 +2386,22 @@ class EditorActivity : Activity() {
         applyInterpolatedTransform();applyFadeEffect();saveDraft();announce("Playhead "+clock(playhead))
     }
     private fun mediaDurationMs(uri: Uri): Long {
-        if ((contentResolver.getType(uri) ?: "").startsWith("image/")) return imagePreviewDurationMs
-        return runCatching {
-            MediaMetadataRetriever().let { retriever ->
-                try {
-                    retriever.setDataSource(this, uri)
-                    retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_DURATION)?.toLongOrNull() ?: 5000L
-                } finally { retriever.release() }
-            }
-        }.getOrDefault(5000L).coerceAtLeast(1L)
+        val key = uri.toString()
+        mediaDurationCache[key]?.let { return it }
+        val duration = if ((contentResolver.getType(uri) ?: "").startsWith("image/")) {
+            imagePreviewDurationMs
+        } else {
+            runCatching {
+                MediaMetadataRetriever().let { retriever ->
+                    try {
+                        retriever.setDataSource(this, uri)
+                        retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_DURATION)?.toLongOrNull() ?: 5000L
+                    } finally { retriever.release() }
+                }
+            }.getOrDefault(5000L).coerceAtLeast(1L)
+        }
+        mediaDurationCache[key] = duration
+        return duration
     }
 
     private fun clipTrimFor(index: Int, durationMs: Long = mediaDurationMs(previewMediaUris[index])): ClipTrim {
