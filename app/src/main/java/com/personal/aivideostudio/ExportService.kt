@@ -48,7 +48,20 @@ class ExportService : Service() {
                 ExportCoordinator.transformer?.cancel()
                 getSystemService(NotificationManager::class.java).notify(NOTIFICATION_ID, buildNotification(0, "Cancelling export…"))
             }
-            ACTION_FINISH -> stopSelfAndRemove()
+            ACTION_FINISH -> {
+                if (intent.getBooleanExtra(EXTRA_COMPLETED, false)) {
+                    val open = PendingIntent.getActivity(this, 8108, Intent(this, MainActivity::class.java), PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
+                    val done = NotificationCompat.Builder(this, CHANNEL_ID)
+                        .setSmallIcon(R.drawable.ic_projects)
+                        .setContentTitle("Export complete")
+                        .setContentText("Your video is saved in Movies/VisionCraftStudio.")
+                        .setContentIntent(open)
+                        .setAutoCancel(true)
+                        .build()
+                    getSystemService(NotificationManager::class.java).notify(NOTIFICATION_ID + 1, done)
+                }
+                stopSelfAndRemove()
+            }
             else -> {
                 val notification = buildNotification(0, "Preparing export…")
                 if (Build.VERSION.SDK_INT >= 35) {
@@ -77,7 +90,7 @@ class ExportService : Service() {
             .setProgress(100, progress.coerceIn(0, 100), message != null)
             .setOngoing(true)
             .setOnlyAlertOnce(true)
-            .addAction(0, "Cancel", cancelIntent)
+            .addAction(R.drawable.ic_projects, "Cancel", cancelIntent)
             .build()
     }
 
@@ -109,5 +122,11 @@ class ExportService : Service() {
         fun finish(context: Context) {
             context.startService(Intent(context, ExportService::class.java).setAction(ACTION_FINISH))
         }
+
+        fun complete(context: Context) {
+            context.startService(Intent(context, ExportService::class.java).setAction(ACTION_FINISH).putExtra(EXTRA_COMPLETED, true))
+        }
+
+        private const val EXTRA_COMPLETED = "export_completed"
     }
 }
