@@ -620,10 +620,10 @@ class EditorActivity : Activity() {
                         isHorizontalScrollBarEnabled=false
                         addView(LinearLayout(this@EditorActivity).apply {
                             orientation=LinearLayout.HORIZONTAL
-                            listOf("Volume","Fade In","Fade Out","Normalize","Enhance Volume","Split","Sound Effects").forEach { tool ->
+                            listOf("Volume","Fade In","Fade Out","Normalize","Enhance Volume","Noise Reduction","Split","Sound Effects").forEach { tool ->
                                 addView(button(tool,"Open original video audio $tool control") {
                                     when(tool){
-                                        "Volume","Fade In","Fade Out","Enhance Volume" -> openTool("Clip Audio")
+                                        "Volume","Fade In","Fade Out","Enhance Volume","Noise Reduction" -> openTool("Clip Audio")
                                         "Normalize" -> normalizeAudioTracks(listOf(selectedVideo.toString()),"Selected video audio")
                                         "Split" -> { splitTargetAudio=false; openTool("Split") }
                                         "Sound Effects" -> openTool("Audio")
@@ -871,14 +871,14 @@ class EditorActivity : Activity() {
                         isHorizontalScrollBarEnabled=false
                         addView(LinearLayout(this@EditorActivity).apply {
                             orientation=LinearLayout.HORIZONTAL
-                            listOf("Volume","Fade In","Fade Out","Normalize","Enhance Volume","Sound Effects","Split").forEach { tool ->
+                            listOf("Volume","Fade In","Fade Out","Normalize","Enhance Volume","Noise Reduction","Sound Effects","Split").forEach { tool ->
                                 addView(button(tool,"Open $tool audio control") {
                                     if (!selectedAudioUri.isNullOrBlank()) audioTargetTrack = if (selectedVoice) "SFX/Voiceover" else "Music"
                                     when(tool){
                                         "Volume" -> openTool(if (selectedAudioUri.isNullOrBlank()) "Clip Audio" else "Audio Volume")
                                         "Fade In","Fade Out" -> openTool(if (selectedAudioUri.isNullOrBlank()) "Clip Audio" else "Audio Fade")
                                         "Normalize" -> normalizeAudioTracks(listOf(selectedAudioUri ?: selectedVideo.toString()),if (selectedAudioUri.isNullOrBlank()) "Selected video audio" else "Selected audio")
-                                        "Enhance Volume" -> openTool(if (selectedAudioUri.isNullOrBlank()) "Clip Audio" else "Audio Enhance")
+                                        "Enhance Volume","Noise Reduction" -> openTool(if (selectedAudioUri.isNullOrBlank()) "Clip Audio" else "Audio Enhance")
                                         "Sound Effects" -> openTool("Audio")
                                         "Split" -> { splitTargetAudio = !selectedAudioUri.isNullOrBlank(); openTool("Split") }
                                     }
@@ -1356,8 +1356,8 @@ class EditorActivity : Activity() {
             "Audio"->{audioVolume=1f;voiceVolume=1f;audioMuted=false;applyTrackVolumes();audioPlayer?.let{applyRealtimeAudioEffects(it,false)};voicePlayer?.let{applyRealtimeAudioEffects(it,true)}}
             "Audio Volume"->{if(audioTargetTrack=="SFX/Voiceover")voiceVolume=1f else audioVolume=1f;audioMuted=false;applyTrackVolumes();audioPlayer?.let{applyRealtimeAudioEffects(it,false)};voicePlayer?.let{applyRealtimeAudioEffects(it,true)}}
             "Audio Fade"->{toolSettings.remove("audio.fade_in");toolSettings.remove("audio.fade_out");applyAudioEnvelope()}
-            "Audio Enhance"->{listOf("audio.enhancer","audio.noise_reduction","audio.bass_boost").forEach{toolSettings.remove(it)};audioPlayer?.let{applyRealtimeAudioEffects(it,false)};voicePlayer?.let{applyRealtimeAudioEffects(it,true)};applyClipAudioEffects(videoPlayer)}
-            "Clip Audio"->{listOf("audio.clip_volume","audio.fade_in","audio.fade_out","audio.enhancer","audio.noise_reduction","audio.bass_boost").forEach{toolSettings.remove(it)};previewMediaUris.getOrNull(currentPreviewIndex)?.let{toolSettings.remove("audio.normalizer.gain."+it.toString().hashCode())};applyAudioEnvelope();applyClipAudioEffects(videoPlayer)}
+            "Audio Enhance"->{listOf("audio.enhancer","audio.noise_reduction","audio.noise_removal","audio.bass_boost").forEach{toolSettings.remove(it)};audioPlayer?.let{applyRealtimeAudioEffects(it,false)};voicePlayer?.let{applyRealtimeAudioEffects(it,true)};applyClipAudioEffects(videoPlayer)}
+            "Clip Audio"->{listOf("audio.clip_volume","audio.fade_in","audio.fade_out","audio.enhancer","audio.noise_reduction","audio.noise_removal","audio.bass_boost").forEach{toolSettings.remove(it)};previewMediaUris.getOrNull(currentPreviewIndex)?.let{toolSettings.remove("audio.normalizer.gain."+it.toString().hashCode())};applyAudioEnvelope();applyClipAudioEffects(videoPlayer)}
             "Text"->{textSizeSp=22;toolSettings.remove("text.captions");toolSettings.remove("text.srt")}
             "Overlay"->opacity=100
             "FX"->fxPreset="None"
@@ -1601,7 +1601,7 @@ class EditorActivity : Activity() {
             "Speed"->{pick("Speed Preset","0.25x","0.5x","1x","1.5x","2x","4x");num("Speed",100,20,800,"",listOf(10,50,100));pick("Speed Curve","None","Montage","Hero","Jump Cut")}
             "Audio Volume"->{panel.addView(numericStepper("Volume","audio.volume",100,0,200,"%",listOf(1,5,10)));panel.addView(toggleControl("Mute","audio.mute"),lp(-1,dp(46)))}
             "Audio Fade"->{panel.addView(numericStepper("Fade In","audio.fade_in",0,0,30,"s",listOf(1,5,10)));panel.addView(numericStepper("Fade Out","audio.fade_out",0,0,30,"s",listOf(1,5,10)))}
-            "Audio Enhance"->{panel.addView(toggleControl("Enhance Volume","audio.enhancer"),lp(-1,dp(46)));panel.addView(toggleControl("Noise Reduction","audio.noise_reduction"),lp(-1,dp(46)));panel.addView(numericStepper("Bass Boost","audio.bass_boost",0,0,100,"%",listOf(1,5,10)))}
+            "Audio Enhance"->{panel.addView(toggleControl("Enhance Volume","audio.enhancer"),lp(-1,dp(46)));panel.addView(toggleControl("Noise Reduction","audio.noise_reduction"),lp(-1,dp(46)));panel.addView(toggleControl("AI Noise Removal","audio.noise_removal"),lp(-1,dp(46)));panel.addView(numericStepper("Bass Boost","audio.bass_boost",0,0,100,"%",listOf(1,5,10)))}
             "Clip Audio"->{
                 val selectedVideo=previewMediaUris.getOrNull(currentPreviewIndex)
                 if(selectedVideo==null || contentResolver.getType(selectedVideo)?.startsWith("video/")!=true || !hasAudioTrack(selectedVideo)){
@@ -1613,6 +1613,7 @@ class EditorActivity : Activity() {
                     panel.addView(numericStepper("Fade Out","audio.fade_out",0,0,30,"s",listOf(1,5,10)))
                     panel.addView(toggleControl("Enhance Volume","audio.enhancer"),lp(-1,dp(46)))
                     panel.addView(toggleControl("Noise Reduction","audio.noise_reduction"),lp(-1,dp(46)))
+                    panel.addView(toggleControl("AI Noise Removal","audio.noise_removal"),lp(-1,dp(46)))
                     panel.addView(button("Normalize Clip Audio","Normalize the selected video original audio"){normalizeAudioTracks(listOf(selectedVideo.toString()),"Selected video audio")},lp(-1,dp(46)))
                 }
             }
