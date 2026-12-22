@@ -1462,11 +1462,11 @@ class EditorActivity : Activity() {
                             listOf("Volume","Fade In","Fade Out","Normalize","Enhance Volume","Sound Effects","Split").forEach { tool ->
                                 addView(button(tool,"Open $tool audio control") {
                                     when(tool){
-                                        "Volume" -> openTool("Audio Volume")
-                                        "Fade In","Fade Out" -> openTool("Audio Fade")
+                                        "Volume" -> { audioTargetTrack = if (isVoice) "SFX/Voiceover" else "Music"; openTool("Audio Volume") }
+                                        "Fade In","Fade Out" -> { audioTargetTrack = if (isVoice) "SFX/Voiceover" else "Music"; openTool("Audio Fade") }
                                         "Normalize" -> normalizeAudioTracks(listOf(selectedUri),"Selected audio")
-                                        "Enhance Volume" -> openTool("Audio Enhance")
-                                        "Sound Effects" -> openTool("Audio")
+                                        "Enhance Volume" -> { audioTargetTrack = if (isVoice) "SFX/Voiceover" else "Music"; openTool("Audio Enhance") }
+                                        "Sound Effects" -> { audioTargetTrack = if (isVoice) "SFX/Voiceover" else "Music"; openTool("Audio") }
                                         "Split" -> openTool("Split")
                                     }
                                 },LinearLayout.LayoutParams(dp(112),dp(44)).apply { setMargins(dp(3),0,dp(3),0) })
@@ -1484,9 +1484,9 @@ class EditorActivity : Activity() {
             "Adjust"->{panel.addView(button("Auto Enhance","Apply a conservative enhancement preset to export"){saveSnapshot();val enabled=!toolSettings.optBoolean("adjust.auto_enhance",false);toolSettings.put("adjust.auto_enhance",enabled);if(enabled){toolSettings.put("adjust.brightness",4);toolSettings.put("adjust.contrast",112);toolSettings.put("adjust.saturation",108);brightness=4;contrast=112;saturation=108}else{toolSettings.put("adjust.brightness",0);toolSettings.put("adjust.contrast",100);toolSettings.put("adjust.saturation",100);brightness=0;contrast=100;saturation=100};saveDraft();updatePreviewOverlays();announce(if(enabled)"Auto Enhance enabled for export" else "Auto Enhance disabled");openTool("Adjust")},lp(-1,dp(48)));listOf("Brightness","Contrast","Saturation","Exposure","Temperature","Tint","Highlights","Shadows","Sharpen","Vignette","Fade").forEach{num(it,if(it=="Contrast"||it=="Saturation")100 else 0,-100,200,"",listOf(1,5,10))}}
             "Ratio"->{pick("Aspect Ratio","9:16","16:9","1:1","4:5","4:3","21:9");pick("Canvas Background","Blur Low","Blur Medium","Blur High","Black","White","Navy","Purple","Gray","Green","Gradient 1","Gradient 2","Custom Image");panel.addView(button("Choose Background Image","Choose canvas image"){chooseFile("image/*",REQUEST_CANVAS)},lp(-1,dp(48)))}
             "Speed"->{pick("Speed Preset","0.25x","0.5x","1x","1.5x","2x","4x");num("Speed",100,20,800,"",listOf(10,50,100));pick("Speed Curve","None","Montage","Hero","Jump Cut")}
-            "Audio Volume"->{num("Volume",100,0,200,"%",listOf(1,5,10));toggle("Mute")}
-            "Audio Fade"->{num("Fade In",0,0,30,"s",listOf(1,5,10));num("Fade Out",0,0,30,"s",listOf(1,5,10))}
-            "Audio Enhance"->{toggle("Enhance Volume");toggle("Noise Reduction");num("Bass Boost",0,0,100,"%",listOf(1,5,10))}
+            "Audio Volume"->{panel.addView(numericStepper("Volume","audio.volume",100,0,200,"%",listOf(1,5,10)));panel.addView(toggleControl("Mute","audio.mute"),lp(-1,dp(46)))}
+            "Audio Fade"->{panel.addView(numericStepper("Fade In","audio.fade_in",0,0,30,"s",listOf(1,5,10)));panel.addView(numericStepper("Fade Out","audio.fade_out",0,0,30,"s",listOf(1,5,10)))}
+            "Audio Enhance"->{panel.addView(toggleControl("Enhance Volume","audio.enhancer"),lp(-1,dp(46)));panel.addView(toggleControl("Noise Reduction","audio.noise_reduction"),lp(-1,dp(46)));panel.addView(numericStepper("Bass Boost","audio.bass_boost",0,0,100,"%",listOf(1,5,10)))}
             "Clip Audio"->{
                 val selectedVideo=previewMediaUris.getOrNull(currentPreviewIndex)
                 if(selectedVideo==null || contentResolver.getType(selectedVideo)?.startsWith("video/")!=true || !hasAudioTrack(selectedVideo)){
@@ -2385,70 +2385,58 @@ class EditorActivity : Activity() {
         fun buildAudioSequence(rawUri: String, looping: Boolean, startOffsetMs: Long): EditedMediaItemSequence {
             val offsetMs = startOffsetMs.coerceIn(0L, videoTotalDurationMs.coerceAtLeast(0L))
             val remainingDurationMs = (videoTotalDurationMs - offsetMs).coerceAtLeast(1L)
-            val audioMediaBuilder = MediaItem.Builder().setUri(Uri.parse(rawUri))
-            if (videoTotalDurationMs > 0L) {
-                audioMediaBuilder.setClippingConfiguration(
-                    MediaItem.ClippingConfiguration.Builder()
-                        .setStartPositionMs(0)
-                        .setEndPositionMs(remainingDurationMs)
-                        .build()
-                )
-            }
-            val duckMusic=rawUri!=voiceUri&&toolSettings.optBoolean("audio.auto_ducking",false)&&!voiceUri.isNullOrBlank()
+            val sourceDurationMs = mediaDurationMs(Uri.parse(rawUri)).toLong().coerceAtLeast(1L)
+            val trackDurationMs = minOf(sourceDurationMs, remainingDurationMs).coerceAtLeast(1L)
+            val splitKey = "audio:" + rawUri
+            val splitPoints = clipSplits[splitKey].orEmpty().filter { it > 0L && it < trackDurationMs }.distinct().sorted()
+            val boundaries = (listOf(0L) + splitPoints + listOf(trackDurationMs)).distinct().sorted()
+            val duckMusic = rawUri != voiceUri && toolSettings.optBoolean("audio.auto_ducking",false) && !voiceUri.isNullOrBlank()
             val normalizedGain = audioNormalizationGain(rawUri)
-            val gain = if (audioMuted) 0f else if (rawUri == voiceUri) (voiceVolume * normalizedGain).coerceIn(0f, 2f) else (audioVolume * normalizedGain * (if(duckMusic)0.28f else 1f)).coerceIn(0f,2f)
-            val processors = mutableListOf<androidx.media3.common.audio.AudioProcessor>()
-            if (toolSettings.optBoolean("audio.noise_removal", false) &&
-                !toolSettings.optBoolean("audio.denoised." + rawUri.hashCode(), false)
-            ) {
-                // Sonic converts decoded PCM to RNNoise's required 48 kHz rate.
-                val denoiseResampler = SonicAudioProcessor().apply { setOutputSampleRateHz(48_000) }
-                processors.add(denoiseResampler)
-                processors.add(RnnoiseAudioProcessor())
-            }
+            val gain = if (audioMuted) 0f else if (rawUri == voiceUri) (voiceVolume * normalizedGain).coerceIn(0f, 2f) else (audioVolume * normalizedGain * (if (duckMusic) 0.28f else 1f)).coerceIn(0f,2f)
             val echoAmount = toolSettings.optInt("audio.echo",0).coerceIn(0,100)
             val reverbAmount = if (toolSettings.optBoolean("audio.reverb",false)) 55 else 0
             val stereoWidth = toolSettings.optInt("audio.stereo_width",100).coerceIn(0,200)
-            if (echoAmount > 0 || reverbAmount > 0 || stereoWidth != 100) {
-                processors.add(AudioSpatialProcessor(echoAmount,reverbAmount,stereoWidth))
-            }
             val enhancer = toolSettings.optBoolean("audio.enhancer",false)
             val bassDb = toolSettings.optInt("audio.eq_bass",0).coerceIn(-12,12).toFloat()
             val midDb = toolSettings.optInt("audio.eq_mid",0).coerceIn(-12,12).toFloat()
             val trebleDb = toolSettings.optInt("audio.eq_treble",0).coerceIn(-12,12).toFloat()
             val bassBoost = toolSettings.optInt("audio.bass_boost",0).coerceIn(0,100)
             val finalBass = (bassDb + bassBoost * 0.045f).coerceIn(-12f,12f)
-            if(finalBass!=0f || midDb!=0f || trebleDb!=0f || enhancer) processors.add(AudioToneProcessor(finalBass,midDb,trebleDb,if(enhancer)0.65f else 0f))
-            val channelProcessor = ChannelMixingAudioProcessor().apply {
-                putChannelMixingMatrix(ChannelMixingMatrix.createForConstantGain(1, 1).scaleBy(gain))
-                putChannelMixingMatrix(ChannelMixingMatrix.createForConstantGain(2, 2).scaleBy(gain))
-            }
-            processors.add(channelProcessor)
-            val fadeInMs = (toolSettings.optInt("audio.fade_in", 0) * 1000L).coerceAtLeast(0L)
-            val fadeOutMs = (toolSettings.optInt("audio.fade_out", 0) * 1000L).coerceAtLeast(0L)
+            val fadeInMs = (toolSettings.optInt("audio.fade_in",0) * 1000L).coerceAtLeast(0L)
+            val fadeOutMs = (toolSettings.optInt("audio.fade_out",0) * 1000L).coerceAtLeast(0L)
             val captionArray = toolSettings.optJSONArray("text.captions")
             val duckIntervals = if (duckMusic && captionArray != null && captionArray.length() > 0) {
                 (0 until captionArray.length()).mapNotNull { index -> captionArray.optJSONObject(index)?.let { it.optLong("startMs") to it.optLong("endMs") } }
-            } else if (duckMusic) listOf(0L to videoTotalDurationMs) else emptyList()
-            if (fadeInMs > 0L || fadeOutMs > 0L || duckIntervals.isNotEmpty() || duckMusic) {
-                processors.add(FadeEnvelopeProcessor(fadeInMs, fadeOutMs, remainingDurationMs, duckIntervals, if (duckMusic) 0.28f else 1f))
+            } else if (duckMusic) listOf(0L to trackDurationMs) else emptyList()
+            fun buildSegment(startMs: Long, endMs: Long): EditedMediaItem {
+                val media = MediaItem.Builder().setUri(Uri.parse(rawUri)).setClippingConfiguration(
+                    MediaItem.ClippingConfiguration.Builder().setStartPositionMs(startMs).setEndPositionMs(endMs).build()
+                ).build()
+                val processors = mutableListOf<AudioProcessor>()
+                if (toolSettings.optBoolean("audio.noise_removal",false) && !toolSettings.optBoolean("audio.denoised." + rawUri.hashCode(),false)) {
+                    processors.add(SonicAudioProcessor().apply { setOutputSampleRateHz(48_000) })
+                    processors.add(RnnoiseAudioProcessor())
+                }
+                if (echoAmount > 0 || reverbAmount > 0 || stereoWidth != 100) processors.add(AudioSpatialProcessor(echoAmount,reverbAmount,stereoWidth))
+                if (finalBass != 0f || midDb != 0f || trebleDb != 0f || enhancer) processors.add(AudioToneProcessor(finalBass,midDb,trebleDb,if (enhancer) 0.65f else 0f))
+                val channelProcessor = ChannelMixingAudioProcessor().apply {
+                    putChannelMixingMatrix(ChannelMixingMatrix.createForConstantGain(1,1).scaleBy(gain))
+                    putChannelMixingMatrix(ChannelMixingMatrix.createForConstantGain(2,2).scaleBy(gain))
+                }
+                processors.add(channelProcessor)
+                if (fadeInMs > 0L || fadeOutMs > 0L || duckIntervals.isNotEmpty() || duckMusic) {
+                    processors.add(FadeEnvelopeProcessor(fadeInMs,fadeOutMs,trackDurationMs,duckIntervals,if (duckMusic) 0.28f else 1f,startMs))
+                }
+                val pitchSemitones = toolSettings.optInt("audio.pitch",0).coerceIn(-12,12)
+                if (pitchSemitones != 0) SonicAudioProcessor().also { it.setPitch(Math.pow(2.0,pitchSemitones / 12.0).toFloat()); processors.add(it) }
+                return EditedMediaItem.Builder(media).setRemoveVideo(true).setEffects(Effects(processors,emptyList())).build()
             }
-            val pitchSemitones = toolSettings.optInt("audio.pitch", 0).coerceIn(-12, 12)
-            if (pitchSemitones != 0) {
-                val pitchProcessor = SonicAudioProcessor()
-                pitchProcessor.setPitch(Math.pow(2.0, pitchSemitones / 12.0).toFloat())
-                processors.add(pitchProcessor)
-            }
-            val audioItem = EditedMediaItem.Builder(audioMediaBuilder.build())
-                .setRemoveVideo(true)
-                .setEffects(Effects(processors, emptyList()))
-                .build()
+            val first = buildSegment(boundaries[0],boundaries[1])
             val sequenceBuilder = if (offsetMs > 0L) {
-                val silenceItem = EditedMediaItem.Builder(MediaItem.fromUri(Uri.fromFile(createSilenceWav(offsetMs)))).setRemoveVideo(true).build()
-                EditedMediaItemSequence.Builder(silenceItem).addItem(audioItem)
-            } else {
-                EditedMediaItemSequence.Builder(audioItem)
-            }
+                val silence = EditedMediaItem.Builder(MediaItem.fromUri(Uri.fromFile(createSilenceWav(offsetMs)))).setRemoveVideo(true).build()
+                EditedMediaItemSequence.Builder(silence).addItem(first)
+            } else EditedMediaItemSequence.Builder(first)
+            for (index in 1 until boundaries.size - 1) sequenceBuilder.addItem(buildSegment(boundaries[index],boundaries[index+1]))
             return sequenceBuilder.setIsLooping(looping).build()
         }
         if (!audioUri.isNullOrBlank()) sequences.add(buildAudioSequence(audioUri!!, true, audioStartMs))
