@@ -102,6 +102,7 @@ internal class AiPhotoOutpainter(context: Context) {
         val left = (width - drawW) / 2
         val top = (height - drawH) / 2
         val canvasBitmap = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888)
+        try {
         val canvas = Canvas(canvasBitmap)
         canvas.drawColor(Color.BLACK)
         canvas.drawBitmap(source, null, android.graphics.Rect(left, top, left + drawW, top + drawH), Paint(Paint.FILTER_BITMAP_FLAG))
@@ -180,6 +181,8 @@ internal class AiPhotoOutpainter(context: Context) {
             session?.close()
             options.close()
             generatedCanvas?.recycle()
+        }
+        } finally {
             canvasBitmap.recycle()
         }
     }
