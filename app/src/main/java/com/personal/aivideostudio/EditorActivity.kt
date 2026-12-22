@@ -1628,8 +1628,16 @@ class EditorActivity : Activity() {
             "Ratio"->{pick("Aspect Ratio","9:16","16:9","1:1","4:5","4:3","21:9");pick("Canvas Background","Blur Low","Blur Medium","Blur High","Black","White","Navy","Purple","Gray","Green","Gradient 1","Gradient 2","Custom Image");panel.addView(button("Choose Background Image","Choose canvas image"){chooseFile("image/*",REQUEST_CANVAS)},lp(-1,dp(48)))}
             "Speed"->{pick("Speed Preset","0.25x","0.5x","1x","1.5x","2x","4x");num("Speed",100,20,800,"",listOf(10,50,100));pick("Speed Curve","None","Montage","Hero","Jump Cut")}
             "Audio Volume"->{panel.addView(numericStepper("Volume","audio.volume",100,0,200,"%",listOf(1,5,10)));panel.addView(toggleControl("Mute","audio.mute"),lp(-1,dp(46)))}
-            "Audio Fade"->{panel.addView(numericStepper("Fade In","audio.fade_in",0,0,30,"s",listOf(1,5,10)));panel.addView(numericStepper("Fade Out","audio.fade_out",0,0,30,"s",listOf(1,5,10)))
-                    addSilenceRemoverControls(panel, selectedVideo.toString(), "Original video audio")}
+            "Audio Fade"->{
+                panel.addView(numericStepper("Fade In","audio.fade_in",0,0,30,"s",listOf(1,5,10)))
+                panel.addView(numericStepper("Fade Out","audio.fade_out",0,0,30,"s",listOf(1,5,10)))
+                val selectedAudioUri = if (audioTargetTrack == "SFX/Voiceover") voiceUri else audioUri
+                if (selectedAudioUri.isNullOrBlank()) {
+                    addDisabledSilenceRemover(panel, "Import audio first")
+                } else {
+                    addSilenceRemoverControls(panel, selectedAudioUri, if (audioTargetTrack == "SFX/Voiceover") "Voiceover" else "Music")
+                }
+            }
             "Audio Enhance"->{panel.addView(toggleControl("Enhance Volume","audio.enhancer"),lp(-1,dp(46)));panel.addView(toggleControl("Noise Reduction","audio.noise_reduction"),lp(-1,dp(46)));panel.addView(toggleControl("AI Noise Removal","audio.noise_removal"),lp(-1,dp(46)));panel.addView(numericStepper("Bass Boost","audio.bass_boost",0,0,100,"%",listOf(1,5,10)))}
             "Clip Audio"->{
                 val selectedVideo=previewMediaUris.getOrNull(currentPreviewIndex)
