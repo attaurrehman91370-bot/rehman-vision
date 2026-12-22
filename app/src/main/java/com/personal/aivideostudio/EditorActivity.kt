@@ -845,6 +845,7 @@ class EditorActivity : Activity() {
                     panel.addView(numericStepper("Treble","audio.eq_treble",0,-12,12," dB",listOf(1,2,3)))
                     panel.addView(numericStepper("Bass Boost","audio.bass_boost",0,0,100,"%",listOf(1,5,10)))
                     panel.addView(toggleControl("Audio Enhancer","audio.enhancer"),lp(-1,dp(48)))
+                    panel.addView(label("Realtime enhancement applies immediately. The final rendered audio enhancement is included in the Export progress percentage.",11,Color.LTGRAY))
                     panel.addView(label("Enhancer uses gentle dynamics control and a soft peak stage.",11,Color.LTGRAY))
                     panel.addView(toggleControl("Studio Reverb","audio.reverb"),lp(-1,dp(48)))
                     panel.addView(numericStepper("Echo Amount","audio.echo",0,0,100,"%",listOf(1,5,10)))
