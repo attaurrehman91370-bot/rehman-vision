@@ -591,8 +591,25 @@ class EditorActivity : Activity() {
                 }
                 val selectedVideo=previewMediaUris.getOrNull(currentPreviewIndex)
                 if(selectedVideo!=null && contentResolver.getType(selectedVideo)?.startsWith("video/")==true && hasAudioTrack(selectedVideo)){
-                    panel.addView(label("ORIGINAL VIDEO AUDIO",10,Color.LTGRAY),lp(-1,dp(24)))
-                    panel.addView(button("♫  Clip Audio Controls","Volume, fade, enhance and normalize original video audio"){openTool("Clip Audio")},lp(-1,dp(46)))
+                    panel.addView(label("ORIGINAL VIDEO AUDIO TOOLS",10,Color.LTGRAY),lp(-1,dp(24)))
+                    val clipAudioTools=HorizontalScrollView(this).apply {
+                        isHorizontalScrollBarEnabled=false
+                        addView(LinearLayout(this@EditorActivity).apply {
+                            orientation=LinearLayout.HORIZONTAL
+                            listOf("Volume","Fade In","Fade Out","Normalize","Enhance Volume","Split","Sound Effects").forEach { tool ->
+                                addView(button(tool,"Open original video audio $tool control") {
+                                    when(tool){
+                                        "Volume","Fade In","Fade Out","Enhance Volume" -> openTool("Clip Audio")
+                                        "Normalize" -> normalizeAudioTracks(listOf(selectedVideo.toString()),"Selected video audio")
+                                        "Split" -> { splitTargetAudio=false; openTool("Split") }
+                                        "Sound Effects" -> openTool("Audio")
+                                    }
+                                },LinearLayout.LayoutParams(dp(112),dp(44)).apply { setMargins(dp(3),0,dp(3),0) })
+                            }
+                        })
+                    }
+                    panel.addView(clipAudioTools,lp(-1,dp(48)))
+                    panel.addView(button("Open Full Clip Audio Controls","Open all volume, fade, enhancement and normalization controls"){openTool("Clip Audio")},lp(-1,dp(42)))
                 }
             }
             "Trim" -> {
