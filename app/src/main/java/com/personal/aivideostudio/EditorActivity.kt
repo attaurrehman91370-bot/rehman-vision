@@ -83,6 +83,7 @@ import androidx.media3.transformer.ExportException
 import androidx.media3.transformer.ExportResult
 import androidx.media3.transformer.ProgressHolder
 import androidx.media3.transformer.Transformer
+import androidx.media3.transformer.AudioEncoderSettings
 import androidx.media3.transformer.DefaultEncoderFactory
 import androidx.media3.transformer.VideoEncoderSettings
 import java.io.File
@@ -1970,6 +1971,8 @@ class EditorActivity : Activity() {
             }
             val encoderFactory = DefaultEncoderFactory.Builder(this)
                 .setRequestedVideoEncoderSettings(VideoEncoderSettings.Builder().setBitrate(targetBitrate).build())
+                .setRequestedAudioEncoderSettings(AudioEncoderSettings.Builder().setBitrate(192_000).build())
+                .setEnableFallback(true)
                 .build()
             activeTransformer = Transformer.Builder(this)
                 .setVideoMimeType(MimeTypes.VIDEO_H264)
