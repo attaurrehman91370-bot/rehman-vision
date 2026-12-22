@@ -194,8 +194,7 @@ class MainActivity : ComponentActivity() {
             }
         })
 
-        if (Build.VERSION.SDK_INT >= 33) registerReceiver(updateDownloadReceiver, android.content.IntentFilter(android.app.DownloadManager.ACTION_DOWNLOAD_COMPLETE), RECEIVER_NOT_EXPORTED)
-        else @Suppress("DEPRECATION") run { registerReceiver(updateDownloadReceiver, android.content.IntentFilter(android.app.DownloadManager.ACTION_DOWNLOAD_COMPLETE)) }
+        androidx.core.content.ContextCompat.registerReceiver(this, updateDownloadReceiver, android.content.IntentFilter(android.app.DownloadManager.ACTION_DOWNLOAD_COMPLETE), androidx.core.content.ContextCompat.RECEIVER_NOT_EXPORTED)
         downloadReceiverRegistered = true
         showSplash()
     }
