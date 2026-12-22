@@ -69,7 +69,8 @@ import androidx.media3.effect.GaussianBlurWithFrameOverlaid
 import androidx.media3.effect.FrameDropEffect
 import androidx.media3.effect.HslAdjustment
 import androidx.media3.effect.OverlayEffect
-import androidx.media3.effect.OverlaySettings
+import androidx.media3.common.OverlaySettings
+import androidx.media3.effect.StaticOverlaySettings
 import androidx.media3.effect.MatrixTransformation
 import androidx.media3.effect.Presentation
 import androidx.media3.effect.RgbFilter
@@ -1054,7 +1055,7 @@ class EditorActivity : Activity() {
         }
         val clear = Paint().apply { xfermode = android.graphics.PorterDuffXfermode(android.graphics.PorterDuff.Mode.CLEAR) }
         canvas.drawRect(left, top, right, bottom, clear)
-        val settings = OverlaySettings.Builder().setScale(1f, 1f).setOverlayFrameAnchor(0.5f, 0.5f).build()
+        val settings = StaticOverlaySettings.Builder().setScale(1f, 1f).setOverlayFrameAnchor(0.5f, 0.5f).build()
         return BitmapOverlay.createStaticBitmapOverlay(bitmap, settings)
     }
 
@@ -1562,7 +1563,7 @@ class EditorActivity : Activity() {
             val stickerBitmap = Bitmap.createBitmap(256, 256, Bitmap.Config.ARGB_8888)
             val stickerPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { textSize = 150f; textAlign = Paint.Align.CENTER; color = Color.WHITE }
             Canvas(stickerBitmap).drawText(stickerText, 128f, 178f, stickerPaint)
-            val stickerSettings = OverlaySettings.Builder().setScale(0.18f, 0.18f).setOverlayFrameAnchor(0.08f, 0.08f).build()
+            val stickerSettings = StaticOverlaySettings.Builder().setScale(0.18f, 0.18f).setOverlayFrameAnchor(0.08f, 0.08f).build()
             overlays.add(BitmapOverlay.createStaticBitmapOverlay(stickerBitmap, stickerSettings))
         }
         overlayUri?.let { raw ->
@@ -1573,7 +1574,7 @@ class EditorActivity : Activity() {
             }.getOrNull()
             if (bitmap != null) {
                 val processed=applyOverlayMask(if(!toolSettings.optBoolean("overlay.remove_background",false) && toolSettings.optBoolean("overlay.chroma_key",false))applyGreenScreenKey(bitmap) else bitmap)
-                val settings = OverlaySettings.Builder().setScale(0.45f, 0.45f).setAlphaScale(toolSettings.optInt("overlay.opacity",100).coerceIn(0,100)/100f).setOverlayFrameAnchor(0.65f, 0.65f).build()
+                val settings = StaticOverlaySettings.Builder().setScale(0.45f, 0.45f).setAlphaScale(toolSettings.optInt("overlay.opacity",100).coerceIn(0,100)/100f).setOverlayFrameAnchor(0.65f, 0.65f).build()
                 overlays.add(BitmapOverlay.createStaticBitmapOverlay(processed, settings))
             }
         }
@@ -1616,7 +1617,7 @@ class EditorActivity : Activity() {
                     }
                     if (textAnimationLoop == "Pulse") scale *= 1f + kotlin.math.sin(timeMs / 180f).toFloat() * 0.045f
                     if (textAnimationLoop == "Fade") alpha *= 0.75f + 0.25f * kotlin.math.sin(timeMs / 240f).toFloat().coerceIn(0f, 1f)
-                    return OverlaySettings.Builder().setAlphaScale(alpha.coerceIn(0f, 1f)).setScale(scale, scale).setOverlayFrameAnchor(anchorX, anchorY).build()
+                    return StaticOverlaySettings.Builder().setAlphaScale(alpha.coerceIn(0f, 1f)).setScale(scale, scale).setOverlayFrameAnchor(anchorX, anchorY).build()
                 }
             })
         }
@@ -1784,7 +1785,7 @@ class EditorActivity : Activity() {
                         val transitionProgress=when{transitionIn->(localMs.toFloat()/transitionDuration).coerceIn(0f,1f);transitionOut->((clipDurationMs-localMs).toFloat()/transitionDuration).coerceIn(0f,1f);else->1f}
                         val transitionAlpha=if(transitionIn||transitionOut)1f-transitionProgress else 0f
                         val overlayAlpha=maxOf(baseAlpha,1f-animationAlpha,transitionAlpha)
-                        return OverlaySettings.Builder().setAlphaScale(overlayAlpha).build()
+                        return StaticOverlaySettings.Builder().setAlphaScale(overlayAlpha).build()
                     }
                 })))
                 if (fxPreset == "Fade" || fxPreset == "Flash") {
@@ -1798,7 +1799,7 @@ class EditorActivity : Activity() {
                                 val progress = minOf(presentationTimeUs.toFloat() / edge, (segmentDurationUs - presentationTimeUs).toFloat() / edge).coerceIn(0f, 1f)
                                 1f - progress
                             } else if ((presentationTimeUs / 250_000L) % 8L == 0L) 0.38f else 0f
-                            return OverlaySettings.Builder().setAlphaScale(alpha).build()
+                            return StaticOverlaySettings.Builder().setAlphaScale(alpha).build()
                         }
                     })))
                 }
@@ -1890,8 +1891,8 @@ class EditorActivity : Activity() {
             val finalBass = (bassDb + bassBoost * 0.045f).coerceIn(-12f,12f)
             if(finalBass!=0f || midDb!=0f || trebleDb!=0f || enhancer) processors.add(AudioToneProcessor(finalBass,midDb,trebleDb,if(enhancer)0.65f else 0f))
             val channelProcessor = ChannelMixingAudioProcessor().apply {
-                putChannelMixingMatrix(ChannelMixingMatrix.create(1, 1).scaleBy(gain))
-                putChannelMixingMatrix(ChannelMixingMatrix.create(2, 2).scaleBy(gain))
+                putChannelMixingMatrix(ChannelMixingMatrix.createForConstantGain(1, 1).scaleBy(gain))
+                putChannelMixingMatrix(ChannelMixingMatrix.createForConstantGain(2, 2).scaleBy(gain))
             }
             processors.add(channelProcessor)
             val fadeInMs = (toolSettings.optInt("audio.fade_in", 0) * 1000L).coerceAtLeast(0L)
