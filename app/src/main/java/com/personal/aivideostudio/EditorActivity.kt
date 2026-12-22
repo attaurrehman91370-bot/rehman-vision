@@ -538,7 +538,10 @@ class EditorActivity : Activity() {
         }
         timelineScrubber = scrubber
         addView(scrubber, lp(-1, dp(30)))
-        val activeSplitCount = previewMediaUris.getOrNull(currentPreviewIndex)?.toString()?.let { clipSplits[it]?.size } ?: splitMarkers.size
+        val activeSplitCount = if (splitTargetAudio) {
+            val rawAudio = if (audioTargetTrack == "SFX/Voiceover") voiceUri else audioUri
+            rawAudio?.let { clipSplits["audio:" + it]?.size } ?: 0
+        } else previewMediaUris.getOrNull(currentPreviewIndex)?.toString()?.let { clipSplits[it]?.size } ?: splitMarkers.size
         addView(label("Keyframes: ${frames.size}   Splits: $activeSplitCount   Playhead: ${clock(playhead)}", 11, Color.LTGRAY), lp(-1, dp(25)))
     }
     private fun toolbar() = HorizontalScrollView(this).apply {
