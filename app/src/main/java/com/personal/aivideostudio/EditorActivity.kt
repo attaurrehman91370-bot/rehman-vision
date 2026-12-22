@@ -669,7 +669,77 @@ class EditorActivity : Activity() {
                                     when(tool){
                                         "Volume","Fade In","Fade Out","Enhance Volume","Noise Reduction","Silence Remover" -> openTool("Clip Audio")
                                         "Normalize" -> normalizeAudioTracks(listOf(selectedVideo.toString()),"Selected video audio")
-                                        "Split" -> {
+                                        "Split" -> { splitTargetAudio=false; openTool("Split") }
+                                        "Sound Effects" -> openTool("Audio")
+                                    }
+                                },LinearLayout.LayoutParams(dp(112),dp(44)).apply { setMargins(dp(3),0,dp(3),0) })
+                            }
+                        })
+                    }
+                    panel.addView(clipAudioTools,lp(-1,dp(48)))
+                    panel.addView(button("Open Full Clip Audio Controls","Open all volume, fade, enhancement and normalization controls"){openTool("Clip Audio")},lp(-1,dp(42)))
+                }
+            }
+            "Delete & Gap" -> {
+                panel.addView(label("Delete the selected clip. At least one source clip must remain in the project.",11,Color.LTGRAY),lp(-1,dp(38)))
+                panel.addView(button("Delete Selected Clip","Delete the selected timeline clip") {
+                    deleteSelectedClip()
+                    if (previewMediaUris.isNotEmpty()) openTool("Delete & Gap")
+                },lp(-1,dp(46)))
+                panel.addView(button("Open Split Controls","Open split markers for the selected clip") { openTool("Split") },lp(-1,dp(46)))
+            }
+            "Freeze & Reverse" -> {
+                panel.addView(button("Freeze Current Frame","Create a still image from the current video frame") { freezeCurrentFrame() },lp(-1,dp(46)))
+                panel.addView(toggleControl("Reverse Clip","edit.reverse_clip"),lp(-1,dp(48)))
+                panel.addView(label("Reverse is controlled by the existing export setting. Freeze inserts a still clip after the selected clip.",11,Color.LTGRAY))
+            }
+            "Video Stabilization" -> {
+                panel.addView(label("Video stabilization is not implemented in this project yet. No placeholder control will change the video.",12,Color.LTGRAY),lp(-1,dp(54)))
+            }
+            "Trim" -> {
+                val selectedUri = previewMediaUris.getOrNull(currentPreviewIndex)?.toString()
+                val duration = (selectedUri?.let { mediaDurationMs(Uri.parse(it)) } ?: firstVideoDurationMs().toLong()).coerceIn(1L, Int.MAX_VALUE.toLong()).toInt()
+                val savedTrim = selectedUri?.let { clipTrims[it] }
+                if (savedTrim != null) { trimStartMs = savedTrim.startMs; trimEndMs = savedTrim.endMs }
+                else {
+                    val uri = selectedUri?.let { Uri.parse(it) }
+                    val isImage = uri != null && (contentResolver.getType(uri) ?: "").startsWith("image/")
+                    if (isImage) { trimStartMs = 0; trimEndMs = duration }
+                    else {
+                        val firstVideoIndex = previewMediaUris.indexOfFirst { contentResolver.getType(it)?.startsWith("video/") == true }
+                        if (currentPreviewIndex == firstVideoIndex) {
+                            trimStartMs = trimStartMs.coerceIn(0, duration)
+                            trimEndMs = trimEndMs.takeIf { it > 0 }?.coerceIn(trimStartMs + 1, duration) ?: duration
+                            selectedUri?.let { key -> clipTrims[key] = ClipTrim(trimStartMs, trimEndMs) }
+                        } else { trimStartMs = 0; trimEndMs = duration }
+                    }
+                }
+                panel.addView(label("Editing clip ${currentPreviewIndex + 1} of ${previewMediaUris.size}",12,Color.LTGRAY))
+                panel.addView(numericStepper("Trim Start","edit.trim_start",trimStartMs,0,(duration-100).coerceAtLeast(0)," ms",listOf(100,500,1000)))
+                panel.addView(numericStepper("Trim End","edit.trim_end",trimEndMs,(trimStartMs+100).coerceAtMost(duration),duration," ms",listOf(100,500,1000)))
+                panel.addView(button("Reset Trim", "Reset selected clip trim points") {
+                    saveSnapshot(); trimStartMs = 0; trimEndMs = duration
+                    selectedUri?.let { key -> clipTrims[key] = ClipTrim(0, duration) }
+                    currentPreviewSourceStartMs = 0L; currentPreviewSourceEndMs = duration.toLong()
+                    videoView?.seekTo(0); saveDraft(); openTool("Trim")
+                }, lp(-1,dp(42)))
+                panel.addView(label("Trim is saved separately for each selected clip and applied during export.",11,Color.LTGRAY))
+            }
+            "Auto Transitions" -> { addAutoTransitionControls(panel) }
+            "Auto Motion" -> { addAutoMotionControls(panel) }
+            "Animation" -> { }
+            "Transform" -> { }
+            "Reverse" -> { }
+            "Move Clip" -> { }
+            "Replace Clip" -> { }
+            "Duplicate Clip" -> { }
+            "Freeze Frame" -> { }
+            "Extract Audio" -> { }
+            "Delete Clip" -> { }
+            "Crop" -> { }
+            "Center Reframe" -> { }
+            "Keyframe" -> { }
+            "Split" -> {
                 if (splitTargetAudio) {
                     val rawAudio=if(audioTargetTrack=="SFX/Voiceover")voiceUri else audioUri
                     val audioStart=if(audioTargetTrack=="SFX/Voiceover")voiceStartMs else audioStartMs
