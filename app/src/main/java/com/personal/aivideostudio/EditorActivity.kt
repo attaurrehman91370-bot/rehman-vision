@@ -1276,7 +1276,7 @@ class EditorActivity : Activity() {
         applyAudioEnvelope()
     }
     private fun applyClipTransform(value:String){
-        when(value){"Rotate 90°"->rotation=(rotation+90)%360;"Rotate 180°"->rotation=(rotation+180)%360;"None"->rotation=0}
+        when(value){"Rotate 90°"->rotation=(rotation+90)%360;"Rotate 180°"->rotation=(rotation+180)%360;"Rotate 270°"->rotation=(rotation+270)%360;"None"->{rotation=0}}
         applyTransform()
     }
     private fun animateCaption(view:TextView){
@@ -2012,7 +2012,7 @@ class EditorActivity : Activity() {
         fun toggle(t:String){panel.addView(toggleControl(t,settingKey(name,t)))}
         when(name){
             "Animation" -> { addAnimationPicker(panel); num("Animation Duration",500,0,5000,"ms",listOf(100,250,500)) }
-            "Transform" -> { panel.addView(choiceControl("Transform","edit.transform",listOf("None","Rotate 90°","Rotate 180°","Flip H","Flip V","Mirror"))) }
+            "Transform" -> { panel.addView(choiceControl("Transform","edit.transform",listOf("None","Rotate 90°","Rotate 180°","Rotate 270°","Flip H","Flip V","Mirror"))) }
             "Reverse" -> { panel.addView(toggleControl("Reverse Clip","edit.reverse_clip")) }
             "Move Clip" -> {
                 panel.addView(button("Move Clip Left","Move clip earlier"){movePreviewClip(currentPreviewIndex,-1)},lp(-1,dp(48)))
