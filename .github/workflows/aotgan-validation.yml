@@ -1,0 +1,187 @@
+name: AOT-GAN Places2 Validation
+
+on:
+  push:
+    branches: [feature/edit-17-category-layout]
+    paths:
+      - ".github/workflows/aotgan-validation.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  validate-aotgan:
+    name: Verify checkpoint, strict-load architecture, and run matched CPU inference
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - name: Install CPU inference dependencies
+        run: |
+          python -m pip install --no-cache-dir numpy pillow scikit-image
+          python -m pip install --no-cache-dir torch==2.5.1 --index-url https://download.pytorch.org/whl/cpu
+      - name: Download and verify pinned Places2 checkpoint
+        run: |
+          set -euo pipefail
+          mkdir -p models results
+          curl -fL --retry 3 --connect-timeout 20 "https://huggingface.co/NimaBoscarino/aot-gan-places2/resolve/71418bf3cbfcb1712bf27e06bddea0677b65aaec/pytorch_model.bin?download=true" -o models/aotgan_places2.bin
+          test "$(stat -c%s models/aotgan_places2.bin)" = "60846567"
+          echo "bccbee30d45e8682abfa803f2c7b1268a637d5b9d7f5fb0048765ffd542e8843  models/aotgan_places2.bin" | sha256sum -c -
+      - name: Strict-load official AOT-GAN architecture and benchmark
+        run: |
+          python - <<'PY'
+          import json, time, os
+          from types import SimpleNamespace
+          import numpy as np
+          import torch
+          import torch.nn as nn
+          import torch.nn.functional as F
+          from PIL import Image
+          from skimage import data
+          from skimage.metrics import peak_signal_noise_ratio, structural_similarity
+
+          torch.set_num_threads(2)
+          torch.manual_seed(7)
+          SIZE = 512
+
+          class UpConv(nn.Module):
+              def __init__(self, inc, outc, scale=2):
+                  super().__init__()
+                  self.scale = scale
+                  self.conv = nn.Conv2d(inc, outc, 3, stride=1, padding=1)
+              def forward(self, x):
+                  return self.conv(F.interpolate(x, scale_factor=2, mode="bilinear", align_corners=True))
+
+          def my_layer_norm(feat):
+              mean = feat.mean((2,3), keepdim=True)
+              std = feat.std((2,3), keepdim=True) + 1e-9
+              return 5 * (2 * (feat-mean) / std - 1)
+
+          class AOTBlock(nn.Module):
+              def __init__(self, dim, rates):
+                  super().__init__()
+                  self.rates = rates
+                  for i, rate in enumerate(rates):
+                      setattr(self, "block"+str(i).zfill(2), nn.Sequential(
+                          nn.ReflectionPad2d(rate),
+                          nn.Conv2d(dim, dim//4, 3, padding=0, dilation=rate),
+                          nn.ReLU(True)))
+                  self.fuse = nn.Sequential(nn.ReflectionPad2d(1), nn.Conv2d(dim, dim, 3, padding=0, dilation=1))
+                  self.gate = nn.Sequential(nn.ReflectionPad2d(1), nn.Conv2d(dim, dim, 3, padding=0, dilation=1))
+              def forward(self, x):
+                  out = torch.cat([getattr(self, "block"+str(i).zfill(2))(x) for i in range(len(self.rates))], 1)
+                  out = self.fuse(out)
+                  mask = torch.sigmoid(my_layer_norm(self.gate(x)))
+                  return x*(1-mask) + out*mask
+
+          class InpaintGenerator(nn.Module):
+              def __init__(self, args):
+                  super().__init__()
+                  self.encoder = nn.Sequential(
+                      nn.ReflectionPad2d(3), nn.Conv2d(4,64,7), nn.ReLU(True),
+                      nn.Conv2d(64,128,4,stride=2,padding=1), nn.ReLU(True),
+                      nn.Conv2d(128,256,4,stride=2,padding=1), nn.ReLU(True))
+                  self.middle = nn.Sequential(*[AOTBlock(256,args.rates) for _ in range(args.block_num)])
+                  self.decoder = nn.Sequential(
+                      UpConv(256,128), nn.ReLU(True), UpConv(128,64), nn.ReLU(True),
+                      nn.Conv2d(64,3,3,stride=1,padding=1))
+              def forward(self, x, mask):
+                  return torch.tanh(self.decoder(self.middle(self.encoder(torch.cat([x,mask],dim=1)))))
+
+          args = SimpleNamespace(block_num=8, rates=[1,2,4,8])
+          model = InpaintGenerator(args)
+          state = torch.load("models/aotgan_places2.bin", map_location="cpu", weights_only=True)
+          if isinstance(state, dict) and "state_dict" in state:
+              state = state["state_dict"]
+          if not isinstance(state, dict):
+              raise RuntimeError("Checkpoint is not a state-dict mapping")
+          # No permissive/partial loading: every expected tensor must match.
+          missing, unexpected = model.load_state_dict(state, strict=True)
+          if missing or unexpected:
+              raise RuntimeError(f"Strict checkpoint load failed: missing={missing}, unexpected={unexpected}")
+          model.eval()
+          param_count = sum(p.numel() for p in model.parameters())
+
+          sources = {
+              "astronaut": data.astronaut(),
+              "coffee": data.coffee(),
+              "rocket": data.rocket(),
+              "chelsea": data.chelsea(),
+              "grass": data.grass(),
+              "lake": data.chelsea(),
+          }
+          cases = {
+              "astronaut":"all_edges_14", "coffee":"top_left_22",
+              "rocket":"bottom_20", "chelsea":"top_and_right",
+              "grass":"corner_irregular", "lake":"all_edges_14"
+          }
+          def make_mask(kind):
+              m=np.zeros((SIZE,SIZE),dtype=np.uint8)
+              if kind=="all_edges_14":
+                  n=72; m[:n,:]=1; m[-n:,:]=1; m[:,:n]=1; m[:,-n:]=1
+              elif kind=="top_left_22":
+                  n=112; m[:n,:]=1; m[:,:n]=1
+              elif kind=="bottom_20": m[-102:,:]=1
+              elif kind=="top_and_right":
+                  m[:90,:]=1; m[:,-90:]=1
+              elif kind=="corner_irregular":
+                  yy,xx=np.mgrid[:SIZE,:SIZE]
+                  m[((yy<105)&(xx<230))|((yy>400)&(xx>260))]=1
+              return m
+
+          results=[]
+          os.makedirs("results",exist_ok=True)
+          for name, raw in sources.items():
+              im=Image.fromarray(raw).convert("RGB")
+              w,h=im.size; side=min(w,h)
+              if name=="lake":
+                  w,h=im.size; left,top=max(0,(w-side)//3),max(0,(h-side)//3)
+              else: left,top=(w-side)//2,(h-side)//2
+              arr=np.asarray(im.crop((left,top,left+side,top+side)).resize((SIZE,SIZE),Image.Resampling.LANCZOS),dtype=np.uint8)
+              mask=make_mask(cases[name])
+              x=torch.from_numpy(arr.copy()).permute(2,0,1).float().div(127.5).sub(1).unsqueeze(0)
+              m=torch.from_numpy(mask.copy()).float().unsqueeze(0).unsqueeze(0)
+              # Official AOT-GAN preprocessing: masked pixels are set to +1 in [-1,1] space.
+              xm=x*(1-m)+m
+              start=time.perf_counter()
+              with torch.inference_mode():
+                  pred=model(xm,m)
+              elapsed=(time.perf_counter()-start)*1000
+              comp=x*(1-m)+pred*m
+              out=comp[0].clamp(-1,1).add(1).mul(127.5).permute(1,2,0).byte().numpy()
+              pred_np=pred[0].clamp(-1,1).add(1).mul(127.5).permute(1,2,0).byte().numpy()
+              Image.fromarray(arr).save(f"results/input_{name}.png")
+              Image.fromarray(mask*255).save(f"results/mask_{name}.png")
+              Image.fromarray(out).save(f"results/aotgan_{name}.png")
+              region=mask.astype(bool); known=~region
+              mae=float(np.abs(arr.astype(np.int16)-out.astype(np.int16))[region].mean())
+              known_mae=float(np.abs(arr.astype(np.int16)-out.astype(np.int16))[known].mean())
+              ssim_map=structural_similarity(arr,out,channel_axis=2,data_range=255,full=True)[1].mean(axis=2)
+              results.append({
+                  "case":name,"inference_ms":round(elapsed,2),
+                  "masked_region_psnr_db":round(float(peak_signal_noise_ratio(arr[region],out[region],data_range=255)),3),
+                  "masked_region_ssim":round(float(ssim_map[region].mean()),5),
+                  "masked_region_mae":round(mae,3),"known_region_mae":round(known_mae,5)
+              })
+          report={
+              "checkpoint_bytes":60846567,
+              "checkpoint_sha256":"bccbee30d45e8682abfa803f2c7b1268a637d5b9d7f5fb0048765ffd542e8843",
+              "architecture":"official researchmm AOT-GAN InpaintGenerator; block_num=8; rates=[1,2,4,8]",
+              "strict_state_dict_load":True,"parameters":param_count,
+              "runtime":"PyTorch 2.5.1 CPU; 2 threads; 512x512; 6 held-out-mask scene tests",
+              "caveat":"These are synthetic held-out edge/corner masks over known images, not unknown real-world outpainting ground truth. lake is a second crop of chelsea, so there are 5 unique source scenes.",
+              "results":results
+          }
+          with open("results/aotgan_report.json","w") as f: json.dump(report,f,indent=2)
+          print(json.dumps(report,indent=2))
+          PY
+      - name: Upload AOT-GAN outputs and report
+        uses: actions/upload-artifact@v4
+        with:
+          name: aotgan-places2-validation
+          path: results/
+          retention-days: 14
