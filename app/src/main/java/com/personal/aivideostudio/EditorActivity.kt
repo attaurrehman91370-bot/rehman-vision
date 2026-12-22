@@ -207,6 +207,7 @@ class EditorActivity : Activity() {
     private var soundCategory = "All"
     private var pendingSoundName = "Soft Whoosh"
     private var sfxPreviewPlayer: MediaPlayer? = null
+    private var animationPreviewAnimator: android.animation.AnimatorSet? = null
     private var fxPreset = "None"
     private var brightness = 0
     private var contrast = 100
@@ -1231,7 +1232,7 @@ class EditorActivity : Activity() {
             announce("Previewing " + pendingAnimationName + ". Project is unchanged.")
         }, lp(-1, dp(48)))
         panel.addView(button("Pause Animation Preview", "Pause the current animation preview") {
-            canvasContainer?.animate()?.pause()
+            animationPreviewAnimator?.pause()
             announce("Animation preview paused.")
         }, lp(-1, dp(44)))
         panel.addView(button("Replay Animation Preview", "Replay " + pendingAnimationName) {
@@ -1252,7 +1253,8 @@ class EditorActivity : Activity() {
         }, lp(-1, dp(48)))
         panel.addView(button("Cancel Preview", "Discard animation preview") {
             previewAnimationName = null
-            canvasContainer?.animate()?.cancel()
+            animationPreviewAnimator?.cancel()
+            animationPreviewAnimator = null
             canvasContainer?.apply { alpha=1f;scaleX=1f;scaleY=1f;translationX=0f;translationY=0f;rotation=0f }
             announce("Animation preview cancelled.")
         }, lp(-1, dp(44)))
@@ -1260,20 +1262,31 @@ class EditorActivity : Activity() {
 
     private fun previewAnimationPreset(name: String) {
         val view = canvasContainer ?: return
-        val preset = VcsPresetCatalog.animations.firstOrNull { it.name == name } ?: return
+        val preset = VcsPresetCatalog.animations.firstOrNull { it.name == name && it.kind == animationKind } ?: return
         val duration = toolSettings.optInt("edit.animation_duration", 500).toLong().coerceIn(100L, 5000L)
-        view.animate().cancel()
+        animationPreviewAnimator?.cancel()
         view.alpha = 1f; view.scaleX = 1f; view.scaleY = 1f
         view.translationX = 0f; view.translationY = 0f; view.rotation = 0f
         val amount = preset.intensity
-        when (preset.motion) {
-            "Fade" -> { view.alpha = 0.12f; view.animate().alpha(1f).setDuration(duration).start() }
-            "Slide" -> { view.translationX = dp((90f * amount).toInt()).toFloat(); view.animate().translationX(0f).setDuration(duration).start() }
-            "Rise" -> { view.translationY = dp((70f * amount).toInt()).toFloat(); view.animate().translationY(0f).setDuration(duration).start() }
-            "Rotate" -> { view.rotation = -18f * amount; view.animate().rotation(0f).setDuration(duration).start() }
-            "Ripple" -> { view.scaleX = .72f; view.scaleY = .72f; view.animate().scaleX(1f).scaleY(1f).setDuration(duration).start() }
-            "Glow" -> { view.alpha = .55f; view.animate().alpha(1f).setDuration(duration).start() }
-            else -> { view.scaleX = .68f; view.scaleY = .68f; view.animate().scaleX(1f).scaleY(1f).setDuration(duration).start() }
+        val animators = when (preset.motion) {
+            "Fade" -> listOf(android.animation.ObjectAnimator.ofFloat(view, View.ALPHA, 0.12f, 1f))
+            "Slide" -> listOf(android.animation.ObjectAnimator.ofFloat(view, View.TRANSLATION_X, dp((90f * amount).toInt()).toFloat(), 0f))
+            "Rise" -> listOf(android.animation.ObjectAnimator.ofFloat(view, View.TRANSLATION_Y, dp((70f * amount).toInt()).toFloat(), 0f))
+            "Rotate" -> listOf(android.animation.ObjectAnimator.ofFloat(view, View.ROTATION, -18f * amount, 0f))
+            "Ripple" -> listOf(
+                android.animation.ObjectAnimator.ofFloat(view, View.SCALE_X, .72f, 1f),
+                android.animation.ObjectAnimator.ofFloat(view, View.SCALE_Y, .72f, 1f)
+            )
+            "Glow" -> listOf(android.animation.ObjectAnimator.ofFloat(view, View.ALPHA, .55f, 1f))
+            else -> listOf(
+                android.animation.ObjectAnimator.ofFloat(view, View.SCALE_X, .68f, 1f),
+                android.animation.ObjectAnimator.ofFloat(view, View.SCALE_Y, .68f, 1f)
+            )
+        }
+        animationPreviewAnimator = android.animation.AnimatorSet().apply {
+            playTogether(animators)
+            this.duration = duration
+            start()
         }
     }
 
