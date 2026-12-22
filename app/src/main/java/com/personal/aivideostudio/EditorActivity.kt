@@ -1354,15 +1354,65 @@ class EditorActivity : Activity() {
         }.onFailure{announce("Audio extraction failed: "+(it.message?:"unknown error"))}
         runCatching{muxer?.release()};runCatching{extractor?.release()}
     }
-    private fun generateSfx(name:String){
-        val rate=44100;val seconds=when(name){"Ambient"->2.5;"Whoosh"->1.2;"Boom"->1.4;else->0.45};val count=(rate*seconds).toInt()
-        val file=projectMediaFile("sfx-${name.lowercase()}","wav")
-        runCatching{FileOutputStream(file).use{out->
-            fun le16(v:Int){out.write(v and 255);out.write((v shr 8) and 255)}
-            fun le32(v:Int){le16(v and 65535);le16(v ushr 16)}
-            out.write("RIFF".toByteArray());le32(36+count*2);out.write("WAVEfmt ".toByteArray());le32(16);le16(1);le16(1);le32(rate);le32(rate*2);le16(2);le16(16);out.write("data".toByteArray());le32(count*2)
-            for(i in 0 until count){val t=i.toDouble()/rate;val p=t/seconds;val envelope=when(name){"Click"->if(p<0.12)exp(-p*45)else 0.0;"Pop"->exp(-p*13);"Boom"->exp(-p*4);"Whoosh"->sin(PI*p).coerceAtLeast(0.0)*0.8;else->0.18+0.08*sin(2*PI*0.7*t)};val freq:Double=when(name){"Boom"->65.0+30.0*exp(-p*4);"Whoosh"->350.0+1500.0*p;"Ambient"->180.0;"Click"->1800.0;"Pop"->700.0+400.0*exp(-p*8);else->500.0};val sample=(sin(2.0*PI*freq*t)*envelope*22000.0).toInt().coerceIn(-32768,32767);le16(sample and 65535)}
-        };saveSnapshot();audioTargetTrack="SFX/Voiceover";voiceStartMs=playhead;voiceUri=FileProvider.getUriForFile(this,"${packageName}.fileprovider",file).toString();prepareAudioTrack(Uri.parse(voiceUri),true);saveDraft();announce(name+" sound effect added to SFX and Voiceover track.")}.onFailure{announce("Could not generate sound effect: "+(it.message?:"unknown error"))}
+    private fun generateSfx(name: String, applyToTimeline: Boolean = true) {
+        val preset = VcsPresetCatalog.sounds.firstOrNull { it.name == name }
+        if (preset == null) { announce("Sound effect preset not found."); return }
+        val rate = 44100
+        val count = (rate * preset.durationMs / 1000.0).toInt().coerceAtLeast(1)
+        val file = projectMediaFile("sfx-" + name.lowercase().replace(" ", "-"), "wav")
+        runCatching {
+            FileOutputStream(file).use { out ->
+                fun le16(v: Int) { out.write(v and 255); out.write((v shr 8) and 255) }
+                fun le32(v: Int) { le16(v and 65535); le16(v ushr 16) }
+                out.write("RIFF".toByteArray()); le32(36 + count * 2); out.write("WAVEfmt ".toByteArray())
+                le32(16); le16(1); le16(1); le32(rate); le32(rate * 2); le16(2); le16(16)
+                out.write("data".toByteArray()); le32(count * 2)
+                for (i in 0 until count) {
+                    val t = i.toDouble() / rate
+                    val progress = i.toDouble() / count
+                    val frequency = preset.startHz + (preset.endHz - preset.startHz) * progress
+                    val phase = 2.0 * PI * frequency * t
+                    val envelope = when (preset.wave) {
+                        "click" -> exp(-progress * 32.0)
+                        "double" -> if (progress < 0.28 || (progress > 0.48 && progress < 0.72)) exp(-((progress % 0.48) * 24.0)) else 0.0
+                        "pop", "knock", "croak" -> exp(-progress * 10.0)
+                        "boom", "thunder" -> exp(-progress * 3.2)
+                        "ping", "chime" -> exp(-progress * 3.8)
+                        "noise", "crash" -> (1.0 - progress * 0.45).coerceAtLeast(0.0)
+                        "rise" -> progress * progress
+                        "fall" -> (1.0 - progress).coerceAtLeast(0.0)
+                        "reverse" -> progress
+                        else -> (1.0 - progress * 0.72).coerceAtLeast(0.0)
+                    }
+                    val wave = when (preset.wave) {
+                        "noise", "crash", "thunder" -> Random.nextDouble(-1.0, 1.0)
+                        "buzz" -> sin(phase) * 0.65 + sin(phase * 2.0) * 0.25 + sin(phase * 3.0) * 0.1
+                        "chirp" -> sin(phase) * sin(PI * progress).coerceAtLeast(0.0)
+                        "double" -> sin(phase) * if (progress < 0.28 || (progress > 0.48 && progress < 0.72)) 1.0 else 0.0
+                        else -> sin(phase)
+                    }
+                    val amplitude = when (preset.category) { "Impact" -> 0.9; "UI" -> 0.62; "Nature" -> 0.42; "Ambient" -> 0.30; else -> 0.68 }
+                    val sample = (wave * envelope * amplitude * 26000.0).toInt().coerceIn(-32768, 32767)
+                    le16(sample and 65535)
+                }
+            }
+            if (!applyToTimeline) {
+                stopSfxPreview()
+                val player = MediaPlayer()
+                player.setDataSource(file.absolutePath)
+                player.setOnCompletionListener { completed ->
+                    runCatching { completed.release() }
+                    if (sfxPreviewPlayer === completed) sfxPreviewPlayer = null
+                }
+                player.prepare(); sfxPreviewPlayer = player; player.start()
+                announce("Playing " + name + " preview. Nothing has been added to the project.")
+            } else {
+                stopSfxPreview(); saveSnapshot(); audioTargetTrack = "SFX/Voiceover"; voiceStartMs = playhead
+                voiceUri = FileProvider.getUriForFile(this, packageName + ".fileprovider", file).toString()
+                prepareAudioTrack(Uri.parse(voiceUri), true); saveDraft()
+                announce(name + " added to SFX and Voiceover track."); openTool("Audio")
+            }
+        }.onFailure { announce("Could not generate sound effect: " + (it.message ?: "unknown error")) }
     }
     private fun requestVoiceRecording(){if(checkSelfPermission(Manifest.permission.RECORD_AUDIO)!=PackageManager.PERMISSION_GRANTED){requestPermissions(arrayOf(Manifest.permission.RECORD_AUDIO),8104);return};startVoiceCountdown()}
     private fun startVoiceCountdown(){var count=3;val task=object:Runnable{override fun run(){if(count>0){announce(count.toString());count--;recordingHandler.postDelayed(this,1000)}else startVoiceRecorder()}};task.run()}
