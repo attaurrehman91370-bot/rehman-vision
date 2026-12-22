@@ -2577,7 +2577,7 @@ class EditorActivity : Activity() {
         val target = canvasContainer ?: preview
         target.removeAllViews()
         overlayVideoView?.stopPlayback();overlayVideoView=null
-        videoView?.let { (it.parent as? ViewGroup)?.removeView(it);target.addView(it,FrameLayout.LayoutParams(-1,-1)) }
+        videoView?.let { (it.parent as? ViewGroup)?.removeView(it);target.addView(it,FrameLayout.LayoutParams(-1,-1,Gravity.CENTER)) }
         if (videoView == null) imagePreviewView?.let { target.addView(it, FrameLayout.LayoutParams(-1, -1)) }
         addPreviewOverlays()
         applyAspectRatio()
@@ -3669,7 +3669,7 @@ class EditorActivity : Activity() {
             }
             playerView.setOnCompletionListener { advancePreviewMedia() }
             playerView.contentDescription = "Video clip ${index + 1} of ${previewMediaUris.size}"
-            target.addView(playerView, FrameLayout.LayoutParams(-1, -1))
+            target.addView(playerView, FrameLayout.LayoutParams(-1, -1, Gravity.CENTER))
             configureMediaGestureTarget(playerView)
         } else if (type.startsWith("image/")) {
             videoView?.stopPlayback()
