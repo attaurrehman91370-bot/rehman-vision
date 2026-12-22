@@ -1606,6 +1606,7 @@ class EditorActivity : Activity() {
                     panel.addView(numericStepper("Fade In","audio.fade_in",0,0,30,"s",listOf(1,5,10)))
                     panel.addView(numericStepper("Fade Out","audio.fade_out",0,0,30,"s",listOf(1,5,10)))
                     panel.addView(toggleControl("Enhance Volume","audio.enhancer"),lp(-1,dp(46)))
+                    panel.addView(toggleControl("Noise Reduction","audio.noise_reduction"),lp(-1,dp(46)))
                     panel.addView(button("Normalize Clip Audio","Normalize the selected video original audio"){normalizeAudioTracks(listOf(selectedVideo.toString()),"Selected video audio")},lp(-1,dp(46)))
                 }
             }
@@ -2460,7 +2461,7 @@ class EditorActivity : Activity() {
                         putChannelMixingMatrix(ChannelMixingMatrix.createForConstantGain(2,2).scaleBy(clipGain))
                     }
                     segmentAudioEffects.add(clipChannelGain)
-                    if (toolSettings.optBoolean("audio.noise_removal",false)) {
+                    if (toolSettings.optBoolean("audio.noise_removal",false) || toolSettings.optBoolean("audio.noise_reduction",false)) {
                         segmentAudioEffects.add(SonicAudioProcessor().apply { setOutputSampleRateHz(48_000) })
                         segmentAudioEffects.add(RnnoiseAudioProcessor())
                     }
@@ -2554,7 +2555,7 @@ class EditorActivity : Activity() {
                     MediaItem.ClippingConfiguration.Builder().setStartPositionMs(startMs).setEndPositionMs(endMs).build()
                 ).build()
                 val processors = mutableListOf<AudioProcessor>()
-                if (toolSettings.optBoolean("audio.noise_removal",false) && !toolSettings.optBoolean("audio.denoised." + rawUri.hashCode(),false)) {
+                if ((toolSettings.optBoolean("audio.noise_removal",false) || toolSettings.optBoolean("audio.noise_reduction",false)) && !toolSettings.optBoolean("audio.denoised." + rawUri.hashCode(),false)) {
                     processors.add(SonicAudioProcessor().apply { setOutputSampleRateHz(48_000) })
                     processors.add(RnnoiseAudioProcessor())
                 }
