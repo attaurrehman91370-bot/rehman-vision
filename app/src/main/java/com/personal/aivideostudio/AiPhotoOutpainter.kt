@@ -43,7 +43,6 @@ internal class AiPhotoOutpainter(context: Context) {
         cancelled.set(false)
         executor.execute {
             try {
-            try {
                 modelFile.parentFile?.mkdirs()
                 if (!modelReady() || sha256(modelFile) != expectedSha256) {
                     modelFile.delete()
