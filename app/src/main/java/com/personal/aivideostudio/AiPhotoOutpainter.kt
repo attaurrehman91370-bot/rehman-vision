@@ -69,9 +69,6 @@ internal class AiPhotoOutpainter(context: Context) {
     fun extendPhoto(source: Bitmap, targetRatio: Float): Bitmap {
         require(targetRatio.isFinite() && targetRatio > 0f) { "Invalid canvas ratio." }
         val maxEdge = 1024
-        val sourceScale = minOf(maxEdge.toFloat() / source.width, maxEdge.toFloat() / source.height, 1f)
-        val sourceW = (source.width * sourceScale).toInt().coerceAtLeast(8)
-        val sourceH = (source.height * sourceScale).toInt().coerceAtLeast(8)
         val canvasW: Int
         val canvasH: Int
         if (targetRatio >= 1f) {
@@ -119,7 +116,7 @@ internal class AiPhotoOutpainter(context: Context) {
         try {
             session.run(mapOf("image" to imageTensor, "mask" to maskTensor)).use { result ->
                 @Suppress("UNCHECKED_CAST")
-                val output = result[0].value as Array<Array<Array<FloatArray>>>
+                val output = result[0].value.value as Array<Array<Array<FloatArray>>>
                 val outPixels = IntArray(width * height)
                 for (y in 0 until height) {
                     for (x in 0 until width) {
