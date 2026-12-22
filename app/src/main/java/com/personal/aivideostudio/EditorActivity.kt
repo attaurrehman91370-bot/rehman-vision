@@ -600,7 +600,8 @@ class EditorActivity : Activity() {
                     "↻\nTransform" to "Transform", "⇄\nReverse" to "Reverse", "↔\nMove Clip" to "Move Clip",
                     "▣\nReplace" to "Replace Clip", "▤\nDuplicate" to "Duplicate Clip", "▧\nFreeze" to "Freeze Frame",
                     "♫\nExtract Audio" to "Extract Audio", "⌫\nDelete" to "Delete Clip", "▦\nCrop" to "Crop",
-                    "⊙\nReframe" to "Center Reframe", "◉\nSpeed" to "Speed", "◇\nKeyframe" to "Keyframe"
+                    "⊙\nReframe" to "Center Reframe", "◉\nSpeed" to "Speed", "◇\nKeyframe" to "Keyframe",
+                    "✧\nAuto Transitions" to "Auto Transitions"
                 )
                 editTools.chunked(3).forEach { group ->
                     val row = LinearLayout(this).apply { orientation=LinearLayout.HORIZONTAL; gravity=Gravity.CENTER_VERTICAL }
@@ -667,6 +668,7 @@ class EditorActivity : Activity() {
                 }, lp(-1,dp(42)))
                 panel.addView(label("Trim is saved separately for each selected clip and applied during export.",11,Color.LTGRAY))
             }
+            "Auto Transitions" -> { addAutoTransitionControls(panel) }
             "Animation" -> { }
             "Transform" -> { }
             "Reverse" -> { }
@@ -1370,6 +1372,140 @@ class EditorActivity : Activity() {
         group.addView(HorizontalScrollView(this).apply{isHorizontalScrollBarEnabled=false;addView(row)},lp(-1,dp(52)));return group
     }
     private fun toggleControl(title:String,key:String):View{val on=toolSettings.optBoolean(key,false);return button((if(on)"ON " else "OFF ")+title,"Toggle "+title){putSetting(key,!toolSettings.optBoolean(key,false));openTool(activeToolName);announce(title+" toggled")}.apply{minHeight=dp(48)}}
+    private fun addAutoTransitionControls(panel: LinearLayout) {
+        panel.addView(label("Analyze adjacent clips and choose a transition for each boundary. Manual changes affect only that boundary.", 11, Color.LTGRAY), lp(-1, dp(42)))
+        panel.addView(button("Analyze & Apply Auto Transitions", "Analyze all clip boundaries and apply suggested transitions") {
+            analyzeAndApplyAutoTransitions(false)
+        }, lp(-1, dp(48)))
+        panel.addView(button("Reanalyze / Regenerate", "Analyze the clips again and generate a fresh set of transition suggestions") {
+            analyzeAndApplyAutoTransitions(true)
+        }, lp(-1, dp(46)))
+        panel.addView(numericStepper("Transition Duration", "edit.auto_transition_duration", 500, 100, 3000, "ms", listOf(100, 250, 500)))
+        if (previewMediaUris.size < 2) {
+            panel.addView(label("Import at least two clips to create transitions.", 12, Color.LTGRAY))
+            return
+        }
+        val transitions = toolSettings.optJSONObject("edit.auto_transitions") ?: JSONObject()
+        panel.addView(label("INDIVIDUAL CLIP TRANSITIONS", 10, Color.LTGRAY), lp(-1, dp(26)))
+        for (boundary in 0 until previewMediaUris.lastIndex) {
+            val current = transitions.optJSONObject(boundary.toString())?.optString("name", "None") ?: "None"
+            panel.addView(label("Clip ${boundary + 1}  →  Clip ${boundary + 2} · $current", 12, Color.WHITE), lp(-1, dp(28)))
+            val choices = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
+            listOf("None", "Fade", "Dissolve", "Slide", "Zoom", "Flash").forEach { choice ->
+                choices.addView(button(if (current == choice) "✓ $choice" else choice, "Set transition after clip ${boundary + 1} to $choice") {
+                    setAutoTransitionForBoundary(boundary, choice)
+                }, LinearLayout.LayoutParams(dp(104), dp(44)).apply { setMargins(dp(2), 0, dp(2), 0) })
+            }
+            panel.addView(HorizontalScrollView(this).apply { isHorizontalScrollBarEnabled = false; addView(choices) }, lp(-1, dp(48)))
+        }
+        panel.addView(label("Changing one transition keeps every other clip transition unchanged.", 11, Color.LTGRAY))
+    }
+
+    private fun setAutoTransitionForBoundary(boundary: Int, name: String) {
+        if (boundary !in 0 until previewMediaUris.lastIndex) return
+        saveSnapshot()
+        val transitions = toolSettings.optJSONObject("edit.auto_transitions") ?: JSONObject()
+        val existing = transitions.optJSONObject(boundary.toString()) ?: JSONObject()
+        existing.put("name", name)
+        existing.put("durationMs", toolSettings.optInt("edit.auto_transition_duration", 500).coerceIn(100, 3000))
+        existing.put("source", "manual")
+        transitions.put(boundary.toString(), existing)
+        toolSettings.put("edit.auto_transitions", transitions)
+        saveDraft()
+        announce("Transition after clip ${boundary + 1} set to $name. Other transitions were kept.")
+        openTool("Auto Transitions")
+    }
+
+    private fun transitionFrame(uri: Uri, atEnd: Boolean): Bitmap? {
+        val raw = uri.toString()
+        val type = contentResolver.getType(uri) ?: ""
+        if (type.startsWith("image/")) {
+            return contentResolver.openInputStream(uri)?.use { BitmapFactory.decodeStream(it) }
+        }
+        if (!type.startsWith("video/")) return null
+        val duration = mediaDurationMs(uri).toLong().coerceAtLeast(1L)
+        val trim = clipTrims[raw]
+        val startMs = (trim?.startMs?.toLong() ?: 0L).coerceAtLeast(0L)
+        val endMs = (trim?.endMs?.toLong()?.takeIf { it > startMs } ?: duration).coerceAtMost(duration)
+        val frameMs = if (atEnd) (endMs - 120L).coerceAtLeast(startMs) else (startMs + 120L).coerceAtMost(endMs - 1L)
+        val retriever = MediaMetadataRetriever()
+        return try {
+            retriever.setDataSource(this, uri)
+            retriever.getFrameAtTime(frameMs * 1000L, MediaMetadataRetriever.OPTION_CLOSEST_SYNC)
+        } finally {
+            runCatching { retriever.release() }
+        }
+    }
+
+    private fun transitionFrameDifference(left: Bitmap?, right: Bitmap?): Pair<Float, Float> {
+        if (left == null || right == null) return 0.35f to 0.35f
+        var luminanceDifference = 0f
+        var colorDifference = 0f
+        var count = 0
+        for (row in 0 until 8) for (column in 0 until 8) {
+            val x1 = (column * left.width / 8).coerceIn(0, left.width - 1)
+            val y1 = (row * left.height / 8).coerceIn(0, left.height - 1)
+            val x2 = (column * right.width / 8).coerceIn(0, right.width - 1)
+            val y2 = (row * right.height / 8).coerceIn(0, right.height - 1)
+            val a = left.getPixel(x1, y1)
+            val b = right.getPixel(x2, y2)
+            val la = (0.2126f * Color.red(a) + 0.7152f * Color.green(a) + 0.0722f * Color.blue(a)) / 255f
+            val lb = (0.2126f * Color.red(b) + 0.7152f * Color.green(b) + 0.0722f * Color.blue(b)) / 255f
+            luminanceDifference += kotlin.math.abs(la - lb)
+            colorDifference += (kotlin.math.abs(Color.red(a) - Color.red(b)) + kotlin.math.abs(Color.green(a) - Color.green(b)) + kotlin.math.abs(Color.blue(a) - Color.blue(b))) / 765f
+            count++
+        }
+        left.recycle()
+        right.recycle()
+        return (luminanceDifference / count) to (colorDifference / count)
+    }
+
+    private fun suggestTransition(luminanceDifference: Float, colorDifference: Float, variation: Int): String {
+        val base = when {
+            luminanceDifference > 0.38f -> "Fade"
+            colorDifference > 0.48f -> "Flash"
+            colorDifference > 0.30f -> "Dissolve"
+            luminanceDifference > 0.18f -> "Slide"
+            else -> "Zoom"
+        }
+        val choices = listOf("Fade", "Dissolve", "Slide", "Zoom", "Flash")
+        val index = choices.indexOf(base).coerceAtLeast(0)
+        return choices[(index + variation.coerceAtLeast(0)) % choices.size]
+    }
+
+    private fun analyzeAndApplyAutoTransitions(regenerate: Boolean) {
+        if (previewMediaUris.size < 2) {
+            announce("Import at least two clips before analyzing transitions.")
+            return
+        }
+        announce(if (regenerate) "Reanalyzing all clip boundaries." else "Analyzing all clip boundaries.")
+        Thread {
+            val generated = JSONObject()
+            val previous = toolSettings.optJSONObject("edit.auto_transitions") ?: JSONObject()
+            for (boundary in 0 until previewMediaUris.lastIndex) {
+                val left = runCatching { transitionFrame(previewMediaUris[boundary], true) }.getOrNull()
+                val right = runCatching { transitionFrame(previewMediaUris[boundary + 1], false) }.getOrNull()
+                val metrics = transitionFrameDifference(left, right)
+                var suggestion = suggestTransition(metrics.first, metrics.second, if (regenerate) 1 else 0)
+                val previousName = previous.optJSONObject(boundary.toString())?.optString("name", "")
+                if (regenerate && suggestion == previousName) suggestion = suggestTransition(metrics.first, metrics.second, 2)
+                generated.put(boundary.toString(), JSONObject()
+                    .put("name", suggestion)
+                    .put("durationMs", toolSettings.optInt("edit.auto_transition_duration", 500).coerceIn(100, 3000))
+                    .put("source", "auto")
+                    .put("luminanceDifference", metrics.first.toDouble())
+                    .put("colorDifference", metrics.second.toDouble()))
+            }
+            runOnUiThread {
+                saveSnapshot()
+                toolSettings.put("edit.auto_transitions", generated)
+                saveDraft()
+                announce("Auto transitions applied to ${generated.length()} clip boundaries.")
+                openTool("Auto Transitions")
+            }
+        }.start()
+    }
+
     private fun resetToolSettings(tool:String){
         saveSnapshot();val prefix=tool.lowercase().replace(" ","_")+".";toolSettings.keys().asSequence().filter{it.startsWith(prefix)}.toList().forEach{toolSettings.remove(it)}
         when(tool){
@@ -1380,6 +1516,7 @@ class EditorActivity : Activity() {
             "Reverse"->toolSettings.remove("edit.reverse_clip")
             "Crop"->toolSettings.remove("edit.crop")
             "Center Reframe"->toolSettings.put("edit.center_reframe",false)
+            "Auto Transitions"->{toolSettings.remove("edit.auto_transitions");toolSettings.remove("edit.auto_transition_duration")}
             "Split"->{if(splitTargetAudio){val raw=if(audioTargetTrack=="SFX/Voiceover")voiceUri else audioUri;raw?.let{clipSplits.remove("audio:"+it)}}else{previewMediaUris.getOrNull(currentPreviewIndex)?.toString()?.let{clipSplits.remove(it)};splitMarkers.clear()}}
             "Audio"->{audioVolume=1f;voiceVolume=1f;audioMuted=false;applyTrackVolumes();audioPlayer?.let{applyRealtimeAudioEffects(it,false)};voicePlayer?.let{applyRealtimeAudioEffects(it,true)}}
             "Audio Volume"->{if(audioTargetTrack=="SFX/Voiceover")voiceVolume=1f else audioVolume=1f;audioMuted=false;applyTrackVolumes();audioPlayer?.let{applyRealtimeAudioEffects(it,false)};voicePlayer?.let{applyRealtimeAudioEffects(it,true)}}
@@ -2403,10 +2540,17 @@ class EditorActivity : Activity() {
                 val outIntensity=animationOutPreset?.intensity ?: 1f
                 val comboIntensity=animationComboPreset?.intensity ?: 1f
                 val transitionClip=toolSettings.optInt("fx.transition_clip",-1)
-                val transitionName=toolSettings.optString("fx.transition","None")
-                val transitionDuration=(toolSettings.optInt("fx.transition_duration",5)*100L).coerceIn(100L,3000L)
-                val transitionOut=transitionClip==mediaIndex&&segmentIndex==boundaries.size-2
-                val transitionIn=transitionClip+1==mediaIndex&&segmentIndex==0
+                val legacyTransitionName=toolSettings.optString("fx.transition","None")
+                val legacyTransitionDuration=(toolSettings.optInt("fx.transition_duration",5)*100L).coerceIn(100L,3000L)
+                val transitionMap=toolSettings.optJSONObject("edit.auto_transitions") ?: JSONObject()
+                val outgoingTransition=transitionMap.optJSONObject(mediaIndex.toString())
+                val incomingTransition=transitionMap.optJSONObject((mediaIndex-1).toString())
+                val outgoingName=outgoingTransition?.optString("name","None") ?: if(transitionClip==mediaIndex) legacyTransitionName else "None"
+                val incomingName=incomingTransition?.optString("name","None") ?: if(transitionClip+1==mediaIndex) legacyTransitionName else "None"
+                val transitionOut=segmentIndex==boundaries.size-2&&outgoingName!="None"
+                val transitionIn=segmentIndex==0&&incomingName!="None"
+                val transitionName=if(transitionIn)incomingName else outgoingName
+                val transitionDuration=if(transitionIn)incomingTransition?.optLong("durationMs",legacyTransitionDuration)?:legacyTransitionDuration else outgoingTransition?.optLong("durationMs",legacyTransitionDuration)?:legacyTransitionDuration
                 segmentEffects.add(object : MatrixTransformation {
                     override fun getMatrix(presentationTimeUs: Long): Matrix {
                         val localMs=presentationTimeUs/1000L
