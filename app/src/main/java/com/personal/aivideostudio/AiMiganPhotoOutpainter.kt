@@ -158,7 +158,7 @@ internal class AiMiganPhotoOutpainter(context: Context) {
                         generatedPixels[i] = Color.rgb(red, green, blue)
                     }
                 }
-                var generated: Bitmap? = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888)
+                generated = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888)
                 generated!!.setPixels(generatedPixels, 0, width, 0, 0, width, height)
                 val sourceRatio = source.width.toFloat() / source.height
                 var finalWidth = if (sourceRatio > targetRatio) source.width else (source.height * targetRatio).toInt().coerceAtLeast(1)
