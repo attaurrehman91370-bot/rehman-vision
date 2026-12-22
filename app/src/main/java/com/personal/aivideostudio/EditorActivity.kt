@@ -3898,7 +3898,8 @@ class EditorActivity : Activity() {
             if(ok) readable++ else missing++
             lines.add("Media ${index+1}: "+if(ok)"Accessible" else "Missing or permission denied")
         }
-        val freeBytes=filesDir.usableSpace
+        val storageManager = getSystemService(android.os.storage.StorageManager::class.java)
+        val freeBytes = runCatching { storageManager.getAllocatableBytes(filesDir) }.getOrDefault(filesDir.usableSpace)
         val freeMb=freeBytes/(1024L*1024L)
         val hasAvc=runCatching {
             android.media.MediaCodecList(android.media.MediaCodecList.ALL_CODECS).codecInfos.any { info ->
