@@ -803,6 +803,7 @@ class EditorActivity : Activity() {
             "text.text_size" -> textSizeSp = (value as? Int ?: textSizeSp).coerceIn(8,120)
             "text.direction","text.font","text.alignment","text.outline","text.shadow","text.glow","text.background_opacity","text.corner_radius" -> Unit
             "audio.volume" -> { if(audioTargetTrack=="SFX/Voiceover") voiceVolume=(value as? Int ?: 100).coerceIn(0,200)/100f else audioVolume=(value as? Int ?: 100).coerceIn(0,200)/100f;applyTrackVolumes() }
+            "audio.clip_volume" -> applyTrackVolumes()
             "audio.mute" -> { audioMuted = value as? Boolean ?: audioMuted;applyTrackVolumes() }
             "audio.auto_ducking" -> applyTrackVolumes()
             "audio.eq_bass","audio.eq_mid","audio.eq_treble","audio.bass_boost","audio.enhancer","audio.noise_reduction","audio.noise_removal","audio.reverb","audio.echo","audio.stereo_width" -> { applyTrackVolumes();audioPlayer?.let{applyRealtimeAudioEffects(it,false)};voicePlayer?.let{applyRealtimeAudioEffects(it,true)} }
@@ -1011,6 +1012,8 @@ class EditorActivity : Activity() {
         val duck=toolSettings.optBoolean("audio.auto_ducking",false)&&voiceUri!=null
         val volume=if(audioMuted)0f else (audioVolume*audioNormalizationGain(audioUri)*factor*(if(duck)0.28f else 1f)).coerceIn(0f,1f)
         audioPlayer?.setVolume(volume,volume)
+        val clipGain=if(audioMuted)0f else (toolSettings.optInt("audio.clip_volume",100)/100f*factor).coerceIn(0f,1f)
+        videoView?.setOnPreparedListener{it.setVolume(clipGain,clipGain)}
     }
     private fun syncAudioPlayer(player: MediaPlayer?, startOffsetMs: Long, isVoice: Boolean) {
         if (player == null) return
@@ -1041,7 +1044,7 @@ class EditorActivity : Activity() {
         val duck=duckEnabled && if(captions!=null&&captions.length()>0) (0 until captions.length()).any { index -> captions.optJSONObject(index)?.let { playhead>=it.optLong("startMs")&&playhead<=it.optLong("endMs") } == true } else true
         val music=(if(audioMuted)0f else audioVolume*audioNormalizationGain(audioUri)*(if(duck)0.28f else 1f)).coerceIn(0f,2f)
         val voice=if(audioMuted)0f else (voiceVolume*audioNormalizationGain(voiceUri)).coerceIn(0f,2f)
-        audioPlayer?.setVolume(music.coerceIn(0f,1f),music.coerceIn(0f,1f));voicePlayer?.setVolume(voice.coerceIn(0f,1f),voice.coerceIn(0f,1f));videoView?.setOnPreparedListener{it.setVolume(if(audioMuted)0f else 1f,if(audioMuted)0f else 1f)}
+        audioPlayer?.setVolume(music.coerceIn(0f,1f),music.coerceIn(0f,1f));voicePlayer?.setVolume(voice.coerceIn(0f,1f),voice.coerceIn(0f,1f));videoView?.setOnPreparedListener{val clipGain=if(audioMuted)0f else (toolSettings.optInt("audio.clip_volume",100)/100f).coerceIn(0f,1f);it.setVolume(clipGain,clipGain)}
         syncAudioPlayer(audioPlayer, audioStartMs, false)
         syncAudioPlayer(voicePlayer, voiceStartMs, true)
     }
@@ -1422,7 +1425,14 @@ class EditorActivity : Activity() {
                             orientation=LinearLayout.HORIZONTAL
                             listOf("Volume","Fade In","Fade Out","Normalize","Enhance Volume","Sound Effects","Split").forEach { tool ->
                                 addView(button(tool,"Open $tool audio control") {
-                                    when(tool){ "Split" -> openTool("Split"); else -> openTool("Audio") }
+                                    when(tool){
+                                        "Volume" -> openTool("Audio Volume")
+                                        "Fade In","Fade Out" -> openTool("Audio Fade")
+                                        "Normalize" -> normalizeAudioTracks(listOf(selectedUri),"Selected audio")
+                                        "Enhance Volume" -> openTool("Audio Enhance")
+                                        "Sound Effects" -> openTool("Audio")
+                                        "Split" -> openTool("Split")
+                                    }
                                 },LinearLayout.LayoutParams(dp(112),dp(44)).apply { setMargins(dp(3),0,dp(3),0) })
                             }
                         })
@@ -1438,6 +1448,9 @@ class EditorActivity : Activity() {
             "Adjust"->{panel.addView(button("Auto Enhance","Apply a conservative enhancement preset to export"){saveSnapshot();val enabled=!toolSettings.optBoolean("adjust.auto_enhance",false);toolSettings.put("adjust.auto_enhance",enabled);if(enabled){toolSettings.put("adjust.brightness",4);toolSettings.put("adjust.contrast",112);toolSettings.put("adjust.saturation",108);brightness=4;contrast=112;saturation=108}else{toolSettings.put("adjust.brightness",0);toolSettings.put("adjust.contrast",100);toolSettings.put("adjust.saturation",100);brightness=0;contrast=100;saturation=100};saveDraft();updatePreviewOverlays();announce(if(enabled)"Auto Enhance enabled for export" else "Auto Enhance disabled");openTool("Adjust")},lp(-1,dp(48)));listOf("Brightness","Contrast","Saturation","Exposure","Temperature","Tint","Highlights","Shadows","Sharpen","Vignette","Fade").forEach{num(it,if(it=="Contrast"||it=="Saturation")100 else 0,-100,200,"",listOf(1,5,10))}}
             "Ratio"->{pick("Aspect Ratio","9:16","16:9","1:1","4:5","4:3","21:9");pick("Canvas Background","Blur Low","Blur Medium","Blur High","Black","White","Navy","Purple","Gray","Green","Gradient 1","Gradient 2","Custom Image");panel.addView(button("Choose Background Image","Choose canvas image"){chooseFile("image/*",REQUEST_CANVAS)},lp(-1,dp(48)))}
             "Speed"->{pick("Speed Preset","0.25x","0.5x","1x","1.5x","2x","4x");num("Speed",100,20,800,"",listOf(10,50,100));pick("Speed Curve","None","Montage","Hero","Jump Cut")}
+            "Audio Volume"->{num("Volume",100,0,200,"%",listOf(1,5,10));toggle("Mute")}
+            "Audio Fade"->{num("Fade In",0,0,30,"s",listOf(1,5,10));num("Fade Out",0,0,30,"s",listOf(1,5,10))}
+            "Audio Enhance"->{toggle("Enhance Volume");toggle("Noise Reduction");num("Bass Boost",0,0,100,"%",listOf(1,5,10))}
             "Clip Audio"->{
                 val selectedVideo=previewMediaUris.getOrNull(currentPreviewIndex)
                 if(selectedVideo==null || contentResolver.getType(selectedVideo)?.startsWith("video/")!=true || !hasAudioTrack(selectedVideo)){
