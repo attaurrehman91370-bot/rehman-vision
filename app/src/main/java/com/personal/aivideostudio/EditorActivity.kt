@@ -715,7 +715,7 @@ class EditorActivity : Activity() {
                                 else{
                                     val span=(trim.endMs-trim.startMs).toLong()
                                     val added=(1 until count).map{trim.startMs+(span*it/count)}
-                                    saveSnapshot();val list=clipSplits.getOrPut(raw){mutableListOf()};list.addAll(added.filter{it>trim.startMs&&it<trim.endMs})
+                                    saveSnapshot();val list=clipSplits.getOrPut(raw){mutableListOf()};list.removeAll{it>trim.startMs&&it<trim.endMs};list.addAll(added.filter{it>trim.startMs&&it<trim.endMs})
                                     val unique=list.distinct().sorted();list.clear();list.addAll(unique);saveDraft()
                                     announce("Clip divided into "+(unique.size+1)+" segments.");openTool("Split")
                                 }
