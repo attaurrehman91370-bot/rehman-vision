@@ -120,6 +120,7 @@ import androidx.core.view.ViewCompat
 import org.json.JSONArray
 import org.json.JSONObject
 
+@UnstableApi
 private class FadeEnvelopeProcessor(
     private val fadeInMs: Long,
     private val fadeOutMs: Long,
