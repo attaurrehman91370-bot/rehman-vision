@@ -441,7 +441,7 @@ class EditorActivity : Activity() {
             "Overlay" -> if (!overlayUri.isNullOrBlank()) listOf(1) else emptyList()
             "FX" -> if (fxPreset != "None" || toolSettings.optString("fx.video_fx", "None") != "None") listOf(3) else emptyList()
             "Filter" -> if (filterPreset != "Original" || toolSettings.optString("filter.filter", "None") != "None") listOf(6) else emptyList()
-            "Edit", "Trim", "Clip Duration", "Animation", "Transform", "Reverse", "Move Clip", "Replace Clip", "Duplicate Clip", "Freeze Frame", "Extract Audio", "Delete Clip", "Crop", "Center Reframe", "Speed", "Split", "Pro", "" -> buildList {
+            "Edit", "Trim", "Clip Duration", "Animation", "Transform", "Reverse", "Move Clip", "Replace Clip", "Duplicate Clip", "Freeze Frame", "Extract Audio", "Delete Clip", "Crop", "Center Reframe", "Speed", "Split", "Clip Audio", "Pro", "" -> buildList {
                 if (previewMediaUris.isNotEmpty()) add(0)
                 if (hasEditAnimation || hasTextAnimation) add(7)
             }
@@ -567,7 +567,7 @@ class EditorActivity : Activity() {
             "Edit" -> {
                 panel.addView(label("Choose one editing tool. Each tool opens its own controls.",11,Color.LTGRAY),lp(-1,dp(30)))
                 val editTools = listOf(
-                    "✂\nTrim" to "Trim", "◷\nDuration" to "Clip Duration", "◇\nAnimation" to "Animation",
+                    "✂\nTrim" to "Trim", "◷\nDuration" to "Clip Duration", "◇\nAnimation" to "Animation", "✂\nSplit" to "Split",
                     "↻\nTransform" to "Transform", "⇄\nReverse" to "Reverse", "↔\nMove Clip" to "Move Clip",
                     "▣\nReplace" to "Replace Clip", "▤\nDuplicate" to "Duplicate Clip", "▧\nFreeze" to "Freeze Frame",
                     "♫\nExtract Audio" to "Extract Audio", "⌫\nDelete" to "Delete Clip", "▦\nCrop" to "Crop",
@@ -582,6 +582,11 @@ class EditorActivity : Activity() {
                     }
                     repeat(3-group.size) { row.addView(View(this),LinearLayout.LayoutParams(0,dp(58),1f)) }
                     panel.addView(row,lp(-1,dp(62)))
+                }
+                val selectedVideo=previewMediaUris.getOrNull(currentPreviewIndex)
+                if(selectedVideo!=null && contentResolver.getType(selectedVideo)?.startsWith("video/")==true && hasAudioTrack(selectedVideo)){
+                    panel.addView(label("ORIGINAL VIDEO AUDIO",10,Color.LTGRAY),lp(-1,dp(24)))
+                    panel.addView(button("♫  Clip Audio Controls","Volume, fade, enhance and normalize original video audio"){openTool("Clip Audio")},lp(-1,dp(46)))
                 }
             }
             "Trim" -> {
@@ -1410,6 +1415,21 @@ class EditorActivity : Activity() {
                     panel.addView(label("Recording voiceover…",11,Color.LTGRAY))
                 }
                 addSoundEffectPicker(panel)
+                if (!selectedUri.isNullOrBlank()) {
+                    val quickTools=HorizontalScrollView(this).apply {
+                        isHorizontalScrollBarEnabled=false
+                        addView(LinearLayout(this@EditorActivity).apply {
+                            orientation=LinearLayout.HORIZONTAL
+                            listOf("Volume","Fade In","Fade Out","Normalize","Enhance Volume","Sound Effects","Split").forEach { tool ->
+                                addView(button(tool,"Open $tool audio control") {
+                                    when(tool){ "Split" -> openTool("Split"); else -> openTool("Audio") }
+                                },LinearLayout.LayoutParams(dp(112),dp(44)).apply { setMargins(dp(3),0,dp(3),0) })
+                            }
+                        })
+                    }
+                    panel.addView(label("AUDIO QUICK TOOLS",10,Color.LTGRAY),lp(-1,dp(22)))
+                    panel.addView(quickTools,lp(-1,dp(48)))
+                }
             }
             "Text"->{num("Text Size",22,8,120,"sp",listOf(1,5,10));num("Letter Spacing",0,-20,100,"",listOf(1,5,10));num("Line Spacing",100,50,300,"%",listOf(1,5,10));num("Outline",0,0,20,"px",listOf(1,2,5));num("Shadow",0,0,30,"px",listOf(1,2,5));num("Glow",0,0,30,"px",listOf(1,2,5));num("Background Opacity",0,0,100,"%",listOf(1,5,10));num("Corner Radius",0,0,60,"dp",listOf(1,5,10));pick("Font","Noto Sans","Noto Nastaliq Urdu","System");pick("Text Color","White","Yellow","Cyan","Green","Red");pick("Direction","RTL","LTR");pick("Alignment","Start","Center","End");pick("Animation In","None","Fade","Slide","Typewriter","Pop");pick("Animation Out","None","Fade","Slide","Pop");pick("Animation Loop","None","Fade","Pulse");num("Animation Duration",500,100,5000,"ms",listOf(100,250,500));panel.addView(button("Auto Captions (Urdu)","Recognize Urdu speech and add editable captions"){startAutoCaptions()},lp(-1,dp(48)));panel.addView(button("Edit Caption Text","Edit current caption text"){editCaptionText()},lp(-1,dp(48)));panel.addView(button("Export Captions as SRT","Show SRT captions"){saveCaptionsAsSrt()},lp(-1,dp(48)))}
             "Overlay"->{num("Opacity",100,0,100,"%",listOf(1,5,10));num("Mask Feather",0,0,100,"px",listOf(1,5,10));pick("Blend Mode","Normal","Screen","Overlay","Multiply");pick("Mask","None","Circle","Rectangle","Linear");toggle("Remove Background");toggle("Chroma Key");pick("Sticker","None","Star","Heart","Fire","Sparkle")}
@@ -1418,6 +1438,19 @@ class EditorActivity : Activity() {
             "Adjust"->{panel.addView(button("Auto Enhance","Apply a conservative enhancement preset to export"){saveSnapshot();val enabled=!toolSettings.optBoolean("adjust.auto_enhance",false);toolSettings.put("adjust.auto_enhance",enabled);if(enabled){toolSettings.put("adjust.brightness",4);toolSettings.put("adjust.contrast",112);toolSettings.put("adjust.saturation",108);brightness=4;contrast=112;saturation=108}else{toolSettings.put("adjust.brightness",0);toolSettings.put("adjust.contrast",100);toolSettings.put("adjust.saturation",100);brightness=0;contrast=100;saturation=100};saveDraft();updatePreviewOverlays();announce(if(enabled)"Auto Enhance enabled for export" else "Auto Enhance disabled");openTool("Adjust")},lp(-1,dp(48)));listOf("Brightness","Contrast","Saturation","Exposure","Temperature","Tint","Highlights","Shadows","Sharpen","Vignette","Fade").forEach{num(it,if(it=="Contrast"||it=="Saturation")100 else 0,-100,200,"",listOf(1,5,10))}}
             "Ratio"->{pick("Aspect Ratio","9:16","16:9","1:1","4:5","4:3","21:9");pick("Canvas Background","Blur Low","Blur Medium","Blur High","Black","White","Navy","Purple","Gray","Green","Gradient 1","Gradient 2","Custom Image");panel.addView(button("Choose Background Image","Choose canvas image"){chooseFile("image/*",REQUEST_CANVAS)},lp(-1,dp(48)))}
             "Speed"->{pick("Speed Preset","0.25x","0.5x","1x","1.5x","2x","4x");num("Speed",100,20,800,"",listOf(10,50,100));pick("Speed Curve","None","Montage","Hero","Jump Cut")}
+            "Clip Audio"->{
+                val selectedVideo=previewMediaUris.getOrNull(currentPreviewIndex)
+                if(selectedVideo==null || contentResolver.getType(selectedVideo)?.startsWith("video/")!=true || !hasAudioTrack(selectedVideo)){
+                    panel.addView(label("Selected video has no audio track. Audio controls are hidden.",12,Color.LTGRAY))
+                }else{
+                    panel.addView(label("Original audio · Clip ${currentPreviewIndex+1}",12,Color.LTGRAY))
+                    panel.addView(numericStepper("Volume","audio.clip_volume",100,0,200,"%",listOf(1,5,10)))
+                    panel.addView(numericStepper("Fade In","audio.fade_in",0,0,30,"s",listOf(1,5,10)))
+                    panel.addView(numericStepper("Fade Out","audio.fade_out",0,0,30,"s",listOf(1,5,10)))
+                    panel.addView(toggleControl("Enhance Volume","audio.enhancer"),lp(-1,dp(46)))
+                    panel.addView(button("Normalize Clip Audio","Normalize the selected video original audio"){normalizeAudioTracks(listOf(selectedVideo.toString()),"Selected video audio")},lp(-1,dp(46)))
+                }
+            }
             "Pro"->{ }
         }
     }
@@ -2598,7 +2631,7 @@ class EditorActivity : Activity() {
     private fun refreshSheet(){ sheet=null; openSheet() }
     private fun closeSheet(){
         val closedTool=activeToolName
-        if (closedTool in setOf("Trim","Clip Duration","Animation","Transform","Reverse","Move Clip","Replace Clip","Duplicate Clip","Freeze Frame","Extract Audio","Delete Clip","Crop","Center Reframe","Speed")) {
+        if (closedTool in setOf("Trim","Clip Duration","Animation","Transform","Reverse","Move Clip","Replace Clip","Duplicate Clip","Freeze Frame","Extract Audio","Delete Clip","Crop","Center Reframe","Speed","Split","Clip Audio")) {
             openTool("Edit"); announce(closedTool + " controls closed."); return
         }
         sheet?.let{(it.parent as? ViewGroup)?.removeView(it)};sheet=null;activeToolName="Edit";render()
