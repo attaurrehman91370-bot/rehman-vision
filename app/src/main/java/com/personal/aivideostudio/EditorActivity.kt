@@ -441,7 +441,7 @@ class EditorActivity : Activity() {
             "Overlay" -> if (!overlayUri.isNullOrBlank()) listOf(1) else emptyList()
             "FX" -> if (fxPreset != "None" || toolSettings.optString("fx.video_fx", "None") != "None") listOf(3) else emptyList()
             "Filter" -> if (filterPreset != "Original" || toolSettings.optString("filter.filter", "None") != "None") listOf(6) else emptyList()
-            "Edit", "Split", "Pro", "" -> buildList {
+            "Edit", "Trim", "Clip Duration", "Animation", "Transform", "Reverse", "Move Clip", "Replace Clip", "Duplicate Clip", "Freeze Frame", "Extract Audio", "Delete Clip", "Crop", "Center Reframe", "Split", "Pro", "" -> buildList {
                 if (previewMediaUris.isNotEmpty()) add(0)
                 if (hasEditAnimation || hasTextAnimation) add(7)
             }
@@ -565,37 +565,66 @@ class EditorActivity : Activity() {
         }, lp(-1, dp(50)))
         when (name) {
             "Edit" -> {
+                panel.addView(label("Choose one editing tool. Each tool opens its own controls.",11,Color.LTGRAY),lp(-1,dp(30)))
+                val editTools = listOf(
+                    "✂\nTrim" to "Trim", "◷\nDuration" to "Clip Duration", "◇\nAnimation" to "Animation",
+                    "↻\nTransform" to "Transform", "⇄\nReverse" to "Reverse", "↔\nMove Clip" to "Move Clip",
+                    "▣\nReplace" to "Replace Clip", "▤\nDuplicate" to "Duplicate Clip", "▧\nFreeze" to "Freeze Frame",
+                    "♫\nExtract Audio" to "Extract Audio", "⌫\nDelete" to "Delete Clip", "▦\nCrop" to "Crop",
+                    "⊙\nReframe" to "Center Reframe", "◇\nKeyframe" to "Keyframe"
+                )
+                editTools.chunked(3).forEach { group ->
+                    val row = LinearLayout(this).apply { orientation=LinearLayout.HORIZONTAL; gravity=Gravity.CENTER_VERTICAL }
+                    group.forEach { (caption, tool) ->
+                        row.addView(button(caption, "$tool editing controls") { if (tool == "Keyframe") openSheet() else openTool(tool) }.apply {
+                            textSize = 11f; maxLines = 2; minHeight = dp(54)
+                        }, LinearLayout.LayoutParams(0,dp(58),1f).apply { setMargins(dp(3),dp(2),dp(3),dp(2)) })
+                    }
+                    repeat(3-group.size) { row.addView(View(this),LinearLayout.LayoutParams(0,dp(58),1f)) }
+                    panel.addView(row,lp(-1,dp(62)))
+                }
+            }
+            "Trim" -> {
                 val selectedUri = previewMediaUris.getOrNull(currentPreviewIndex)?.toString()
                 val duration = (selectedUri?.let { mediaDurationMs(Uri.parse(it)) } ?: firstVideoDurationMs().toLong()).coerceIn(1L, Int.MAX_VALUE.toLong()).toInt()
-                val firstVideoIndex = previewMediaUris.indexOfFirst { contentResolver.getType(it)?.startsWith("video/") == true }
                 val savedTrim = selectedUri?.let { clipTrims[it] }
-                if (savedTrim != null) {
-                    trimStartMs = savedTrim.startMs
-                    trimEndMs = savedTrim.endMs
-                } else if (currentPreviewIndex == firstVideoIndex) {
-                    trimStartMs = trimStartMs.coerceIn(0, duration)
-                    trimEndMs = trimEndMs.takeIf { it > 0 }?.coerceIn(trimStartMs + 1, duration) ?: duration
-                    selectedUri?.let { key -> clipTrims[key] = ClipTrim(trimStartMs, trimEndMs) }
-                } else {
-                    trimStartMs = 0
-                    trimEndMs = duration
+                if (savedTrim != null) { trimStartMs = savedTrim.startMs; trimEndMs = savedTrim.endMs }
+                else {
+                    val uri = selectedUri?.let { Uri.parse(it) }
+                    val isImage = uri != null && (contentResolver.getType(uri) ?: "").startsWith("image/")
+                    if (isImage) { trimStartMs = 0; trimEndMs = duration }
+                    else {
+                        val firstVideoIndex = previewMediaUris.indexOfFirst { contentResolver.getType(it)?.startsWith("video/") == true }
+                        if (currentPreviewIndex == firstVideoIndex) {
+                            trimStartMs = trimStartMs.coerceIn(0, duration)
+                            trimEndMs = trimEndMs.takeIf { it > 0 }?.coerceIn(trimStartMs + 1, duration) ?: duration
+                            selectedUri?.let { key -> clipTrims[key] = ClipTrim(trimStartMs, trimEndMs) }
+                        } else { trimStartMs = 0; trimEndMs = duration }
+                    }
                 }
                 panel.addView(label("Editing clip ${currentPreviewIndex + 1} of ${previewMediaUris.size}",12,Color.LTGRAY))
-                toolSettings.put("edit.trim_start",trimStartMs);toolSettings.put("edit.trim_end",trimEndMs)
                 panel.addView(numericStepper("Trim Start","edit.trim_start",trimStartMs,0,(duration-100).coerceAtLeast(0)," ms",listOf(100,500,1000)))
                 panel.addView(numericStepper("Trim End","edit.trim_end",trimEndMs,(trimStartMs+100).coerceAtMost(duration),duration," ms",listOf(100,500,1000)))
                 panel.addView(button("Reset Trim", "Reset selected clip trim points") {
-                    saveSnapshot()
-                    trimStartMs = 0
-                    trimEndMs = duration
+                    saveSnapshot(); trimStartMs = 0; trimEndMs = duration
                     selectedUri?.let { key -> clipTrims[key] = ClipTrim(0, duration) }
-                    currentPreviewSourceStartMs = 0L
-                    currentPreviewSourceEndMs = duration.toLong()
-                    videoView?.seekTo(0)
-                    saveDraft();openTool("Edit")
+                    currentPreviewSourceStartMs = 0L; currentPreviewSourceEndMs = duration.toLong()
+                    videoView?.seekTo(0); saveDraft(); openTool("Trim")
                 }, lp(-1,dp(42)))
                 panel.addView(label("Trim is saved separately for each selected clip and applied during export.",11,Color.LTGRAY))
             }
+            "Animation" -> { }
+            "Transform" -> { }
+            "Reverse" -> { }
+            "Move Clip" -> { }
+            "Replace Clip" -> { }
+            "Duplicate Clip" -> { }
+            "Freeze Frame" -> { }
+            "Extract Audio" -> { }
+            "Delete Clip" -> { }
+            "Crop" -> { }
+            "Center Reframe" -> { }
+            "Keyframe" -> { }
             "Split" -> {
                 val selectedUri = previewMediaUris.getOrNull(currentPreviewIndex)?.toString()
                 val selectedSplits = selectedUri?.let { clipSplits.getOrPut(it) { mutableListOf() } } ?: splitMarkers
@@ -1144,6 +1173,12 @@ class EditorActivity : Activity() {
         saveSnapshot();val prefix=tool.lowercase().replace(" ","_")+".";toolSettings.keys().asSequence().filter{it.startsWith(prefix)}.toList().forEach{toolSettings.remove(it)}
         when(tool){
             "Edit"->{scale=100;xPos=0;yPos=0;rotation=0;opacity=100;trimStartMs=0;trimEndMs=0;previewMediaUris.getOrNull(currentPreviewIndex)?.toString()?.let{clipTrims.remove(it)};toolSettings.remove("edit.transform");toolSettings.remove("edit.center_reframe")}
+            "Trim"->{val uri=previewMediaUris.getOrNull(currentPreviewIndex);if(uri!=null){val d=mediaDurationMs(uri).coerceAtMost(Int.MAX_VALUE.toLong()).toInt();trimStartMs=0;trimEndMs=d;clipTrims[uri.toString()]=ClipTrim(0,d)}}
+            "Animation"->{listOf("edit.animation_in","edit.animation_out","edit.animation_combo").forEach{toolSettings.remove(it)};previewAnimationName=null;animationPreviewAnimator?.cancel()}
+            "Transform"->toolSettings.remove("edit.transform")
+            "Reverse"->toolSettings.remove("edit.reverse_clip")
+            "Crop"->toolSettings.remove("edit.crop")
+            "Center Reframe"->toolSettings.put("edit.center_reframe",false)
             "Split"->{previewMediaUris.getOrNull(currentPreviewIndex)?.toString()?.let{clipSplits.remove(it)};splitMarkers.clear()}
             "Audio"->{audioVolume=1f;voiceVolume=1f;audioMuted=false;applyTrackVolumes()}
             "Text"->{textSizeSp=22;toolSettings.remove("text.captions");toolSettings.remove("text.srt")}
@@ -1214,15 +1249,15 @@ class EditorActivity : Activity() {
     private fun addAnimationPicker(panel: LinearLayout) {
         panel.addView(label("150 animations · 50 In, 50 Out, 50 Combo. Preview before applying.", 12, Color.LTGRAY))
         val kinds = listOf("In", "Out", "Combo")
-        categoryButtons(panel, kinds, animationKind) { selected -> animationKind = selected; openTool("Edit") }
+        categoryButtons(panel, kinds, animationKind) { selected -> animationKind = selected; openTool("Animation") }
         val categories = listOf("All", "Documentary", "Islamic", "Nature")
-        categoryButtons(panel, categories, animationCategory) { selected -> animationCategory = selected; openTool("Edit") }
+        categoryButtons(panel, categories, animationCategory) { selected -> animationCategory = selected; openTool("Animation") }
         VcsPresetCatalog.animations.filter { it.kind == animationKind && (animationCategory == "All" || it.category == animationCategory) }.forEach { preset ->
             panel.addView(button(if (pendingAnimationName == preset.name) "• " + preset.name else preset.name + " · " + preset.category,
                 "Select " + preset.kind + " animation " + preset.name + ", " + preset.category) {
                 pendingAnimationName = preset.name
                 announce(preset.name + " selected. Preview before applying.")
-                openTool("Edit")
+                openTool("Animation")
             }, lp(-1, dp(46)))
         }
         panel.addView(button("Preview Animation", "Preview " + pendingAnimationName + " without applying") {
@@ -1247,7 +1282,7 @@ class EditorActivity : Activity() {
                 previewAnimationName = null
                 saveDraft(); updatePreviewOverlays()
                 announce(preset.name + " applied.")
-                openTool("Edit")
+                openTool("Animation")
             }
         }, lp(-1, dp(48)))
         panel.addView(button("Cancel Preview", "Discard animation preview") {
@@ -1328,22 +1363,21 @@ class EditorActivity : Activity() {
         fun pick(t:String,vararg values:String){panel.addView(choiceControl(t,settingKey(name,t),values.toList()))}
         fun toggle(t:String){panel.addView(toggleControl(t,settingKey(name,t)))}
         when(name){
-            "Edit"->{
-                panel.addView(button("Clip Duration","Change selected clip duration in one-second steps"){openTool("Clip Duration")},lp(-1,dp(48)))
-                panel.addView(button("Keyframe ◇","Open Step 5 keyframe controls"){openSheet()},lp(-1,dp(48)))
-                addAnimationPicker(panel)
-                num("Animation Duration",500,0,5000,"ms",listOf(100,250,500))
-                pick("Transform","None","Rotate 90°","Rotate 180°","Flip H","Flip V","Mirror")
-                toggle("Reverse Clip")
+            "Animation" -> { addAnimationPicker(panel); num("Animation Duration",500,0,5000,"ms",listOf(100,250,500)) }
+            "Transform" -> { panel.addView(choiceControl("Transform","edit.transform",listOf("None","Rotate 90°","Rotate 180°","Flip H","Flip V","Mirror"))) }
+            "Reverse" -> { panel.addView(toggleControl("Reverse Clip","edit.reverse_clip")) }
+            "Move Clip" -> {
                 panel.addView(button("Move Clip Left","Move clip earlier"){movePreviewClip(currentPreviewIndex,-1)},lp(-1,dp(48)))
                 panel.addView(button("Move Clip Right","Move clip later"){movePreviewClip(currentPreviewIndex,1)},lp(-1,dp(48)))
-                panel.addView(button("Replace Clip","Replace selected timeline clip"){chooseFile("*/*",REQUEST_REPLACE)},lp(-1,dp(48)))
-                panel.addView(button("Duplicate Clip","Duplicate selected clip"){if(previewMediaUris.isNotEmpty()){saveSnapshot();val a=previewMediaUris.toMutableList();a.add(currentPreviewIndex+1,a[currentPreviewIndex]);previewMediaUris=a;savedMediaOrder=a.map{it.toString()};currentPreviewIndex++;saveDraft();render();announce("Clip duplicated.")}},lp(-1,dp(48)))
-                panel.addView(button("Freeze Frame","Create a still image from current video frame"){freezeCurrentFrame()},lp(-1,dp(48)))
-                panel.addView(button("Extract Audio","Extract selected video audio to SFX track"){extractSelectedAudio()},lp(-1,dp(48)))
-                panel.addView(button("Delete Clip","Delete selected timeline clip"){deleteSelectedClip()},lp(-1,dp(48)))
-                pick("Crop","Fit","Fill","Center")
-                panel.addView(button("Center Reframe","Apply a centered crop to the selected aspect ratio"){saveSnapshot();val enabled=!toolSettings.optBoolean("edit.center_reframe",false);toolSettings.put("edit.center_reframe",enabled);saveDraft();updatePreviewOverlays();announce(if(enabled)"Center reframe enabled" else "Center reframe disabled");openTool("Edit")},lp(-1,dp(48)))
+            }
+            "Replace Clip" -> { panel.addView(button("Replace Clip","Replace selected timeline clip"){chooseFile("*/*",REQUEST_REPLACE)},lp(-1,dp(48))) }
+            "Duplicate Clip" -> { panel.addView(button("Duplicate Clip","Duplicate selected clip"){if(previewMediaUris.isNotEmpty()){saveSnapshot();val a=previewMediaUris.toMutableList();a.add(currentPreviewIndex+1,a[currentPreviewIndex]);previewMediaUris=a;savedMediaOrder=a.map{it.toString()};currentPreviewIndex++;saveDraft();render();announce("Clip duplicated.")}},lp(-1,dp(48))) }
+            "Freeze Frame" -> { panel.addView(button("Freeze Frame","Create a still image from current video frame"){freezeCurrentFrame()},lp(-1,dp(48))) }
+            "Extract Audio" -> { panel.addView(button("Extract Audio","Extract selected video audio to SFX track"){extractSelectedAudio()},lp(-1,dp(48))) }
+            "Delete Clip" -> { panel.addView(button("Delete Clip","Delete selected timeline clip"){deleteSelectedClip()},lp(-1,dp(48))) }
+            "Crop" -> { panel.addView(choiceControl("Crop","edit.crop",listOf("Fit","Fill","Center"))) }
+            "Center Reframe" -> {
+                panel.addView(button(if(toolSettings.optBoolean("edit.center_reframe",false))"ON Center Reframe" else "OFF Center Reframe","Toggle centered crop for the selected aspect ratio"){saveSnapshot();val enabled=!toolSettings.optBoolean("edit.center_reframe",false);toolSettings.put("edit.center_reframe",enabled);saveDraft();updatePreviewOverlays();announce(if(enabled)"Center reframe enabled" else "Center reframe disabled");openTool("Center Reframe")},lp(-1,dp(48)))
             }
             "Clip Duration" -> {
                 val uri = previewMediaUris.getOrNull(currentPreviewIndex)
@@ -2562,7 +2596,16 @@ class EditorActivity : Activity() {
     }
 
     private fun refreshSheet(){ sheet=null; openSheet() }
-    private fun closeSheet(){ val closedTool=activeToolName;sheet?.let{(it.parent as? ViewGroup)?.removeView(it)};sheet=null;activeToolName="Edit";render();findButtonByText(sheetTriggerLabel)?.requestFocus();findButtonByText(sheetTriggerLabel)?.sendAccessibilityEvent(android.view.accessibility.AccessibilityEvent.TYPE_VIEW_FOCUSED);announce(closedTool + " controls closed.") }
+    private fun closeSheet(){
+        val closedTool=activeToolName
+        if (closedTool in setOf("Trim","Clip Duration","Animation","Transform","Reverse","Move Clip","Replace Clip","Duplicate Clip","Freeze Frame","Extract Audio","Delete Clip","Crop","Center Reframe")) {
+            openTool("Edit"); announce(closedTool + " controls closed."); return
+        }
+        sheet?.let{(it.parent as? ViewGroup)?.removeView(it)};sheet=null;activeToolName="Edit";render()
+        findButtonByText(sheetTriggerLabel)?.requestFocus()
+        findButtonByText(sheetTriggerLabel)?.sendAccessibilityEvent(android.view.accessibility.AccessibilityEvent.TYPE_VIEW_FOCUSED)
+        announce(closedTool + " controls closed.")
+    }
     private fun findButtonByText(value:String):Button? { fun walk(v:View):Button? { if(v is Button && v.text.toString().contains(value,true)) return v; if(v is ViewGroup) for(i in 0 until v.childCount) walk(v.getChildAt(i))?.let{return it}; return null };return walk(root) }
     private fun toggleFrame(){
         saveSnapshot()
