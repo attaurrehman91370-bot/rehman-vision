@@ -125,7 +125,8 @@ private class FadeEnvelopeProcessor(
     private val fadeOutMs: Long,
     private val totalDurationMs: Long,
     private val duckIntervals: List<Pair<Long, Long>> = emptyList(),
-    private val duckFactor: Float = 0.28f
+    private val duckFactor: Float = 0.28f,
+    private val timeOffsetMs: Long = 0L
 ) : BaseAudioProcessor() {
     private var samplesProcessed = 0L
 
@@ -142,7 +143,7 @@ private class FadeEnvelopeProcessor(
             val sample = inputBuffer.short.toInt()
             val framePosition = samplesProcessed / channels
             val timeMs = framePosition * 1000L / sampleRate
-            val gain = audioEnvelopeGain(timeMs, fadeInMs, fadeOutMs, totalDurationMs, duckIntervals, duckFactor)
+            val gain = audioEnvelopeGain(timeMs + timeOffsetMs, fadeInMs, fadeOutMs, totalDurationMs, duckIntervals, duckFactor)
             output.putShort((sample * gain).toInt().coerceIn(-32768, 32767).toShort())
             samplesProcessed++
         }
@@ -242,6 +243,8 @@ class EditorActivity : Activity() {
     private var currentPreviewSourceEndMs = 0L
     private val clipTrims = mutableMapOf<String, ClipTrim>()
     private val clipSplits = mutableMapOf<String, MutableList<Long>>()
+    private var splitTargetAudio = false
+    private val clipAudioEffects = mutableListOf<AudioEffect>()
     private val imagePreviewDurationMs = 3000L
     private val playbackTicker = object : Runnable {
         override fun run() {
@@ -437,11 +440,12 @@ class EditorActivity : Activity() {
             .any { toolSettings.optString(it, "None") != "None" }
         val activeTrackIndices = when (activeToolName) {
             "Audio" -> buildList { if (!audioUri.isNullOrBlank()) add(4); if (!voiceUri.isNullOrBlank()) add(5) }
+            "Split" -> if (splitTargetAudio) if (audioTargetTrack == "SFX/Voiceover") { if (!voiceUri.isNullOrBlank()) listOf(5) else emptyList() } else { if (!audioUri.isNullOrBlank()) listOf(4) else emptyList() } else if (previewMediaUris.isNotEmpty()) listOf(0) else emptyList()
             "Text" -> if (textOverlay.isNotBlank() || (toolSettings.optJSONArray("text.captions")?.length() ?: 0) > 0) listOf(2) else emptyList()
             "Overlay" -> if (!overlayUri.isNullOrBlank()) listOf(1) else emptyList()
             "FX" -> if (fxPreset != "None" || toolSettings.optString("fx.video_fx", "None") != "None") listOf(3) else emptyList()
             "Filter" -> if (filterPreset != "Original" || toolSettings.optString("filter.filter", "None") != "None") listOf(6) else emptyList()
-            "Edit", "Trim", "Clip Duration", "Animation", "Transform", "Reverse", "Move Clip", "Replace Clip", "Duplicate Clip", "Freeze Frame", "Extract Audio", "Delete Clip", "Crop", "Center Reframe", "Speed", "Split", "Clip Audio", "Pro", "" -> buildList {
+            "Edit", "Trim", "Clip Duration", "Animation", "Transform", "Reverse", "Move Clip", "Replace Clip", "Duplicate Clip", "Freeze Frame", "Extract Audio", "Delete Clip", "Crop", "Center Reframe", "Speed", "Clip Audio", "Pro", "" -> buildList {
                 if (previewMediaUris.isNotEmpty()) add(0)
                 if (hasEditAnimation || hasTextAnimation) add(7)
             }
@@ -529,7 +533,7 @@ class EditorActivity : Activity() {
             listOf("Edit","Split","Keyframe ◇","Audio","Text","Overlay","FX","Filter","Adjust","Ratio").forEach { name ->
                 val item = button(name, "$name tool") {
                     when (name) {
-                        "Split" -> openTool("Split")
+                        "Split" -> { audioTargetTrack = if (isVoice) "SFX/Voiceover" else "Music"; splitTargetAudio = true; openTool("Split") }
                         "Keyframe ◇" -> openSheet()
                         "Audio" -> { audioTargetTrack = "Music"; openTool("Audio") }
                         else -> openTool(name)
@@ -576,7 +580,9 @@ class EditorActivity : Activity() {
                 editTools.chunked(3).forEach { group ->
                     val row = LinearLayout(this).apply { orientation=LinearLayout.HORIZONTAL; gravity=Gravity.CENTER_VERTICAL }
                     group.forEach { (caption, tool) ->
-                        row.addView(button(caption, "$tool editing controls") { if (tool == "Keyframe") openSheet() else openTool(tool) }.apply {
+                        row.addView(button(caption, "$tool editing controls") {
+                            if (tool == "Keyframe") openSheet() else { if (tool == "Split") splitTargetAudio = false; openTool(tool) }
+                        }.apply {
                             textSize = 11f; maxLines = 2; minHeight = dp(54)
                         }, LinearLayout.LayoutParams(0,dp(58),1f).apply { setMargins(dp(3),dp(2),dp(3),dp(2)) })
                     }
@@ -631,6 +637,35 @@ class EditorActivity : Activity() {
             "Center Reframe" -> { }
             "Keyframe" -> { }
             "Split" -> {
+                if (splitTargetAudio) {
+                    val rawAudio = if (audioTargetTrack == "SFX/Voiceover") voiceUri else audioUri
+                    val audioStart = if (audioTargetTrack == "SFX/Voiceover") voiceStartMs else audioStartMs
+                    val audioKey = rawAudio?.let { "audio:" + it }
+                    val audioSplits = audioKey?.let { clipSplits.getOrPut(it) { mutableListOf() } } ?: mutableListOf()
+                    val localAudioPosition = (playhead - audioStart).coerceAtLeast(0L)
+                    val audioDuration = rawAudio?.let { mediaDurationMs(Uri.parse(it)).toLong() } ?: 0L
+                    panel.addView(label((if (audioTargetTrack == "SFX/Voiceover") "SFX / Voiceover" else "Music") + " · Playhead: " + clock(playhead),12,Color.WHITE))
+                    if (rawAudio.isNullOrBlank()) {
+                        panel.addView(label("Import an audio clip first. There is no audio track to split.",12,Color.LTGRAY))
+                    } else {
+                        panel.addView(button("Split Audio Here","Split the selected audio clip at the playhead") {
+                            if (localAudioPosition < 100L || localAudioPosition >= audioDuration - 100L) {
+                                announce("Move the playhead inside the audio clip before splitting.")
+                            } else {
+                                saveSnapshot()
+                                if (audioSplits.none { kotlin.math.abs(it-localAudioPosition)<80L }) audioSplits.add(localAudioPosition)
+                                audioSplits.sort(); saveDraft(); announce("Audio clip split at " + clock(localAudioPosition)); openTool("Split")
+                            }
+                        },lp(-1,dp(44)))
+                        panel.addView(button("Remove Nearest Audio Split","Merge the two audio segments around the nearest split") {
+                            val nearest=audioSplits.minByOrNull { kotlin.math.abs(it-localAudioPosition) }
+                            if(nearest==null) announce("No audio splits are set on this track.")
+                            else { saveSnapshot(); audioSplits.remove(nearest); saveDraft(); announce("Audio split removed. Segments merged."); openTool("Split") }
+                        },lp(-1,dp(44)))
+                        panel.addView(label("Audio segments: " + (audioSplits.size+1) + " · Split points: " + audioSplits.sorted().joinToString { clock(it) },11,Color.LTGRAY))
+                        panel.addView(label("Splits are saved with the project and exported as separate audio segments.",11,Color.LTGRAY))
+                    }
+                } else {
                 val selectedUri = previewMediaUris.getOrNull(currentPreviewIndex)?.toString()
                 val selectedSplits = selectedUri?.let { clipSplits.getOrPut(it) { mutableListOf() } } ?: splitMarkers
                 val localPlayhead = currentPreviewSourceStartMs + ((playhead - currentClipTimelineStartMs).coerceAtLeast(0) * playbackSpeed.coerceIn(0.2f,8f)).toLong()
@@ -654,6 +689,7 @@ class EditorActivity : Activity() {
                 },lp(-1,dp(44)))
                 panel.addView(label("Split markers: " + selectedSplits.joinToString { clock(it) },11,Color.LTGRAY))
                 panel.addView(label("Split markers are stored per clip and applied during export.",11,Color.LTGRAY))
+                }
             }
             "Pro" -> {
                 panel.addView(label("PROJECT WORKFLOW UTILITIES",11,Color.LTGRAY),lp(-1,dp(28)))
