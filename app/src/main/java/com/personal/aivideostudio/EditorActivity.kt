@@ -1230,6 +1230,15 @@ class EditorActivity : Activity() {
             previewAnimationPreset(pendingAnimationName)
             announce("Previewing " + pendingAnimationName + ". Project is unchanged.")
         }, lp(-1, dp(48)))
+        panel.addView(button("Pause Animation Preview", "Pause the current animation preview") {
+            canvasContainer?.animate()?.pause()
+            announce("Animation preview paused.")
+        }, lp(-1, dp(44)))
+        panel.addView(button("Replay Animation Preview", "Replay " + pendingAnimationName) {
+            previewAnimationName = pendingAnimationName
+            previewAnimationPreset(pendingAnimationName)
+            announce("Replaying " + pendingAnimationName + " preview.")
+        }, lp(-1, dp(44)))
         panel.addView(button("Apply Animation", "Apply " + pendingAnimationName + " to the selected clip") {
             val preset = VcsPresetCatalog.animations.firstOrNull { it.name == pendingAnimationName && it.kind == animationKind }
             if (preset != null) {
@@ -1283,6 +1292,13 @@ class EditorActivity : Activity() {
         panel.addView(button("Preview Sound", "Play preview of " + pendingSoundName + " without adding it") {
             generateSfx(pendingSoundName, false)
         }, lp(-1, dp(48)))
+        panel.addView(button("Pause Sound Preview", "Pause the current sound preview") {
+            runCatching { sfxPreviewPlayer?.pause() }
+            announce("Sound preview paused.")
+        }, lp(-1, dp(44)))
+        panel.addView(button("Replay Sound Preview", "Replay " + pendingSoundName) {
+            generateSfx(pendingSoundName, false)
+        }, lp(-1, dp(44)))
         panel.addView(button("Apply Sound Effect", "Add " + pendingSoundName + " to SFX timeline") {
             generateSfx(pendingSoundName, true)
         }, lp(-1, dp(48)))
