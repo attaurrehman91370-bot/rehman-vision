@@ -3939,8 +3939,12 @@ class EditorActivity : Activity() {
                             var input: Bitmap? = null
                             var output: Bitmap? = null
                             val result = runCatching {
+                                val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+                                contentResolver.openInputStream(sourceUri)?.use { stream -> BitmapFactory.decodeStream(stream, null, bounds) }
+                                var sampleSize = 1
+                                while (maxOf(bounds.outWidth, bounds.outHeight) / sampleSize > 4096) sampleSize *= 2
                                 input = contentResolver.openInputStream(sourceUri)?.use { stream ->
-                                    BitmapFactory.decodeStream(stream, null, BitmapFactory.Options().apply { inSampleSize = 2 })
+                                    BitmapFactory.decodeStream(stream, null, BitmapFactory.Options().apply { inSampleSize = sampleSize })
                                 } ?: error("Could not open the selected photo.")
                                 val parts = aspectRatio.split(":")
                                 val targetRatio = if (parts.size == 2) (parts[0].toFloatOrNull() ?: 9f) / (parts[1].toFloatOrNull() ?: 16f) else 9f / 16f
