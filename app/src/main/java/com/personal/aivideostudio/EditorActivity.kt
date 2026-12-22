@@ -554,7 +554,7 @@ class EditorActivity : Activity() {
             gravity = Gravity.CENTER_VERTICAL
             clipChildren = false
             clipToPadding = false
-            listOf("Edit","Split","Keyframe ◇","Audio","Text","Overlay","FX","Filter","Adjust","Ratio").forEach { name ->
+            listOf("Edit","Keyframe ◇","Audio","Text","Overlay","FX","Filter","Adjust","Ratio").forEach { name ->
                 val item = button(name, "$name tool") {
                     when (name) {
                         "Split" -> { splitTargetAudio = false; openTool("Split") }
