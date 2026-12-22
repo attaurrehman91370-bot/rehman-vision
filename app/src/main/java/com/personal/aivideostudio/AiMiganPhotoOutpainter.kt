@@ -134,8 +134,8 @@ internal class AiMiganPhotoOutpainter(context: Context) {
         var maskTensor: OnnxTensor? = null
         try {
             session = environment.createSession(modelFile.absolutePath, options)
-            val imageBuffer = java.nio.ByteBuffer.allocateDirect(imageBytes.size).apply { put(imageBytes); rewind() }
-            val maskBuffer = java.nio.ByteBuffer.allocateDirect(maskBytes.size).apply { put(maskBytes); rewind() }
+            val imageBuffer = java.nio.ByteBuffer.allocateDirect(imageBytes.size).apply { order(java.nio.ByteOrder.nativeOrder()); put(imageBytes); rewind() }
+            val maskBuffer = java.nio.ByteBuffer.allocateDirect(maskBytes.size).apply { order(java.nio.ByteOrder.nativeOrder()); put(maskBytes); rewind() }
             imageTensor = OnnxTensor.createTensor(environment, imageBuffer, longArrayOf(1, 3, height.toLong(), width.toLong()), OnnxJavaType.UINT8)
             maskTensor = OnnxTensor.createTensor(environment, maskBuffer, longArrayOf(1, 1, height.toLong(), width.toLong()), OnnxJavaType.UINT8)
             ensureNotCancelled()
