@@ -621,10 +621,10 @@ class EditorActivity : Activity() {
                         isHorizontalScrollBarEnabled=false
                         addView(LinearLayout(this@EditorActivity).apply {
                             orientation=LinearLayout.HORIZONTAL
-                            listOf("Volume","Fade In","Fade Out","Normalize","Enhance Volume","Noise Reduction","Split","Sound Effects").forEach { tool ->
+                            listOf("Volume","Fade In","Fade Out","Normalize","Enhance Volume","Noise Reduction","Silence Remover","Split","Sound Effects").forEach { tool ->
                                 addView(button(tool,"Open original video audio $tool control") {
                                     when(tool){
-                                        "Volume","Fade In","Fade Out","Enhance Volume","Noise Reduction" -> openTool("Clip Audio")
+                                        "Volume","Fade In","Fade Out","Enhance Volume","Noise Reduction","Silence Remover" -> openTool("Clip Audio")
                                         "Normalize" -> normalizeAudioTracks(listOf(selectedVideo.toString()),"Selected video audio")
                                         "Split" -> { splitTargetAudio=false; openTool("Split") }
                                         "Sound Effects" -> openTool("Audio")
@@ -795,6 +795,7 @@ class EditorActivity : Activity() {
                             normalizeAudioTracks(listOfNotNull(audioUri, voiceUri).distinct(), "All audio clips")
                         }, lp(-1, dp(46)))
                     }
+                    addSilenceRemoverControls(panel, selectedUri, if (isVoice) "Voiceover" else "Music")
                     panel.addView(button("Create Denoised Copy for Preview", "Remove background noise from the selected audio and preview the processed copy") {
                         denoiseImportedAudioForPreview(selectedUri, isVoice)
                     }, lp(-1, dp(46)))
@@ -879,7 +880,7 @@ class EditorActivity : Activity() {
                                         "Volume" -> openTool(if (selectedAudioUri.isNullOrBlank()) "Clip Audio" else "Audio Volume")
                                         "Fade In","Fade Out" -> openTool(if (selectedAudioUri.isNullOrBlank()) "Clip Audio" else "Audio Fade")
                                         "Normalize" -> normalizeAudioTracks(listOf(selectedAudioUri ?: selectedVideo.toString()),if (selectedAudioUri.isNullOrBlank()) "Selected video audio" else "Selected audio")
-                                        "Enhance Volume","Noise Reduction" -> openTool(if (selectedAudioUri.isNullOrBlank()) "Clip Audio" else "Audio Enhance")
+                                        "Enhance Volume","Noise Reduction","Silence Remover" -> openTool(if (selectedAudioUri.isNullOrBlank()) "Clip Audio" else "Audio")
                                         "Sound Effects" -> openTool("Audio")
                                         "Split" -> { splitTargetAudio = !selectedAudioUri.isNullOrBlank(); openTool("Split") }
                                     }
@@ -942,6 +943,26 @@ class EditorActivity : Activity() {
             "Flash"->{flashOverlay?.alpha=1f;flashOverlay?.animate()?.alpha(0f)?.setDuration(duration)?.start()}
         }
     }
+    private fun silenceEnabledKey(rawUri: String) = "audio.silence_remover.enabled." + rawUri.hashCode()
+    private fun silenceKeepKey(rawUri: String) = "audio.silence_remover.keep_ms." + rawUri.hashCode()
+    private fun silenceRemovalEnabled(rawUri: String) = toolSettings.optBoolean(silenceEnabledKey(rawUri), false)
+    private fun silenceKeepDurationMs(rawUri: String) = toolSettings.optInt(silenceKeepKey(rawUri), 500).coerceIn(100, 3000)
+
+    private fun addSilenceRemoverControls(panel: LinearLayout, rawUri: String, trackLabel: String) {
+        val enabled = silenceRemovalEnabled(rawUri)
+        panel.addView(label("SILENCE REMOVER · $trackLabel", 11, Color.LTGRAY), lp(-1, dp(26)))
+        panel.addView(button(if (enabled) "Disable Silence Remover" else "Apply Silence Remover",
+            if (enabled) "Disable silence removal for $trackLabel" else "Remove long silent gaps from $trackLabel when exporting") {
+            saveSnapshot()
+            toolSettings.put(silenceEnabledKey(rawUri), !silenceRemovalEnabled(rawUri))
+            saveDraft()
+            announce(if (silenceRemovalEnabled(rawUri)) "Silence Remover enabled for $trackLabel." else "Silence Remover disabled.")
+            openTool(activeToolName)
+        }, lp(-1, dp(46)))
+        panel.addView(numericStepper("Silence to keep", silenceKeepKey(rawUri), 500, 100, 3000, " ms", listOf(50, 100, 250)))
+        panel.addView(label("Silence longer than the selected duration is shortened. The first selected duration remains; the extra silent part is removed during export. Quiet level: -40 dBFS.", 10, Color.LTGRAY))
+    }
+
     private fun audioNormalizationGain(rawUri: String?): Float {
         if (rawUri.isNullOrBlank()) return 1f
         return toolSettings.optDouble("audio.normalizer.gain." + rawUri.hashCode(), 1.0).toFloat().coerceIn(0.25f, 3f)
@@ -1601,7 +1622,8 @@ class EditorActivity : Activity() {
             "Ratio"->{pick("Aspect Ratio","9:16","16:9","1:1","4:5","4:3","21:9");pick("Canvas Background","Blur Low","Blur Medium","Blur High","Black","White","Navy","Purple","Gray","Green","Gradient 1","Gradient 2","Custom Image");panel.addView(button("Choose Background Image","Choose canvas image"){chooseFile("image/*",REQUEST_CANVAS)},lp(-1,dp(48)))}
             "Speed"->{pick("Speed Preset","0.25x","0.5x","1x","1.5x","2x","4x");num("Speed",100,20,800,"",listOf(10,50,100));pick("Speed Curve","None","Montage","Hero","Jump Cut")}
             "Audio Volume"->{panel.addView(numericStepper("Volume","audio.volume",100,0,200,"%",listOf(1,5,10)));panel.addView(toggleControl("Mute","audio.mute"),lp(-1,dp(46)))}
-            "Audio Fade"->{panel.addView(numericStepper("Fade In","audio.fade_in",0,0,30,"s",listOf(1,5,10)));panel.addView(numericStepper("Fade Out","audio.fade_out",0,0,30,"s",listOf(1,5,10)))}
+            "Audio Fade"->{panel.addView(numericStepper("Fade In","audio.fade_in",0,0,30,"s",listOf(1,5,10)));panel.addView(numericStepper("Fade Out","audio.fade_out",0,0,30,"s",listOf(1,5,10)))
+                    addSilenceRemoverControls(panel, selectedVideo.toString(), "Original video audio")}
             "Audio Enhance"->{panel.addView(toggleControl("Enhance Volume","audio.enhancer"),lp(-1,dp(46)));panel.addView(toggleControl("Noise Reduction","audio.noise_reduction"),lp(-1,dp(46)));panel.addView(toggleControl("AI Noise Removal","audio.noise_removal"),lp(-1,dp(46)));panel.addView(numericStepper("Bass Boost","audio.bass_boost",0,0,100,"%",listOf(1,5,10)))}
             "Clip Audio"->{
                 val selectedVideo=previewMediaUris.getOrNull(currentPreviewIndex)
@@ -2463,6 +2485,7 @@ class EditorActivity : Activity() {
                 if (isVideo && playbackSpeed != 1f && (audioMuted || !hasSourceAudio)) segmentEffects.add(SpeedChangeEffect(playbackSpeed.coerceIn(0.2f, 8f)))
                 val segmentAudioEffects = mutableListOf<AudioProcessor>()
                 if (isVideo && hasSourceAudio && !audioMuted) {
+                    if (silenceRemovalEnabled(raw)) segmentAudioEffects.add(SilenceRemovalAudioProcessor(silenceKeepDurationMs(raw)))
                     val clipGain = (toolSettings.optInt("audio.clip_volume",100) / 100f * audioNormalizationGain(raw)).coerceIn(0f,2f)
                     val clipChannelGain = ChannelMixingAudioProcessor().apply {
                         putChannelMixingMatrix(ChannelMixingMatrix.createForConstantGain(1,1).scaleBy(clipGain))
@@ -2563,6 +2586,7 @@ class EditorActivity : Activity() {
                     MediaItem.ClippingConfiguration.Builder().setStartPositionMs(startMs).setEndPositionMs(endMs).build()
                 ).build()
                 val processors = mutableListOf<AudioProcessor>()
+                if (silenceRemovalEnabled(rawUri)) processors.add(SilenceRemovalAudioProcessor(silenceKeepDurationMs(rawUri)))
                 if ((toolSettings.optBoolean("audio.noise_removal",false) || toolSettings.optBoolean("audio.noise_reduction",false)) && !toolSettings.optBoolean("audio.denoised." + rawUri.hashCode(),false)) {
                     processors.add(SonicAudioProcessor().apply { setOutputSampleRateHz(48_000) })
                     processors.add(RnnoiseAudioProcessor())
