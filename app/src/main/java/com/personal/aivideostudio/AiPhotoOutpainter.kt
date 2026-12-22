@@ -11,6 +11,8 @@ import java.io.FileOutputStream
 import java.net.URL
 import java.security.MessageDigest
 import java.util.concurrent.Executors
+import java.util.concurrent.CancellationException
+import java.util.concurrent.atomic.AtomicBoolean
 import ai.onnxruntime.OnnxTensor
 import ai.onnxruntime.OrtEnvironment
 import ai.onnxruntime.OrtSession
@@ -25,11 +27,22 @@ internal class AiPhotoOutpainter(context: Context) {
     private val modelUrl = "https://huggingface.co/AUXOUT-TEAM/agit-lama-inpainting/resolve/main/lama_fp16w.onnx?download=true"
     private val expectedSha256 = "3000bc2ada170e1a4dc5b1926c9a7cefc3bf66892069cbf7e2a2736cb3ccf84a"
     private val executor = Executors.newSingleThreadExecutor()
+    private val cancelled = AtomicBoolean(false)
+
+    fun cancelCurrentOperation() { cancelled.set(true) }
+
+    private fun ensureNotCancelled() {
+        if (cancelled.get() || Thread.currentThread().isInterrupted) {
+            throw CancellationException("AI extension was cancelled.")
+        }
+    }
 
     fun modelReady(): Boolean = modelFile.isFile && modelFile.length() == 102527873L
 
     fun downloadModel(progress: (Int) -> Unit, complete: (Result<File>) -> Unit) {
+        cancelled.set(false)
         executor.execute {
+            try {
             try {
                 modelFile.parentFile?.mkdirs()
                 if (!modelReady() || sha256(modelFile) != expectedSha256) {
@@ -44,6 +57,7 @@ internal class AiPhotoOutpainter(context: Context) {
                                 var total = 0L
                                 var read: Int
                                 while (input.read(buffer).also { read = it } >= 0) {
+                                    ensureNotCancelled()
                                     if (read == 0) continue
                                     output.write(buffer, 0, read)
                                     total += read
@@ -53,10 +67,12 @@ internal class AiPhotoOutpainter(context: Context) {
                             }
                         }
                     }
+                    ensureNotCancelled()
                     require(temp.length() == 102527873L) { "Downloaded model size does not match." }
                     require(sha256(temp) == expectedSha256) { "Model checksum verification failed." }
                     check(temp.renameTo(modelFile)) { "Could not install AI model." }
                 }
+                ensureNotCancelled()
                 progress(100)
                 complete(Result.success(modelFile))
             } catch (error: Throwable) {
@@ -67,6 +83,7 @@ internal class AiPhotoOutpainter(context: Context) {
     }
 
     fun extendPhoto(source: Bitmap, targetRatio: Float): Bitmap {
+        ensureNotCancelled()
         require(targetRatio.isFinite() && targetRatio > 0f) { "Invalid canvas ratio." }
         val maxEdge = 1024
         val canvasW: Int
@@ -94,6 +111,7 @@ internal class AiPhotoOutpainter(context: Context) {
         val imageData = FloatArray(3 * width * height)
         val maskData = FloatArray(width * height)
         for (y in 0 until height) {
+            if (y % 16 == 0) ensureNotCancelled()
             for (x in 0 until width) {
                 val index = y * width + x
                 val inside = x >= left && x < left + drawW && y >= top && y < top + drawH
@@ -104,6 +122,7 @@ internal class AiPhotoOutpainter(context: Context) {
                 maskData[index] = if (inside) 0f else 1f
             }
         }
+        ensureNotCancelled()
         val environment = OrtEnvironment.getEnvironment()
         val options = OrtSession.SessionOptions().apply {
             setIntraOpNumThreads(2)
@@ -114,11 +133,14 @@ internal class AiPhotoOutpainter(context: Context) {
         val imageTensor = OnnxTensor.createTensor(environment, java.nio.FloatBuffer.wrap(imageData), longArrayOf(1, 3, height.toLong(), width.toLong()))
         val maskTensor = OnnxTensor.createTensor(environment, java.nio.FloatBuffer.wrap(maskData), longArrayOf(1, 1, height.toLong(), width.toLong()))
         try {
+            ensureNotCancelled()
             session.run(mapOf("image" to imageTensor, "mask" to maskTensor)).use { result ->
+                ensureNotCancelled()
                 @Suppress("UNCHECKED_CAST")
                 val output = result[0].value as Array<Array<Array<FloatArray>>>
                 val outPixels = IntArray(width * height)
                 for (y in 0 until height) {
+                    if (y % 16 == 0) ensureNotCancelled()
                     for (x in 0 until width) {
                         val i = y * width + x
                         val red = output[0][0][y][x].toInt().coerceIn(0, 255)
