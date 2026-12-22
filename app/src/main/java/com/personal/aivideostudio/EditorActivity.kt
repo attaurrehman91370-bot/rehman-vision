@@ -441,7 +441,7 @@ class EditorActivity : Activity() {
             "Overlay" -> if (!overlayUri.isNullOrBlank()) listOf(1) else emptyList()
             "FX" -> if (fxPreset != "None" || toolSettings.optString("fx.video_fx", "None") != "None") listOf(3) else emptyList()
             "Filter" -> if (filterPreset != "Original" || toolSettings.optString("filter.filter", "None") != "None") listOf(6) else emptyList()
-            "Edit", "Trim", "Clip Duration", "Animation", "Transform", "Reverse", "Move Clip", "Replace Clip", "Duplicate Clip", "Freeze Frame", "Extract Audio", "Delete Clip", "Crop", "Center Reframe", "Split", "Pro", "" -> buildList {
+            "Edit", "Trim", "Clip Duration", "Animation", "Transform", "Reverse", "Move Clip", "Replace Clip", "Duplicate Clip", "Freeze Frame", "Extract Audio", "Delete Clip", "Crop", "Center Reframe", "Speed", "Split", "Pro", "" -> buildList {
                 if (previewMediaUris.isNotEmpty()) add(0)
                 if (hasEditAnimation || hasTextAnimation) add(7)
             }
@@ -526,7 +526,7 @@ class EditorActivity : Activity() {
             gravity = Gravity.CENTER_VERTICAL
             clipChildren = false
             clipToPadding = false
-            listOf("Edit","Split","Keyframe ◇","Audio","Text","Overlay","FX","Filter","Adjust","Ratio","Speed").forEach { name ->
+            listOf("Edit","Split","Keyframe ◇","Audio","Text","Overlay","FX","Filter","Adjust","Ratio").forEach { name ->
                 val item = button(name, "$name tool") {
                     when (name) {
                         "Split" -> openTool("Split")
@@ -571,7 +571,7 @@ class EditorActivity : Activity() {
                     "↻\nTransform" to "Transform", "⇄\nReverse" to "Reverse", "↔\nMove Clip" to "Move Clip",
                     "▣\nReplace" to "Replace Clip", "▤\nDuplicate" to "Duplicate Clip", "▧\nFreeze" to "Freeze Frame",
                     "♫\nExtract Audio" to "Extract Audio", "⌫\nDelete" to "Delete Clip", "▦\nCrop" to "Crop",
-                    "⊙\nReframe" to "Center Reframe", "◇\nKeyframe" to "Keyframe"
+                    "⊙\nReframe" to "Center Reframe", "◉\nSpeed" to "Speed", "◇\nKeyframe" to "Keyframe"
                 )
                 editTools.chunked(3).forEach { group ->
                     val row = LinearLayout(this).apply { orientation=LinearLayout.HORIZONTAL; gravity=Gravity.CENTER_VERTICAL }
@@ -2598,7 +2598,7 @@ class EditorActivity : Activity() {
     private fun refreshSheet(){ sheet=null; openSheet() }
     private fun closeSheet(){
         val closedTool=activeToolName
-        if (closedTool in setOf("Trim","Clip Duration","Animation","Transform","Reverse","Move Clip","Replace Clip","Duplicate Clip","Freeze Frame","Extract Audio","Delete Clip","Crop","Center Reframe")) {
+        if (closedTool in setOf("Trim","Clip Duration","Animation","Transform","Reverse","Move Clip","Replace Clip","Duplicate Clip","Freeze Frame","Extract Audio","Delete Clip","Crop","Center Reframe","Speed")) {
             openTool("Edit"); announce(closedTool + " controls closed."); return
         }
         sheet?.let{(it.parent as? ViewGroup)?.removeView(it)};sheet=null;activeToolName="Edit";render()
