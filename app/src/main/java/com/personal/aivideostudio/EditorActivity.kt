@@ -218,6 +218,24 @@ class EditorActivity : Activity() {
     private var activeTransformer: Transformer? = null
     private var activeDenoiseTransformer: Transformer? = null
     private var activeAutoMotion = false
+    private var normalizationDialog: ProgressDialog? = null
+    private val denoiseProgressHandler = Handler(Looper.getMainLooper())
+    private val denoiseProgressTask = object : Runnable {
+        override fun run() {
+            val transformer = activeDenoiseTransformer ?: return
+            val holder = ProgressHolder()
+            if (transformer.getProgress(holder) == Transformer.PROGRESS_STATE_AVAILABLE) {
+                denoiseDialog?.let { dialog ->
+                    if (dialog.isShowing) {
+                        val percent = holder.progress.coerceIn(0, 100)
+                        dialog.progress = percent
+                        dialog.setMessage("AI Noise Removal · " + percent + "%")
+                    }
+                }
+            }
+            denoiseProgressHandler.postDelayed(this, 400L)
+        }
+    }
     private var denoiseDialog: ProgressDialog? = null
     private var exportDialog: ProgressDialog? = null
     private val exportProgressHandler = Handler(Looper.getMainLooper())
@@ -983,13 +1001,31 @@ class EditorActivity : Activity() {
         val unique = rawUris.distinct()
         if (unique.isEmpty()) { announce("No audio clips are available to normalize."); return }
         audioNormalizationInProgress = true
-        announce("Analyzing audio levels. Keep the editor open.")
+        normalizationDialog = ProgressDialog(this).apply {
+            setTitle("Audio Normalization")
+            setMessage("Analyzing audio · 0%")
+            setProgressStyle(ProgressDialog.STYLE_HORIZONTAL)
+            max = 100
+            progress = 0
+            setCancelable(false)
+            show()
+        }
         Thread {
             val results = mutableListOf<Pair<String, Float>>()
             var failure: String? = null
-            for (raw in unique) {
+            for ((index, raw) in unique.withIndex()) {
                 try {
-                    val analysis = AudioNormalizer.analyze(this, Uri.parse(raw))
+                    val analysis = AudioNormalizer.analyze(this, Uri.parse(raw)) { local ->
+                        val overall = (((index + local / 100f) / unique.size) * 100f).toInt().coerceIn(0, 100)
+                        runOnUiThread {
+                            normalizationDialog?.let { dialog ->
+                                if (dialog.isShowing) {
+                                    dialog.progress = overall
+                                    dialog.setMessage("Analyzing audio · " + overall + "%")
+                                }
+                            }
+                        }
+                    }
                     results.add(raw to analysis.gain)
                 } catch (error: Exception) {
                     failure = error.message ?: "Audio analysis failed."
@@ -998,6 +1034,8 @@ class EditorActivity : Activity() {
             }
             runOnUiThread {
                 audioNormalizationInProgress = false
+                normalizationDialog?.dismiss()
+                normalizationDialog = null
                 if (failure != null || results.size != unique.size) {
                     announce("Normalization could not finish: " + (failure ?: "audio analysis failed."))
                     return@runOnUiThread
@@ -1033,10 +1071,13 @@ class EditorActivity : Activity() {
         saveSnapshot()
         denoiseDialog = ProgressDialog(this).apply {
             setTitle("AI Noise Removal")
-            setMessage("Processing audio. Keep Vision Craft Studio open.")
-            setProgressStyle(ProgressDialog.STYLE_SPINNER)
+            setMessage("Processing audio · 0%")
+            setProgressStyle(ProgressDialog.STYLE_HORIZONTAL)
+            max = 100
+            progress = 0
             setCancelable(true)
             setOnCancelListener {
+                denoiseProgressHandler.removeCallbacks(denoiseProgressTask)
                 activeDenoiseTransformer?.cancel()
                 activeDenoiseTransformer = null
                 output.delete()
@@ -1055,6 +1096,9 @@ class EditorActivity : Activity() {
         val composition = Composition.Builder(EditedMediaItemSequence.Builder(item).build()).build()
         val listener = object : Transformer.Listener {
             override fun onCompleted(composition: Composition, exportResult: ExportResult) {
+                denoiseProgressHandler.removeCallbacks(denoiseProgressTask)
+                denoiseDialog?.progress = 100
+                denoiseDialog?.setMessage("AI Noise Removal · 100%")
                 activeDenoiseTransformer = null
                 denoiseDialog?.dismiss()
                 denoiseDialog = null
@@ -1075,8 +1119,11 @@ class EditorActivity : Activity() {
                 .addListener(listener)
                 .build()
             activeDenoiseTransformer?.start(composition, output.absolutePath)
+            denoiseProgressHandler.removeCallbacks(denoiseProgressTask)
+            denoiseProgressHandler.post(denoiseProgressTask)
             announce("AI noise removal started.")
         }.onFailure {
+            denoiseProgressHandler.removeCallbacks(denoiseProgressTask)
             activeDenoiseTransformer = null
             denoiseDialog?.dismiss()
             denoiseDialog = null
