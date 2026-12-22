@@ -181,7 +181,10 @@ internal class AiPhotoOutpainter(context: Context) {
         }
     }
 
-    fun close() { executor.shutdownNow() }
+    fun close() {
+        cancelCurrentOperation()
+        executor.shutdownNow()
+    }
 
     private fun sha256(file: File): String {
         val digest = MessageDigest.getInstance("SHA-256")
