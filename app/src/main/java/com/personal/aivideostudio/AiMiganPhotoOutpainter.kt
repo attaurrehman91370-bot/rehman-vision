@@ -139,7 +139,7 @@ internal class AiMiganPhotoOutpainter(context: Context) {
             imageTensor = OnnxTensor.createTensor(environment, imageBuffer, longArrayOf(1, 3, height.toLong(), width.toLong()), OnnxJavaType.UINT8)
             maskTensor = OnnxTensor.createTensor(environment, maskBuffer, longArrayOf(1, 1, height.toLong(), width.toLong()), OnnxJavaType.UINT8)
             ensureNotCancelled()
-            session.run(mapOf("image" to imageTensor, "mask" to maskTensor)).use { result ->
+            session.run(mapOf("image" to imageTensor!!, "mask" to maskTensor!!)).use { result ->
                 ensureNotCancelled()
                 val outputTensor = result[0] as OnnxTensor
                 val outputBuffer = outputTensor.byteBuffer
