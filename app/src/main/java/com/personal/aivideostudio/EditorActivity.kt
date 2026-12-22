@@ -2524,7 +2524,6 @@ class EditorActivity : Activity() {
         if (params == null || params.width != canvasW || params.height != canvasH || params.gravity != Gravity.CENTER) {
             container.layoutParams = FrameLayout.LayoutParams(canvasW.coerceAtLeast(1), canvasH.coerceAtLeast(1), Gravity.CENTER)
         }
-        container.requestLayout()
     }
 
     private fun configurePreviewGestures() {
