@@ -242,7 +242,7 @@ class EditorActivity : Activity() {
     private var currentPreviewSourceEndMs = 0L
     private val clipTrims = mutableMapOf<String, ClipTrim>()
     private val clipSplits = mutableMapOf<String, MutableList<Long>>()
-    private val imagePreviewDurationMs = 5000L
+    private val imagePreviewDurationMs = 3000L
     private val playbackTicker = object : Runnable {
         override fun run() {
             if (!previewPlaying) return
@@ -391,8 +391,8 @@ class EditorActivity : Activity() {
         sheet?.let { dock ->
             dock.importantForAccessibility=View.IMPORTANT_FOR_ACCESSIBILITY_YES
             dock.isFocusable=false
-            editorFrame.addView(dock,FrameLayout.LayoutParams(-1,dp(360),Gravity.BOTTOM))
-            editorFrame.post { if(dock.parent===editorFrame){val h=(editorFrame.height*0.58f).toInt().coerceAtLeast(dp(280));dock.layoutParams=FrameLayout.LayoutParams(-1,h,Gravity.BOTTOM)} }
+            editorFrame.addView(dock,FrameLayout.LayoutParams(-1,dp(240),Gravity.BOTTOM))
+            editorFrame.post { if(dock.parent===editorFrame){val h=(editorFrame.height*0.36f).toInt().coerceIn(dp(190),dp(280));dock.layoutParams=FrameLayout.LayoutParams(-1,h,Gravity.BOTTOM)} }
         }
         root.addView(editorFrame,lp(-1,-1))
         applyTransform()
@@ -468,15 +468,14 @@ class EditorActivity : Activity() {
             if (i == 0 && previewMediaUris.isNotEmpty()) {
                 val clipButtons = LinearLayout(this@EditorActivity).apply { gravity = Gravity.CENTER_VERTICAL }
                 previewMediaUris.forEachIndexed { clipIndex, _ ->
-                    val group = LinearLayout(this@EditorActivity).apply { gravity = Gravity.CENTER_VERTICAL }
+                    val group = LinearLayout(this@EditorActivity).apply { gravity = Gravity.CENTER_VERTICAL; setPadding(0,0,0,0); clipChildren = false; clipToPadding = false }
                     val chip = button("Clip ${clipIndex + 1}" + if (clipIndex == currentPreviewIndex) " ✓" else "", "Select clip ${clipIndex + 1}") {
                         selectPreviewClip(clipIndex)
                     }
                     chip.background = shape(if (clipIndex == currentPreviewIndex) 0xff315b45.toInt() else 0xff303038.toInt())
                     group.addView(chip, lp(dp(78), dp(34)))
-                    group.addView(button("←", "Move clip ${clipIndex + 1} earlier") { movePreviewClip(clipIndex, -1) }, lp(dp(32), dp(34)))
-                    group.addView(button("→", "Move clip ${clipIndex + 1} later") { movePreviewClip(clipIndex, 1) }, lp(dp(32), dp(34)))
-                    clipButtons.addView(group, lp(-2, dp(36)))
+                    
+                    clipButtons.addView(group, LinearLayout.LayoutParams(dp(78), dp(36)))
                     if (clipIndex < previewMediaUris.lastIndex) {
                         clipButtons.addView(button("◇", "Transition after clip " + (clipIndex + 1)) {
                             saveSnapshot(); toolSettings.put("fx.transition_clip", clipIndex); saveDraft(); openTool("FX")
@@ -1329,7 +1328,37 @@ class EditorActivity : Activity() {
         fun pick(t:String,vararg values:String){panel.addView(choiceControl(t,settingKey(name,t),values.toList()))}
         fun toggle(t:String){panel.addView(toggleControl(t,settingKey(name,t)))}
         when(name){
-            "Edit"->{panel.addView(button("Keyframe ◇","Open Step 5 keyframe controls"){openSheet()},lp(-1,dp(48)));addAnimationPicker(panel);num("Animation Duration",500,0,5000,"ms",listOf(100,250,500));pick("Transform","None","Rotate 90°","Rotate 180°","Flip H","Flip V","Mirror");toggle("Reverse Clip");panel.addView(button("Move Clip Left","Move clip earlier"){movePreviewClip(currentPreviewIndex,-1)},lp(-1,dp(48)));panel.addView(button("Move Clip Right","Move clip later"){movePreviewClip(currentPreviewIndex,1)},lp(-1,dp(48)));panel.addView(button("Replace Clip","Replace selected timeline clip"){chooseFile("*/*",REQUEST_REPLACE)},lp(-1,dp(48)));panel.addView(button("Duplicate Clip","Duplicate selected clip"){if(previewMediaUris.isNotEmpty()){saveSnapshot();val a=previewMediaUris.toMutableList();a.add(currentPreviewIndex+1,a[currentPreviewIndex]);previewMediaUris=a;savedMediaOrder=a.map{it.toString()};currentPreviewIndex++;saveDraft();render();announce("Clip duplicated.")}},lp(-1,dp(48)));panel.addView(button("Freeze Frame","Create a still image from current video frame"){freezeCurrentFrame()},lp(-1,dp(48)));panel.addView(button("Extract Audio","Extract selected video audio to SFX track"){extractSelectedAudio()},lp(-1,dp(48)));panel.addView(button("Delete Clip","Delete selected timeline clip"){deleteSelectedClip()},lp(-1,dp(48)));pick("Crop","Fit","Fill","Center");panel.addView(button("Center Reframe","Apply a centered crop to the selected aspect ratio"){saveSnapshot();val enabled=!toolSettings.optBoolean("edit.center_reframe",false);toolSettings.put("edit.center_reframe",enabled);saveDraft();updatePreviewOverlays();announce(if(enabled)"Center reframe enabled" else "Center reframe disabled");openTool("Edit")},lp(-1,dp(48)))}
+            "Edit"->{
+                panel.addView(button("Clip Duration","Change selected clip duration in one-second steps"){openTool("Clip Duration")},lp(-1,dp(48)))
+                panel.addView(button("Keyframe ◇","Open Step 5 keyframe controls"){openSheet()},lp(-1,dp(48)))
+                addAnimationPicker(panel)
+                num("Animation Duration",500,0,5000,"ms",listOf(100,250,500))
+                pick("Transform","None","Rotate 90°","Rotate 180°","Flip H","Flip V","Mirror")
+                toggle("Reverse Clip")
+                panel.addView(button("Move Clip Left","Move clip earlier"){movePreviewClip(currentPreviewIndex,-1)},lp(-1,dp(48)))
+                panel.addView(button("Move Clip Right","Move clip later"){movePreviewClip(currentPreviewIndex,1)},lp(-1,dp(48)))
+                panel.addView(button("Replace Clip","Replace selected timeline clip"){chooseFile("*/*",REQUEST_REPLACE)},lp(-1,dp(48)))
+                panel.addView(button("Duplicate Clip","Duplicate selected clip"){if(previewMediaUris.isNotEmpty()){saveSnapshot();val a=previewMediaUris.toMutableList();a.add(currentPreviewIndex+1,a[currentPreviewIndex]);previewMediaUris=a;savedMediaOrder=a.map{it.toString()};currentPreviewIndex++;saveDraft();render();announce("Clip duplicated.")}},lp(-1,dp(48)))
+                panel.addView(button("Freeze Frame","Create a still image from current video frame"){freezeCurrentFrame()},lp(-1,dp(48)))
+                panel.addView(button("Extract Audio","Extract selected video audio to SFX track"){extractSelectedAudio()},lp(-1,dp(48)))
+                panel.addView(button("Delete Clip","Delete selected timeline clip"){deleteSelectedClip()},lp(-1,dp(48)))
+                pick("Crop","Fit","Fill","Center")
+                panel.addView(button("Center Reframe","Apply a centered crop to the selected aspect ratio"){saveSnapshot();val enabled=!toolSettings.optBoolean("edit.center_reframe",false);toolSettings.put("edit.center_reframe",enabled);saveDraft();updatePreviewOverlays();announce(if(enabled)"Center reframe enabled" else "Center reframe disabled");openTool("Edit")},lp(-1,dp(48)))
+            }
+            "Clip Duration" -> {
+                val uri = previewMediaUris.getOrNull(currentPreviewIndex)
+                if (uri == null) {
+                    panel.addView(label("Select a timeline clip first.",12,Color.LTGRAY))
+                } else {
+                    val isImage = (contentResolver.getType(uri) ?: "").startsWith("image/")
+                    val currentDuration = if (isImage) mediaDurationMs(uri) else clipDurationMs(currentPreviewIndex)
+                    panel.addView(label("Selected clip ${currentPreviewIndex + 1} · Current duration: " + clock(currentDuration),12,Color.LTGRAY))
+                    panel.addView(button("− 1 Second","Decrease selected clip duration by one second"){changeSelectedClipDuration(-1000L)},lp(-1,dp(48)))
+                    panel.addView(button("+ 1 Second","Increase selected clip duration by one second"){changeSelectedClipDuration(1000L)},lp(-1,dp(48)))
+                    panel.addView(button("Reset Duration","Reset image to 3 seconds or video to its source duration"){resetSelectedClipDuration()},lp(-1,dp(44)))
+                    panel.addView(label(if(isImage)"Images start at 3 seconds. Adjustments are saved per image." else "Video duration changes trim the selected video. Source video remains unchanged.",11,Color.LTGRAY))
+                }
+            }
             "Audio"->{
                 val hasAudio = !audioUri.isNullOrBlank() || !voiceUri.isNullOrBlank()
                 if(hasAudio){
@@ -1359,6 +1388,49 @@ class EditorActivity : Activity() {
         }
     }
 
+
+    private fun changeSelectedClipDuration(deltaMs: Long) {
+        val uri = previewMediaUris.getOrNull(currentPreviewIndex) ?: return
+        val raw = uri.toString()
+        val isImage = (contentResolver.getType(uri) ?: "").startsWith("image/")
+        saveSnapshot()
+        if (isImage) {
+            val key = "edit.clip_duration." + raw.hashCode()
+            val current = toolSettings.optLong(key, imagePreviewDurationMs)
+            toolSettings.put(key, (current + deltaMs).coerceIn(1000L, 60000L))
+        } else {
+            val sourceDuration = mediaDurationMs(uri).coerceAtMost(Int.MAX_VALUE.toLong()).toInt()
+            val trim = clipTrimFor(currentPreviewIndex, sourceDuration.toLong())
+            val nextEnd = (trim.endMs.toLong() + deltaMs).coerceIn((trim.startMs + 1000).toLong().coerceAtMost(sourceDuration.toLong()), sourceDuration.toLong())
+            clipTrims[raw] = ClipTrim(trim.startMs, nextEnd.toInt())
+            trimStartMs = trim.startMs
+            trimEndMs = nextEnd.toInt()
+        }
+        currentClipTimelineStartMs = (0 until currentPreviewIndex).sumOf { clipDurationMs(it) }
+        playhead = currentClipTimelineStartMs
+        saveDraft()
+        render()
+        announce("Clip duration updated to " + clock(clipDurationMs(currentPreviewIndex)))
+    }
+
+    private fun resetSelectedClipDuration() {
+        val uri = previewMediaUris.getOrNull(currentPreviewIndex) ?: return
+        saveSnapshot()
+        val raw = uri.toString()
+        if ((contentResolver.getType(uri) ?: "").startsWith("image/")) {
+            toolSettings.remove("edit.clip_duration." + raw.hashCode())
+        } else {
+            clipTrims.remove(raw)
+            val trim = clipTrimFor(currentPreviewIndex)
+            trimStartMs = trim.startMs
+            trimEndMs = trim.endMs
+        }
+        currentClipTimelineStartMs = (0 until currentPreviewIndex).sumOf { clipDurationMs(it) }
+        playhead = currentClipTimelineStartMs
+        saveDraft()
+        openTool("Clip Duration")
+        announce("Clip duration reset.")
+    }
 
     private fun projectMediaFile(prefix:String,extension:String):File{val dir=File(filesDir,"project-media").apply{mkdirs()};return File(dir,"$prefix-${System.currentTimeMillis()}.$extension")}
     private fun deleteSelectedClip(){
@@ -2591,7 +2663,10 @@ class EditorActivity : Activity() {
     }
 
     private fun mediaDurationMs(uri: Uri): Long {
-        if ((contentResolver.getType(uri) ?: "").startsWith("image/")) return imagePreviewDurationMs
+        if ((contentResolver.getType(uri) ?: "").startsWith("image/")) {
+            val key = "edit.clip_duration." + uri.toString().hashCode()
+            return toolSettings.optLong(key, imagePreviewDurationMs).coerceIn(1000L, 60000L)
+        }
         return runCatching {
             MediaMetadataRetriever().let { retriever ->
                 try {
