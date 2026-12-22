@@ -12,7 +12,7 @@ permissions:
 
 jobs:
   compare-models:
-    name: Compare LaMa and MI-GAN on CPU
+    name: Compare LaMa, MI-GAN and DeepFill v2 on CPU
     runs-on: ubuntu-latest
     timeout-minutes: 30
     steps:
@@ -28,9 +28,12 @@ jobs:
           mkdir -p models results
           curl -fL --retry 3 --connect-timeout 20 "https://huggingface.co/AUXOUT-TEAM/agit-lama-inpainting/resolve/main/lama_fp16w.onnx?download=true" -o models/lama.onnx
           curl -fL --retry 3 --connect-timeout 20 "https://huggingface.co/clickup/migan-onnx/resolve/main/migan_pipeline_v2.onnx?download=true" -o models/migan.onnx
+          curl -fL --retry 3 --connect-timeout 20 "https://huggingface.co/vooxyou/deepfillv2-inpainting/resolve/main/deepfillv2_quantized.onnx?download=true" -o models/deepfillv2.onnx
           test "$(stat -c%s models/lama.onnx)" = "102527873"
           echo "3000bc2ada170e1a4dc5b1926c9a7cefc3bf66892069cbf7e2a2736cb3ccf84a  models/lama.onnx" | sha256sum -c -
           test "$(stat -c%s models/migan.onnx)" = "28079181"
+          test "$(stat -c%s models/deepfillv2.onnx)" -lt "30000000"
+          test "$(stat -c%s models/deepfillv2.onnx)" -gt "20000000"
           echo "6f1f3530a1a2324b19752018ce756088b07973cda8d7d890034ace5c8a48c40b  models/migan.onnx" | sha256sum -c -
       - name: Run matched synthetic-image inference tests
         run: |
@@ -67,7 +70,7 @@ jobs:
               opts.inter_op_num_threads = 1
               sess = ort.InferenceSession(path, sess_options=opts, providers=["CPUExecutionProvider"])
               ins = {i.name: i for i in sess.get_inputs()}
-              if kind == "lama":
+              if kind in ("lama", "deepfillv2"):
                   img = image.astype(np.float32) / 255.0
                   img[mask == 1] = 0.0
                   feed = {
@@ -117,7 +120,8 @@ jobs:
 
           results = [
               run_model("lama", "models/lama.onnx", "lama"),
-              run_model("migan", "models/migan.onnx", "migan")
+              run_model("migan", "models/migan.onnx", "migan"),
+              run_model("deepfillv2", "models/deepfillv2.onnx", "deepfillv2")
           ]
           with open("results/benchmark.json","w") as f: json.dump(results,f,indent=2)
           print(json.dumps(results,indent=2))
