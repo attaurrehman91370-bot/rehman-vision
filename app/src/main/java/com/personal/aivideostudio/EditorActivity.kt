@@ -1491,7 +1491,7 @@ class EditorActivity : Activity() {
                 if (regenerate && suggestion == previousName) suggestion = suggestTransition(metrics.first, metrics.second, 2)
                 generated.put(boundary.toString(), JSONObject()
                     .put("name", suggestion)
-                    .put("durationMs", toolSettings.optInt("edit.auto_transition_duration", 500).coerceIn(100, 3000))
+                    .put("durationMs", durationMs)
                     .put("source", "auto")
                     .put("luminanceDifference", metrics.first.toDouble())
                     .put("colorDifference", metrics.second.toDouble()))
