@@ -1,0 +1,39 @@
+name: Download mobile MI-GAN model
+
+on:
+  push:
+    branches: [feature/edit-17-category-layout]
+    paths:
+      - ".github/workflows/download-mobile-migan.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  download:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - name: Download verified model files
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p mobile-migan/xnnpack/512 mobile-migan/vulkan/512
+          BASE="https://huggingface.co/software-mansion/MI-GAN-ExecuTorch/resolve/main"
+          curl -fL --retry 3 "$BASE/xnnpack/512/migan_512_xnnpack_fp16.pte" -o mobile-migan/xnnpack/512/migan_512_xnnpack_fp16.pte
+          curl -fL --retry 3 "$BASE/vulkan/512/migan_512_vulkan_fp16.pte" -o mobile-migan/vulkan/512/migan_512_vulkan_fp16.pte
+          curl -fL --retry 3 "$BASE/xnnpack/512/config.json" -o mobile-migan/xnnpack/512/config.json
+          curl -fL --retry 3 "$BASE/vulkan/512/config.json" -o mobile-migan/vulkan/512/config.json
+          printf "Model: MI-GAN 512 Places2, MIT license\nSource: https://huggingface.co/software-mansion/MI-GAN-ExecuTorch\nRuntime compatibility: ExecuTorch v1.4.1; XNNPACK/Vulkan native libraries v0.10.7 or newer\n" > mobile-migan/README.txt
+          sha256sum mobile-migan/xnnpack/512/migan_512_xnnpack_fp16.pte mobile-migan/vulkan/512/migan_512_vulkan_fp16.pte > mobile-migan/SHA256SUMS.txt
+          test "$(stat -c%s mobile-migan/xnnpack/512/migan_512_xnnpack_fp16.pte)" -gt 20000000
+          test "$(stat -c%s mobile-migan/xnnpack/512/migan_512_xnnpack_fp16.pte)" -lt 30000000
+          test "$(stat -c%s mobile-migan/vulkan/512/migan_512_vulkan_fp16.pte)" -gt 10000000
+          test "$(stat -c%s mobile-migan/vulkan/512/migan_512_vulkan_fp16.pte)" -lt 20000000
+      - name: Upload model package
+        uses: actions/upload-artifact@v4
+        with:
+          name: mobile-migan-512-models
+          path: mobile-migan/
+          retention-days: 14
