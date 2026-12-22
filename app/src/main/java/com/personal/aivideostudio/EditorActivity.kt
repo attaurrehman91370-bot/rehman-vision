@@ -218,6 +218,7 @@ class EditorActivity : Activity() {
     private var activeTransformer: Transformer? = null
     private var activeDenoiseTransformer: Transformer? = null
     private var activeAutoMotion = false
+    private var activeAutoTransitions = false
     private var normalizationDialog: ProgressDialog? = null
     private val denoiseProgressHandler = Handler(Looper.getMainLooper())
     private val denoiseProgressTask = object : Runnable {
@@ -1600,10 +1601,12 @@ class EditorActivity : Activity() {
     }
 
     private fun analyzeAndApplyAutoTransitions(regenerate: Boolean) {
+        if (activeAutoTransitions) { announce("Auto Transitions is already running."); return }
         if (previewMediaUris.isEmpty()) {
             announce("Import a video before analyzing scene transitions.")
             return
         }
+        activeAutoTransitions = true
         announce(if (regenerate) "Scanning every video again and regenerating transitions." else "Scanning the complete video for scene changes.")
         val mediaSnapshot = previewMediaUris.toList()
         val previous = runCatching { JSONObject(toolSettings.optJSONObject("edit.auto_transitions")?.toString() ?: "{}") }.getOrDefault(JSONObject())
@@ -1618,6 +1621,7 @@ class EditorActivity : Activity() {
             show()
         }
         Thread {
+            try {
             val generated = JSONObject()
             val sceneCuts = JSONObject()
             val iterator = previous.keys()
@@ -1638,7 +1642,7 @@ class EditorActivity : Activity() {
                     val result = runCatching { scanVideoSceneChanges(uri, startMs, endMs) { local ->
                         val overall = (((mediaIndex + local / 100f) / mediaSnapshot.size) * 95f).toInt().coerceIn(0, 95)
                         runOnUiThread { if (progress.isShowing) { progress.progress = overall; progress.setMessage("Scanning scene transitions · " + overall + "%") } }
-                    } }.getOrDefault(emptyList<Long>() to emptyMap())
+                    } }.getOrElse { throw it }
                     val times = result.first
                     sceneCuts.put(raw, JSONArray(times))
                     times.forEach { time ->
@@ -1666,6 +1670,7 @@ class EditorActivity : Activity() {
                 }
             }
             runOnUiThread {
+                activeAutoTransitions = false
                 progress.progress = 100
                 progress.setMessage("Auto Transitions complete · 100%")
                 progress.dismiss()
@@ -1676,6 +1681,13 @@ class EditorActivity : Activity() {
                 val totalScenes = sceneCuts.keys().asSequence().mapNotNull { sceneCuts.optJSONArray(it)?.length() }.sum()
                 announce("Scene scan complete. ${totalScenes} internal scene boundaries and ${generated.length()} transition settings were processed.")
                 openTool("Auto Transitions")
+            }
+            } catch (error: Exception) {
+                runOnUiThread {
+                    activeAutoTransitions = false
+                    if (progress.isShowing) progress.dismiss()
+                    if (!isFinishing && !isDestroyed) announce("Auto Transitions failed: " + (error.message ?: "scene analysis error"))
+                }
             }
         }.start()
     }
@@ -1751,7 +1763,7 @@ class EditorActivity : Activity() {
                     runCatching { scanVideoSceneChanges(uri, startMs, endMs) { local ->
                         val overall = (((mediaIndex + local / 100f) / mediaSnapshot.size) * 88f).toInt().coerceIn(0, 88)
                         runOnUiThread { if (progress.isShowing) { progress.progress = overall; progress.setMessage("Analyzing " + categoryId + " motion · " + overall + "%") } }
-                    } }.getOrDefault(emptyList<Long>() to emptyMap())
+                    } }.getOrElse { throw it }
                 } else emptyList<Long>() to emptyMap()
                 sceneCuts.put(raw, JSONArray(scan.first))
                 val cuts = scan.first
