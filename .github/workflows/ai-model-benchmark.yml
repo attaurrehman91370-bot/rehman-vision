@@ -12,7 +12,7 @@ permissions:
 
 jobs:
   compare-models:
-    name: Compare LaMa, MI-GAN and DeepFill v2 on CPU
+    name: Compare LaMa and MI-GAN on CPU
     runs-on: ubuntu-latest
     timeout-minutes: 30
     steps:
@@ -32,8 +32,6 @@ jobs:
           test "$(stat -c%s models/lama.onnx)" = "102527873"
           echo "3000bc2ada170e1a4dc5b1926c9a7cefc3bf66892069cbf7e2a2736cb3ccf84a  models/lama.onnx" | sha256sum -c -
           test "$(stat -c%s models/migan.onnx)" = "28079181"
-          test "$(stat -c%s models/deepfillv2.onnx)" -lt "30000000"
-          test "$(stat -c%s models/deepfillv2.onnx)" -gt "20000000"
           echo "6f1f3530a1a2324b19752018ce756088b07973cda8d7d890034ace5c8a48c40b  models/migan.onnx" | sha256sum -c -
       - name: Run matched synthetic-image inference tests
         run: |
@@ -120,8 +118,7 @@ jobs:
 
           results = [
               run_model("lama", "models/lama.onnx", "lama"),
-              run_model("migan", "models/migan.onnx", "migan"),
-              run_model("deepfillv2", "models/deepfillv2.onnx", "deepfillv2")
+              run_model("migan", "models/migan.onnx", "migan")
           ]
           with open("results/benchmark.json","w") as f: json.dump(results,f,indent=2)
           print(json.dumps(results,indent=2))
@@ -132,3 +129,31 @@ jobs:
           name: ai-inpainting-model-comparison
           path: results/
           retention-days: 7
+
+  package-mobile-migan:
+    name: Download Android MI-GAN 512 models
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - name: Download XNNPACK and Vulkan model files
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p mobile-migan/xnnpack/512 mobile-migan/vulkan/512
+          BASE="https://huggingface.co/software-mansion/MI-GAN-ExecuTorch/resolve/main"
+          curl -fL --retry 3 "$BASE/xnnpack/512/migan_512_xnnpack_fp16.pte" -o mobile-migan/xnnpack/512/migan_512_xnnpack_fp16.pte
+          curl -fL --retry 3 "$BASE/vulkan/512/migan_512_vulkan_fp16.pte" -o mobile-migan/vulkan/512/migan_512_vulkan_fp16.pte
+          curl -fL --retry 3 "$BASE/xnnpack/512/config.json" -o mobile-migan/xnnpack/512/config.json
+          curl -fL --retry 3 "$BASE/vulkan/512/config.json" -o mobile-migan/vulkan/512/config.json
+          printf "MI-GAN 512 Places2; MIT license; ExecuTorch v1.4.1; XNNPACK/Vulkan native libraries v0.10.7 or newer.\nSource: https://huggingface.co/software-mansion/MI-GAN-ExecuTorch\n" > mobile-migan/README.txt
+          sha256sum mobile-migan/xnnpack/512/migan_512_xnnpack_fp16.pte mobile-migan/vulkan/512/migan_512_vulkan_fp16.pte > mobile-migan/SHA256SUMS.txt
+          test "$(stat -c%s mobile-migan/xnnpack/512/migan_512_xnnpack_fp16.pte)" -gt 20000000
+          test "$(stat -c%s mobile-migan/xnnpack/512/migan_512_xnnpack_fp16.pte)" -lt 30000000
+          test "$(stat -c%s mobile-migan/vulkan/512/migan_512_vulkan_fp16.pte)" -gt 10000000
+          test "$(stat -c%s mobile-migan/vulkan/512/migan_512_vulkan_fp16.pte)" -lt 20000000
+      - name: Upload mobile model package
+        uses: actions/upload-artifact@v4
+        with:
+          name: mobile-migan-512-models
+          path: mobile-migan/
+          retention-days: 14
