@@ -224,6 +224,8 @@ class EditorActivity : Activity() {
     private var activeAutoTransitions = false
     private var aiPhotoOutpainter: AiPhotoOutpainter? = null
     private var aiMiganPhotoOutpainter: AiMiganPhotoOutpainter? = null
+    private var aiPhotoExtendThread: Thread? = null
+    private var aiPhotoExtendDialog: ProgressDialog? = null
     private var normalizationDialog: ProgressDialog? = null
     private val denoiseProgressHandler = Handler(Looper.getMainLooper())
     private val denoiseProgressTask = object : Runnable {
@@ -3936,9 +3938,10 @@ class EditorActivity : Activity() {
                     setMessage("Preparing the on-device AI model...")
                     setCancelable(true)
                     setCanceledOnTouchOutside(false)
-                    setOnCancelListener { cancelModel() }
+                    setOnCancelListener { cancelModel(); aiPhotoExtendThread?.interrupt() }
                     show()
                 }
+                aiPhotoExtendDialog = dialog
                 downloadModel({ value ->
                     runOnUiThread {
                         if (dialog.isShowing) {
@@ -3950,6 +3953,8 @@ class EditorActivity : Activity() {
                     runOnUiThread {
                         if (modelResult.isFailure) {
                             dialog.dismiss()
+                            aiPhotoExtendDialog = null
+                            if (isFinishing || isDestroyed) return@runOnUiThread
                             if (modelResult.exceptionOrNull() is java.util.concurrent.CancellationException) {
                                 announce("AI photo extension cancelled.")
                             } else {
@@ -3961,7 +3966,7 @@ class EditorActivity : Activity() {
                         } else {
                             dialog.progress = 0
                             dialog.setMessage("Generating extended photo on this device...")
-                            Thread {
+                            aiPhotoExtendThread = Thread {
                                 var input: Bitmap? = null
                                 var output: Bitmap? = null
                                 val result = runCatching {
@@ -3986,7 +3991,10 @@ class EditorActivity : Activity() {
                                 input?.recycle()
                                 output?.recycle()
                                 runOnUiThread {
+                                    aiPhotoExtendThread = null
                                     dialog.dismiss()
+                                    aiPhotoExtendDialog = null
+                                    if (isFinishing || isDestroyed) return@runOnUiThread
                                     result.onSuccess { generatedUri ->
                                         if (index < previewMediaUris.size && previewMediaUris[index] == sourceUri) {
                                             previewMediaUris = previewMediaUris.toMutableList().also { it[index] = generatedUri }
@@ -4010,7 +4018,7 @@ class EditorActivity : Activity() {
                                         }
                                     }
                                 }
-                            }.start()
+                            }.also { it.name = "VCS-AI-Photo-Extend"; it.start() }
                         }
                     }
                 }
@@ -4375,6 +4383,6 @@ class EditorActivity : Activity() {
     private fun clock(ms:Long)=String.format(java.util.Locale.US,"%02d:%02d.%03d",ms/60000,(ms/1000)%60,ms%1000)
     private fun announce(s:String){if(getSharedPreferences("vcs_settings",MODE_PRIVATE).getBoolean("accessibility.announcements",true))root.announceForAccessibility(s)}
     override fun onPause(){if(isVoiceRecording)stopVoiceRecording(false);stopSfxPreview();previewPlaying=false;playbackHandler.removeCallbacks(playbackTicker);videoView?.pause();audioPlayer?.pause();voicePlayer?.pause();playButton?.text="▶";playButton?.contentDescription="Play preview";saveDraft();super.onPause()}
-    override fun onDestroy(){if(isVoiceRecording)stopVoiceRecording(false);releaseClipAudioEffects();videoPlayer=null;runCatching{activeDenoiseTransformer?.cancel()};activeDenoiseTransformer=null;denoiseDialog?.dismiss();denoiseDialog=null;shakeAnimator?.cancel();stopSfxPreview();playbackHandler.removeCallbacks(playbackTicker);exportProgressHandler.removeCallbacks(exportProgressTask);videoView?.stopPlayback();videoView=null;releaseAudioEffects(false);releaseAudioEffects(true);audioPlayer?.release();audioPlayer=null;voicePlayer?.release();voicePlayer=null;runCatching{voiceRecorder?.release()};voiceRecorder=null;speechRecognizer?.destroy();speechRecognizer=null;aiPhotoOutpainter?.close();aiPhotoOutpainter=null;aiMiganPhotoOutpainter?.close();aiMiganPhotoOutpainter=null;recordingHandler.removeCallbacksAndMessages(null);if(selfieSegmenterLazy.isInitialized())runCatching{selfieSegmenter.close()};backgroundRemovedBitmap?.recycle();super.onDestroy()}
+    override fun onDestroy(){aiPhotoExtendThread?.interrupt();aiPhotoExtendThread=null;aiPhotoExtendDialog?.setOnCancelListener(null);aiPhotoExtendDialog?.dismiss();aiPhotoExtendDialog=null;if(isVoiceRecording)stopVoiceRecording(false);releaseClipAudioEffects();videoPlayer=null;runCatching{activeDenoiseTransformer?.cancel()};activeDenoiseTransformer=null;denoiseDialog?.dismiss();denoiseDialog=null;shakeAnimator?.cancel();stopSfxPreview();playbackHandler.removeCallbacks(playbackTicker);exportProgressHandler.removeCallbacks(exportProgressTask);videoView?.stopPlayback();videoView=null;releaseAudioEffects(false);releaseAudioEffects(true);audioPlayer?.release();audioPlayer=null;voicePlayer?.release();voicePlayer=null;runCatching{voiceRecorder?.release()};voiceRecorder=null;speechRecognizer?.destroy();speechRecognizer=null;aiPhotoOutpainter?.close();aiPhotoOutpainter=null;aiMiganPhotoOutpainter?.close();aiMiganPhotoOutpainter=null;recordingHandler.removeCallbacksAndMessages(null);if(selfieSegmenterLazy.isInitialized())runCatching{selfieSegmenter.close()};backgroundRemovedBitmap?.recycle();super.onDestroy()}
     override fun onBackPressed(){if(sheet!=null)closeSheet()else{saveDraft();super.onBackPressed()}}
 }
