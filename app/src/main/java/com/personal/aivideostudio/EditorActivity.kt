@@ -289,6 +289,8 @@ class EditorActivity : Activity() {
     private val frames = mutableListOf<Frame>()
     private val undo = ArrayDeque<State>()
     private val redo = ArrayDeque<State>()
+    private var undoButton: Button? = null
+    private var redoButton: Button? = null
     private val tracks = listOf("Main Video", "Overlay / PiP", "Text / Captions", "FX", "Music", "SFX / Voiceover", "Filter", "Animation")
     data class Frame(val time: Long, val zoom: Int, val x: Int, val y: Int, val rotation: Int, val opacity: Int, val easing: String)
     data class ClipTrim(val startMs: Int, val endMs: Int)
@@ -407,8 +409,9 @@ class EditorActivity : Activity() {
         playButton=button(if(videoView?.isPlaying == true) "Ⅱ" else "▶",if(videoView?.isPlaying == true) "Pause preview" else "Play preview"){ togglePlayback() }
         addView(playButton,lp(dp(48),dp(42)))
         addView(button("+5s","Forward 5 seconds"){ move(5000) },lp(dp(48),dp(42)))
-        addView(button("↶","Undo"){ undoEdit() },lp(dp(42),dp(42)))
-        addView(button("↷","Redo"){ redoEdit() },lp(dp(42),dp(42)))
+        undoButton = button("↶","Undo"){ undoEdit() }.also { addView(it,lp(dp(42),dp(42))) }
+        redoButton = button("↷","Redo"){ redoEdit() }.also { addView(it,lp(dp(42),dp(42))) }
+        updateHistoryButtons()
     }
     private fun timeline() = LinearLayout(this).apply {
         orientation = LinearLayout.VERTICAL
@@ -2682,10 +2685,14 @@ class EditorActivity : Activity() {
     }
 
     private fun state()=State(scale,xPos,yPos,rotation,opacity,playhead,selectedEasing,frames.toList(),trimStartMs,trimEndMs,playbackSpeed,audioVolume,audioMuted,audioUri,overlayUri,textOverlay,textSizeSp,aspectRatio,filterPreset,fxPreset,brightness,contrast,saturation,splitMarkers.toList(),voiceUri,exportResolution,voiceVolume,clipTrims.toMap(),clipSplits.mapValues { it.value.toList() },toolSettings.toString(),audioStartMs,voiceStartMs)
-    private fun saveSnapshot(){undo.addLast(state());if(undo.size>40)undo.removeFirst();redo.clear()}
+    private fun updateHistoryButtons(){
+        undoButton?.apply { isEnabled=undo.isNotEmpty(); alpha=if(isEnabled)1f else 0.38f; contentDescription=if(isEnabled)"Undo last edit" else "Undo unavailable. No edits to undo" }
+        redoButton?.apply { isEnabled=redo.isNotEmpty(); alpha=if(isEnabled)1f else 0.38f; contentDescription=if(isEnabled)"Redo edit" else "Redo unavailable. No edits to redo" }
+    }
+    private fun saveSnapshot(){undo.addLast(state());if(undo.size>40)undo.removeFirst();redo.clear();updateHistoryButtons()}
     private fun restore(s:State){scale=s.zoom;xPos=s.x;yPos=s.y;rotation=s.rotation;opacity=s.opacity;playhead=s.time;selectedEasing=s.easing;frames.clear();frames.addAll(s.frames);trimStartMs=s.trimStart;trimEndMs=s.trimEnd;playbackSpeed=s.speed;audioVolume=s.volume;audioMuted=s.muted;audioUri=s.audio;voiceUri=s.voice;audioStartMs=s.audioStartMs;voiceStartMs=s.voiceStartMs;exportResolution=s.resolution;voiceVolume=s.voiceVol;audioUri?.let { prepareAudioTrack(Uri.parse(it), false) } ?: run { audioPlayer?.release();audioPlayer=null };voiceUri?.let { prepareAudioTrack(Uri.parse(it), true) } ?: run { voicePlayer?.release();voicePlayer=null };overlayUri=s.overlay;textOverlay=s.text;textSizeSp=s.textSize;aspectRatio=s.ratio;filterPreset=s.filter;fxPreset=s.fx;brightness=s.brightness;contrast=s.contrast;saturation=s.saturation;splitMarkers.clear();splitMarkers.addAll(s.splits);clipTrims.clear();clipTrims.putAll(s.clipTrims);clipSplits.clear();s.clipSplits.forEach { (key, value) -> clipSplits[key] = value.toMutableList() };toolSettings.keys().asSequence().toList().forEach { toolSettings.remove(it) };runCatching { val restored=JSONObject(s.settingsJson);restored.keys().forEach { key -> toolSettings.put(key,restored.get(key)) } };saveDraft();render()}
-    private fun undoEdit(){if(undo.isNotEmpty()){redo.addLast(state());restore(undo.removeLast())}}
-    private fun redoEdit(){if(redo.isNotEmpty()){undo.addLast(state());restore(redo.removeLast())}}
+    private fun undoEdit(){if(undo.isNotEmpty()){redo.addLast(state());restore(undo.removeLast())};updateHistoryButtons()}
+    private fun redoEdit(){if(redo.isNotEmpty()){undo.addLast(state());restore(redo.removeLast())};updateHistoryButtons()}
     private fun projectJson():JSONObject{
         val trims=JSONObject().apply{clipTrims.forEach{(key,value)->put(key,JSONObject().put("startMs",value.startMs).put("endMs",value.endMs))}}
         val splits=JSONObject().apply{clipSplits.forEach{(key,value)->put(key,JSONArray(value))}}
