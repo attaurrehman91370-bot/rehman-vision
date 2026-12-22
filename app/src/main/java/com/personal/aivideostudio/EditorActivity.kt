@@ -2005,9 +2005,18 @@ class EditorActivity : Activity() {
                 val segmentEffects = videoEffects.toMutableList()
                 val clipAnimationDuration=toolSettings.optInt("edit.animation_duration",500).toLong().coerceAtLeast(100L)
                 val clipDurationMs=(segmentEnd-segmentStart).coerceAtLeast(1L)
-                val animationIn=toolSettings.optString("edit.animation_in","None")
-                val animationOut=toolSettings.optString("edit.animation_out","None")
-                val animationCombo=toolSettings.optString("edit.animation_combo","None")
+                val animationInName=toolSettings.optString("edit.animation_in","None")
+                val animationOutName=toolSettings.optString("edit.animation_out","None")
+                val animationComboName=toolSettings.optString("edit.animation_combo","None")
+                val animationInPreset=VcsPresetCatalog.animations.firstOrNull { it.name == animationInName && it.kind == "In" }
+                val animationOutPreset=VcsPresetCatalog.animations.firstOrNull { it.name == animationOutName && it.kind == "Out" }
+                val animationComboPreset=VcsPresetCatalog.animations.firstOrNull { it.name == animationComboName && it.kind == "Combo" }
+                val animationIn=animationInPreset?.motion ?: animationInName
+                val animationOut=animationOutPreset?.motion ?: animationOutName
+                val animationCombo=animationComboPreset?.motion ?: animationComboName
+                val inIntensity=animationInPreset?.intensity ?: 1f
+                val outIntensity=animationOutPreset?.intensity ?: 1f
+                val comboIntensity=animationComboPreset?.intensity ?: 1f
                 val transitionClip=toolSettings.optInt("fx.transition_clip",-1)
                 val transitionName=toolSettings.optString("fx.transition","None")
                 val transitionDuration=(toolSettings.optInt("fx.transition_duration",5)*100L).coerceIn(100L,3000L)
@@ -2019,14 +2028,15 @@ class EditorActivity : Activity() {
                         val values = transformAt(clipTimelineOffset + segmentStart + localMs)
                         val inProgress=(localMs.toFloat()/clipAnimationDuration).coerceIn(0f,1f)
                         val outProgress=((clipDurationMs-localMs).toFloat()/clipAnimationDuration).coerceIn(0f,1f)
-                        val comboZoom=animationCombo.contains("Zoom")||animationCombo.contains("Pop")
-                        val comboSlide=animationCombo.contains("Slide")
-                        val zoomIn=animationIn=="Zoom"||animationIn=="Pop"||comboZoom
-                        val zoomOut=animationOut=="Zoom"||animationOut=="Pop"
-                        val slideIn=animationIn=="Slide"||comboSlide
-                        val slideOut=animationOut=="Slide"
-                        val zoomFactor=when{zoomIn&&localMs<clipAnimationDuration->0.55f+0.45f*inProgress;zoomOut&&localMs>clipDurationMs-clipAnimationDuration->0.55f+0.45f*outProgress;else->1f}
-                        var slideOffset=when{slideIn&&localMs<clipAnimationDuration->(1f-inProgress)*0.35f;slideOut&&localMs>clipDurationMs-clipAnimationDuration->-(1f-outProgress)*0.35f;else->0f}
+                        val comboZoom=animationCombo in listOf("Zoom","Ripple","Reveal","Glow")
+                        val comboSlide=animationCombo in listOf("Slide","Rise")
+                        val zoomIn=animationIn in listOf("Zoom","Ripple","Reveal","Glow")||comboZoom
+                        val zoomOut=animationOut in listOf("Zoom","Ripple","Reveal","Glow")
+                        val slideIn=animationIn in listOf("Slide","Rise")||comboSlide
+                        val slideOut=animationOut in listOf("Slide","Rise")
+                        val zoomFactor=when{zoomIn&&localMs<clipAnimationDuration->(1f-(0.45f*inIntensity* (1f-inProgress))).coerceAtLeast(0.2f);zoomOut&&localMs>clipDurationMs-clipAnimationDuration->(1f-(0.45f*outIntensity*(1f-outProgress))).coerceAtLeast(0.2f);else->1f}
+                        var slideOffset=when{slideIn&&localMs<clipAnimationDuration->(1f-inProgress)*0.35f*comboIntensity;slideOut&&localMs>clipDurationMs-clipAnimationDuration->-(1f-outProgress)*0.35f*outIntensity;else->0f}
+                        val animationRotation=when { animationIn=="Rotate"&&localMs<clipAnimationDuration -> -24f*inIntensity*(1f-inProgress); animationOut=="Rotate"&&localMs>clipDurationMs-clipAnimationDuration -> 24f*outIntensity*(1f-outProgress); animationCombo=="Rotate" -> -18f*comboIntensity*(1f-inProgress); else -> 0f }
                         var transitionScale=1f
                         val shakeOffset = if (fxPreset == "Shake") kotlin.math.sin(localMs / 38f) * 0.025f else 0f
                         if(transitionName=="Slide"&&transitionIn&&localMs<transitionDuration)slideOffset+=(1f-localMs.toFloat()/transitionDuration).coerceIn(0f,1f)*0.45f
@@ -2037,7 +2047,7 @@ class EditorActivity : Activity() {
                         return Matrix().apply {
                             val reframeScale=if(toolSettings.optBoolean("edit.center_reframe",false))1.12f else 1f
                             setScale(values.zoom.coerceIn(10,500)/100f*zoomFactor*transitionScale*reframeScale*(if(transform=="Flip H"||transform=="Mirror")-1f else 1f),values.zoom.coerceIn(10,500)/100f*zoomFactor*transitionScale*reframeScale*(if(transform=="Flip V")-1f else 1f))
-                            postRotate(values.rotation.toFloat())
+                            postRotate(values.rotation.toFloat()+animationRotation)
                             postTranslate(values.x/100f+slideOffset+shakeOffset,-values.y/100f)
                         }
                     }
@@ -2061,8 +2071,8 @@ class EditorActivity : Activity() {
                     override fun getOverlaySettings(presentationTimeUs: Long): OverlaySettings {
                         val values = transformAt(clipTimelineOffset + segmentStart + presentationTimeUs / 1000L)
                         val localMs=presentationTimeUs/1000L
-                        val fadeIn=animationIn=="Fade"||animationCombo.contains("Fade")
-                        val fadeOut=animationOut=="Fade"||animationCombo.contains("Fade")
+                        val fadeIn=animationIn=="Fade"||animationCombo=="Fade"
+                        val fadeOut=animationOut=="Fade"||animationCombo=="Fade"
                         val inAlpha=if(fadeIn)(localMs.toFloat()/clipAnimationDuration).coerceIn(0f,1f)else 1f
                         val outAlpha=if(fadeOut)((clipDurationMs-localMs).toFloat()/clipAnimationDuration).coerceIn(0f,1f)else 1f
                         val animationAlpha=minOf(inAlpha,outAlpha)
