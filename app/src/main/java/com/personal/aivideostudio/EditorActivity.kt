@@ -505,13 +505,36 @@ class EditorActivity : Activity() {
         addView(label("Keyframes: ${frames.size}   Splits: $activeSplitCount   Playhead: ${clock(playhead)}", 11, Color.LTGRAY), lp(-1, dp(25)))
     }
     private fun toolbar() = HorizontalScrollView(this).apply {
-        isHorizontalScrollBarEnabled=false
+        isHorizontalScrollBarEnabled = false
+        clipToPadding = false
+        clipChildren = false
+        setPadding(dp(4), dp(3), dp(4), dp(3))
         addView(LinearLayout(this@EditorActivity).apply {
-            gravity=Gravity.CENTER_VERTICAL
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            clipChildren = false
+            clipToPadding = false
             listOf("Edit","Split","Keyframe ◇","Audio","Text","Overlay","FX","Filter","Adjust","Ratio","Speed","Pro").forEach { name ->
-                addView(button(name,"$name tool") {
-                    when(name) { "Split" -> openTool("Split"); "Keyframe ◇" -> openSheet(); "Audio" -> { audioTargetTrack = "Music"; openTool("Audio") }; else -> openTool(name) }
-                },lp(dp(if(name=="Keyframe ◇") 100 else 72),dp(44)))
+                val item = button(name, "$name tool") {
+                    when (name) {
+                        "Split" -> openTool("Split")
+                        "Keyframe ◇" -> openSheet()
+                        "Audio" -> { audioTargetTrack = "Music"; openTool("Audio") }
+                        else -> openTool(name)
+                    }
+                }.apply {
+                    textSize = 10.5f
+                    gravity = Gravity.CENTER
+                    maxLines = 1
+                    minWidth = 0
+                    minimumWidth = 0
+                    minHeight = dp(46)
+                    includeFontPadding = false
+                }
+                addView(item, LinearLayout.LayoutParams(dp(82), dp(48)).apply {
+                    marginStart = dp(4)
+                    marginEnd = dp(4)
+                })
             }
         })
     }
