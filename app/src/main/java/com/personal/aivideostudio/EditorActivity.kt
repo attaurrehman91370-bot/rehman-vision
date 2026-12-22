@@ -601,7 +601,7 @@ class EditorActivity : Activity() {
                     "▣\nReplace" to "Replace Clip", "▤\nDuplicate" to "Duplicate Clip", "▧\nFreeze" to "Freeze Frame",
                     "♫\nExtract Audio" to "Extract Audio", "⌫\nDelete" to "Delete Clip", "▦\nCrop" to "Crop",
                     "⊙\nReframe" to "Center Reframe", "◉\nSpeed" to "Speed", "◇\nKeyframe" to "Keyframe",
-                    "✧\nAuto Transitions" to "Auto Transitions"
+                    "✧\nAuto Transitions" to "Auto Transitions", "◎\nAuto Motion" to "Auto Motion"
                 )
                 editTools.chunked(3).forEach { group ->
                     val row = LinearLayout(this).apply { orientation=LinearLayout.HORIZONTAL; gravity=Gravity.CENTER_VERTICAL }
@@ -669,6 +669,7 @@ class EditorActivity : Activity() {
                 panel.addView(label("Trim is saved separately for each selected clip and applied during export.",11,Color.LTGRAY))
             }
             "Auto Transitions" -> { addAutoTransitionControls(panel) }
+            "Auto Motion" -> { addAutoMotionControls(panel) }
             "Animation" -> { }
             "Transform" -> { }
             "Reverse" -> { }
@@ -1614,6 +1615,96 @@ class EditorActivity : Activity() {
         }.start()
     }
 
+    private fun addAutoMotionControls(panel: LinearLayout) {
+        panel.addView(label("Automatically add smooth camera-style movement across every detected scene and imported image. Motion is rendered during export.", 11, Color.LTGRAY), lp(-1, dp(52)))
+        panel.addView(choiceControl("Motion Style", "edit.auto_motion_style", listOf("Auto Mix") + AutoMotionProfile.styles))
+        panel.addView(numericStepper("Motion Intensity", "edit.auto_motion_intensity", 55, 10, 100, "%", listOf(5, 10, 20)))
+        panel.addView(button("Analyze & Apply Auto Motion", "Detect every scene and automatically add professional motion across the full video") {
+            analyzeAndApplyAutoMotion(false)
+        }, lp(-1, dp(50)))
+        panel.addView(button("Regenerate Motion", "Reanalyze scenes and regenerate the motion pattern") {
+            analyzeAndApplyAutoMotion(true)
+        }, lp(-1, dp(46)))
+        val motionMap = toolSettings.optJSONObject("edit.auto_motion_segments") ?: JSONObject()
+        val sceneCuts = toolSettings.optJSONObject("edit.auto_scene_cuts") ?: JSONObject()
+        val detected = sceneCuts.keys().asSequence().mapNotNull { sceneCuts.optJSONArray(it)?.length() }.sum()
+        panel.addView(label("Saved motion segments: ${motionMap.length()} · Detected scene changes: $detected", 12, Color.LTGRAY))
+        panel.addView(label("Professional motion styles include cinematic push/pull, pan, tilt, orbit, Ken Burns, dynamic zoom, documentary drift and subtle handheld movement.", 11, Color.LTGRAY))
+        panel.addView(button("Clear Auto Motion", "Remove all automatically generated motion without changing transitions") {
+            saveSnapshot()
+            toolSettings.remove("edit.auto_motion_segments")
+            saveDraft()
+            announce("Auto Motion cleared. Scene transitions were kept.")
+            openTool("Auto Motion")
+        }, lp(-1, dp(44)))
+    }
+
+    private fun analyzeAndApplyAutoMotion(regenerate: Boolean) {
+        if (previewMediaUris.isEmpty()) {
+            announce("Import video or images before applying Auto Motion.")
+            return
+        }
+        val mediaSnapshot = previewMediaUris.toList()
+        val durationSnapshot = toolSettings.optInt("edit.auto_motion_intensity", 55).coerceIn(10, 100) / 100f
+        val selectedStyle = toolSettings.optString("edit.auto_motion_style", "Auto Mix")
+        val previous = runCatching { JSONObject(toolSettings.optJSONObject("edit.auto_motion_segments")?.toString() ?: "{}") }.getOrDefault(JSONObject())
+        val progress = ProgressDialog(this).apply {
+            setMessage("Analyzing scenes and preparing professional motion…")
+            setCancelable(false)
+            setIndeterminate(true)
+            show()
+        }
+        Thread {
+            val sceneCuts = JSONObject(toolSettings.optJSONObject("edit.auto_scene_cuts")?.toString() ?: "{}")
+            val generated = JSONObject()
+            var sceneNumber = 0
+            mediaSnapshot.forEachIndexed { mediaIndex, uri ->
+                val raw = uri.toString()
+                val isVideo = (contentResolver.getType(uri) ?: "").startsWith("video/")
+                val duration = if (isVideo) mediaDurationMs(uri).toLong().coerceAtLeast(1L) else mediaDurationMs(uri).toLong().coerceAtLeast(1000L)
+                val trim = clipTrims[raw]
+                val isFirstVideo = mediaIndex == mediaSnapshot.indexOfFirst { (contentResolver.getType(it) ?: "").startsWith("video/") }
+                val startMs = (trim?.startMs?.toLong() ?: if (isFirstVideo) trimStartMs.toLong() else 0L).coerceAtLeast(0L)
+                val selectedEnd = trim?.endMs?.toLong()?.takeIf { it > startMs }
+                    ?: if (isFirstVideo) trimEndMs.toLong().takeIf { it > startMs } ?: duration else duration
+                val endMs = selectedEnd.coerceAtMost(duration).coerceAtLeast(startMs + 1L)
+                val cuts = if (isVideo) {
+                    val scan = runCatching { scanVideoSceneChanges(uri, startMs, endMs) }.getOrDefault(emptyList<Long>() to emptyMap())
+                    sceneCuts.put(raw, JSONArray(scan.first))
+                    scan.first
+                } else emptyList()
+                val splitPoints = (cuts + (clipSplits[raw] ?: emptyList())).filter { it > startMs && it < endMs }.distinct().sorted()
+                val boundaries = (listOf(startMs) + splitPoints + listOf(endMs)).distinct().sorted()
+                for (segmentIndex in 0 until boundaries.size - 1) {
+                    val segmentStart = boundaries[segmentIndex]
+                    val key = sceneTransitionKey(mediaIndex, segmentStart)
+                    val old = previous.optJSONObject(key)
+                    val style = if (selectedStyle == "Auto Mix") {
+                        val options = AutoMotionProfile.styles.filter { it != "Static" }
+                        val offset = if (regenerate) 3 else 0
+                        options[(sceneNumber + offset) % options.size]
+                    } else selectedStyle
+                    val finalStyle = if (old?.optString("source") == "manual" && !regenerate) old.optString("style", style) else style
+                    generated.put(key, JSONObject()
+                        .put("style", finalStyle)
+                        .put("intensity", durationSnapshot)
+                        .put("source", "auto")
+                        .put("sceneIndex", sceneNumber))
+                    sceneNumber++
+                }
+            }
+            runOnUiThread {
+                progress.dismiss()
+                saveSnapshot()
+                toolSettings.put("edit.auto_scene_cuts", sceneCuts)
+                toolSettings.put("edit.auto_motion_segments", generated)
+                saveDraft()
+                announce("Auto Motion applied to $sceneNumber scenes with professional motion effects.")
+                openTool("Auto Motion")
+            }
+        }.start()
+    }
+
     private fun resetToolSettings(tool:String){
         saveSnapshot();val prefix=tool.lowercase().replace(" ","_")+".";toolSettings.keys().asSequence().filter{it.startsWith(prefix)}.toList().forEach{toolSettings.remove(it)}
         when(tool){
@@ -1625,6 +1716,7 @@ class EditorActivity : Activity() {
             "Crop"->toolSettings.remove("edit.crop")
             "Center Reframe"->toolSettings.put("edit.center_reframe",false)
             "Auto Transitions"->{toolSettings.remove("edit.auto_transitions");toolSettings.remove("edit.auto_scene_cuts");toolSettings.remove("edit.auto_transition_duration")}
+            "Auto Motion"->{toolSettings.remove("edit.auto_motion_segments");toolSettings.remove("edit.auto_motion_style");toolSettings.remove("edit.auto_motion_intensity")}
             "Split"->{if(splitTargetAudio){val raw=if(audioTargetTrack=="SFX/Voiceover")voiceUri else audioUri;raw?.let{clipSplits.remove("audio:"+it)}}else{previewMediaUris.getOrNull(currentPreviewIndex)?.toString()?.let{clipSplits.remove(it)};splitMarkers.clear()}}
             "Audio"->{audioVolume=1f;voiceVolume=1f;audioMuted=false;applyTrackVolumes();audioPlayer?.let{applyRealtimeAudioEffects(it,false)};voicePlayer?.let{applyRealtimeAudioEffects(it,true)}}
             "Audio Volume"->{if(audioTargetTrack=="SFX/Voiceover")voiceVolume=1f else audioVolume=1f;audioMuted=false;applyTrackVolumes();audioPlayer?.let{applyRealtimeAudioEffects(it,false)};voicePlayer?.let{applyRealtimeAudioEffects(it,true)}}
