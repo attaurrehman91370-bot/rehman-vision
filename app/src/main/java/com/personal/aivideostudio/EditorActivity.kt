@@ -838,22 +838,24 @@ class EditorActivity : Activity() {
             if (name == "Audio") {
                 val selectedVoice = audioTargetTrack == "SFX/Voiceover"
                 val selectedAudioUri = if (selectedVoice) voiceUri else audioUri
-                if (!selectedAudioUri.isNullOrBlank()) {
-                    addView(label("AUDIO QUICK TOOLS",10,Color.LTGRAY),lp(-1,dp(22)))
+                val selectedVideo = previewMediaUris.getOrNull(currentPreviewIndex)
+                val hasOriginalClipAudio = selectedVideo != null && (contentResolver.getType(selectedVideo) ?: "").startsWith("video/") && hasAudioTrack(selectedVideo)
+                if (!selectedAudioUri.isNullOrBlank() || hasOriginalClipAudio) {
+                    addView(label(if (selectedAudioUri.isNullOrBlank()) "ORIGINAL CLIP AUDIO QUICK TOOLS" else "AUDIO QUICK TOOLS",10,Color.LTGRAY),lp(-1,dp(22)))
                     val quickTools=HorizontalScrollView(this@EditorActivity).apply {
                         isHorizontalScrollBarEnabled=false
                         addView(LinearLayout(this@EditorActivity).apply {
                             orientation=LinearLayout.HORIZONTAL
                             listOf("Volume","Fade In","Fade Out","Normalize","Enhance Volume","Sound Effects","Split").forEach { tool ->
                                 addView(button(tool,"Open $tool audio control") {
-                                    audioTargetTrack = if (selectedVoice) "SFX/Voiceover" else "Music"
+                                    if (!selectedAudioUri.isNullOrBlank()) audioTargetTrack = if (selectedVoice) "SFX/Voiceover" else "Music"
                                     when(tool){
-                                        "Volume" -> openTool("Audio Volume")
-                                        "Fade In","Fade Out" -> openTool("Audio Fade")
-                                        "Normalize" -> normalizeAudioTracks(listOf(selectedAudioUri),"Selected audio")
-                                        "Enhance Volume" -> openTool("Audio Enhance")
+                                        "Volume" -> openTool(if (selectedAudioUri.isNullOrBlank()) "Clip Audio" else "Audio Volume")
+                                        "Fade In","Fade Out" -> openTool(if (selectedAudioUri.isNullOrBlank()) "Clip Audio" else "Audio Fade")
+                                        "Normalize" -> normalizeAudioTracks(listOf(selectedAudioUri ?: selectedVideo.toString()),if (selectedAudioUri.isNullOrBlank()) "Selected video audio" else "Selected audio")
+                                        "Enhance Volume" -> openTool(if (selectedAudioUri.isNullOrBlank()) "Clip Audio" else "Audio Enhance")
                                         "Sound Effects" -> openTool("Audio")
-                                        "Split" -> { splitTargetAudio=true; openTool("Split") }
+                                        "Split" -> { splitTargetAudio = !selectedAudioUri.isNullOrBlank(); openTool("Split") }
                                     }
                                 },LinearLayout.LayoutParams(dp(112),dp(44)).apply { setMargins(dp(3),0,dp(3),0) })
                             }
