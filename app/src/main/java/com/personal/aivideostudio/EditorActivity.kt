@@ -1824,8 +1824,15 @@ class EditorActivity : Activity() {
         videoEffects.add(FrameDropEffect.createDefaultFrameDropEffect(30f))
         val filterName = toolSettings.optString("filter.filter", filterPreset)
         val filterStrength = toolSettings.optInt("filter.intensity", 100).coerceIn(0, 100) / 100f
-        if (filterName == "B&W" && filterStrength > 0f) videoEffects.add(HslAdjustment.Builder().adjustSaturation(-100f * filterStrength).build())
-        if (filterName == "Vivid" && filterStrength > 0f) videoEffects.add(HslAdjustment.Builder().adjustSaturation(35f * filterStrength).build())
+        val selectedFilter = VcsPresetCatalog.filters.firstOrNull { it.name == filterName }
+        if (selectedFilter != null && filterStrength > 0f) {
+            videoEffects.add(HslAdjustment.Builder()
+                .adjustSaturation(selectedFilter.saturation * filterStrength)
+                .adjustLightness(selectedFilter.lightness * filterStrength)
+                .build())
+            val contrastAmount = ((selectedFilter.contrast - 1f) * filterStrength).coerceIn(-0.9f, 0.9f)
+            if (kotlin.math.abs(contrastAmount) > 0.001f) videoEffects.add(Contrast(contrastAmount))
+        }
         if (fxPreset == "Blur") videoEffects.add(GaussianBlur(12f))
         if (contrast != 100 || saturation != 100 || brightness != 0) {
             videoEffects.add(HslAdjustment.Builder()
@@ -1903,13 +1910,10 @@ class EditorActivity : Activity() {
             })
         }
         val tintIntensity=filterStrength
-        val tintColor = when (filterName) {
-            "Warm", "Cinematic" -> Color.argb((51*tintIntensity).toInt(),255,136,0)
-            "Cool" -> Color.argb((51*tintIntensity).toInt(),0,102,255)
-            "Vintage" -> Color.argb((51*tintIntensity).toInt(),165,106,50)
-            "Teal & Orange" -> Color.argb((38*tintIntensity).toInt(),0,126,128)
-            else -> 0
-        }
+        val tintColor = if (selectedFilter != null && selectedFilter.tintAlpha > 0) {
+            Color.argb((selectedFilter.tintAlpha * tintIntensity).toInt().coerceIn(0,255),
+                Color.red(selectedFilter.tintRgb), Color.green(selectedFilter.tintRgb), Color.blue(selectedFilter.tintRgb))
+        } else 0
         if (tintColor != 0 || fxPreset == "Warm Glow") {
             val tintBitmap = Bitmap.createBitmap(1080, 1920, Bitmap.Config.ARGB_8888)
             Canvas(tintBitmap).drawColor(if (tintColor != 0) tintColor else 0x22ffbb55)
