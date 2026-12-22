@@ -103,6 +103,8 @@ import android.os.Looper
 import android.view.Gravity
 import android.view.HapticFeedbackConstants
 import android.view.View
+import android.view.MotionEvent
+import android.view.ScaleGestureDetector
 import android.view.ViewGroup
 import android.widget.Button
 import android.widget.FrameLayout
@@ -304,6 +306,10 @@ class EditorActivity : Activity() {
     private var xPos = 0
     private var yPos = 0
     private var rotation = 0
+    private var previewScaleDetector: ScaleGestureDetector? = null
+    private var previewGestureLastX = 0f
+    private var previewGestureLastY = 0f
+    private var previewGestureMoved = false
     private var opacity = 100
     private var step = 1
     private var sheet: View? = null
@@ -404,6 +410,8 @@ class EditorActivity : Activity() {
             addView(canvasContainer, FrameLayout.LayoutParams(-1,-1,Gravity.CENTER))
             if (!attachMediaPreview()) canvasContainer?.addView(label("VIDEO PREVIEW  •  9:16",13,Color.LTGRAY).apply { gravity=Gravity.CENTER })
             addPreviewOverlays()
+            clipChildren = true
+            clipToPadding = true
             addOnLayoutChangeListener { _,_,_,_,_,_,_,_,_ -> applyAspectRatio() }
         }
         base.addView(preview, LinearLayout.LayoutParams(-1,0,4f))
@@ -419,6 +427,7 @@ class EditorActivity : Activity() {
             editorFrame.post { if(dock.parent===editorFrame){val h=(editorFrame.height*0.36f).toInt().coerceIn(dp(190),dp(280));dock.layoutParams=FrameLayout.LayoutParams(-1,h,Gravity.BOTTOM)} }
         }
         root.addView(editorFrame,lp(-1,-1))
+        configurePreviewGestures()
         applyTransform()
         applyFadeEffect()
     }
@@ -2510,7 +2519,58 @@ class EditorActivity : Activity() {
             canvasW = availableW
             canvasH = (availableW / ratio).toInt()
         }
-        canvasContainer?.layoutParams = FrameLayout.LayoutParams(canvasW, canvasH, Gravity.CENTER)
+        val container = canvasContainer ?: return
+        val params = container.layoutParams as? FrameLayout.LayoutParams
+        if (params == null || params.width != canvasW || params.height != canvasH || params.gravity != Gravity.CENTER) {
+            container.layoutParams = FrameLayout.LayoutParams(canvasW.coerceAtLeast(1), canvasH.coerceAtLeast(1), Gravity.CENTER)
+        }
+        container.requestLayout()
+    }
+
+    private fun configurePreviewGestures() {
+        previewScaleDetector = ScaleGestureDetector(this, object : ScaleGestureDetector.SimpleOnScaleGestureListener() {
+            override fun onScaleBegin(detector: ScaleGestureDetector): Boolean {
+                saveSnapshot()
+                previewGestureMoved = true
+                return true
+            }
+            override fun onScale(detector: ScaleGestureDetector): Boolean {
+                scale = (scale * detector.scaleFactor).toInt().coerceIn(25, 500)
+                applyTransform()
+                return true
+            }
+            override fun onScaleEnd(detector: ScaleGestureDetector) {
+                saveDraft()
+                announce("Preview zoom " + scale + " percent")
+            }
+        })
+    }
+
+    private fun configureMediaGestureTarget(target: View) {
+        target.setOnTouchListener { _, event ->
+            val detector = previewScaleDetector ?: return@setOnTouchListener false
+            detector.onTouchEvent(event)
+            when (event.actionMasked) {
+                MotionEvent.ACTION_DOWN -> {
+                    previewGestureLastX = event.x
+                    previewGestureLastY = event.y
+                    previewGestureMoved = false
+                }
+                MotionEvent.ACTION_POINTER_DOWN -> previewGestureMoved = true
+                MotionEvent.ACTION_MOVE -> if (event.pointerCount == 1 && !detector.isInProgress && scale > 100) {
+                    val dx = event.x - previewGestureLastX
+                    val dy = event.y - previewGestureLastY
+                    xPos = (xPos + dx / resources.displayMetrics.density).toInt().coerceIn(-2000, 2000)
+                    yPos = (yPos + dy / resources.displayMetrics.density).toInt().coerceIn(-2000, 2000)
+                    applyTransform()
+                    previewGestureMoved = true
+                    previewGestureLastX = event.x
+                    previewGestureLastY = event.y
+                }
+                MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> if (previewGestureMoved) saveDraft()
+            }
+            event.pointerCount > 1 || detector.isInProgress || previewGestureMoved
+        }
     }
 
     private fun updatePreviewOverlays() {
@@ -3611,6 +3671,7 @@ class EditorActivity : Activity() {
             playerView.setOnCompletionListener { advancePreviewMedia() }
             playerView.contentDescription = "Video clip ${index + 1} of ${previewMediaUris.size}"
             target.addView(playerView, FrameLayout.LayoutParams(-1, -1))
+            configureMediaGestureTarget(playerView)
         } else if (type.startsWith("image/")) {
             videoView?.stopPlayback()
             val bitmap = runCatching {
@@ -3624,6 +3685,7 @@ class EditorActivity : Activity() {
                 contentDescription = "Image clip ${index + 1} of ${previewMediaUris.size}"
             }
             target.addView(imagePreviewView, FrameLayout.LayoutParams(-1, -1))
+            configureMediaGestureTarget(imagePreviewView!!)
             currentPreviewSourceStartMs = 0L
             pendingPreviewSeekMs = null
             imagePreviewBaseTime = playhead
@@ -3786,7 +3848,22 @@ class EditorActivity : Activity() {
         applyTransform()
     }
 
-    private fun applyTransform(){ val target=canvasContainer; if(target!=null){val transform=toolSettings.optString("edit.transform","None");val reframeScale=if(toolSettings.optBoolean("edit.center_reframe",false))1.12f else 1f;target.scaleX=scale/100f*reframeScale*(if(transform=="Flip H"||transform=="Mirror")-1f else 1f);target.scaleY=scale/100f*reframeScale*(if(transform=="Flip V")-1f else 1f);target.rotation=rotation.toFloat();target.alpha=opacity/100f;target.translationX=dp(xPos).toFloat();target.translationY=dp(yPos).toFloat();imagePreviewView?.scaleType=when(toolSettings.optString("edit.crop","Fit")){"Fill"->ImageView.ScaleType.CENTER_CROP;"Center"->ImageView.ScaleType.CENTER;else->ImageView.ScaleType.FIT_CENTER}} }
+    private fun applyTransform() {
+        val target: View = imagePreviewView ?: videoView ?: return
+        val transform = toolSettings.optString("edit.transform", "None")
+        val reframeScale = if (toolSettings.optBoolean("edit.center_reframe", false)) 1.12f else 1f
+        target.scaleX = scale / 100f * reframeScale * (if (transform == "Flip H" || transform == "Mirror") -1f else 1f)
+        target.scaleY = scale / 100f * reframeScale * (if (transform == "Flip V") -1f else 1f)
+        target.rotation = rotation.toFloat()
+        target.alpha = opacity / 100f
+        target.translationX = dp(xPos).toFloat()
+        target.translationY = dp(yPos).toFloat()
+        imagePreviewView?.scaleType = when (toolSettings.optString("edit.crop", "Fit")) {
+            "Fill" -> ImageView.ScaleType.CENTER_CROP
+            "Center" -> ImageView.ScaleType.CENTER
+            else -> ImageView.ScaleType.FIT_CENTER
+        }
+    }
     private fun createHistorySnapshot(name:String) {
         val history=toolSettings.optJSONArray("pro.history") ?: JSONArray()
         val snapshot=projectJson()
