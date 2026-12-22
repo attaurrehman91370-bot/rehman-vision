@@ -70,6 +70,7 @@ dependencies {
     implementation("androidx.media3:media3-transformer:1.11.2")
     implementation("cn.enaium.rnnoise:rnnoise-kmp:1.0.2-fixed.0.2.0")
     implementation("com.google.mlkit:segmentation-selfie:16.0.0-beta6")
+    implementation("com.microsoft.onnxruntime:onnxruntime-android:1.22.0")
 
     testImplementation("junit:junit:4.13.2")
     androidTestImplementation("androidx.test:core:1.7.0")
