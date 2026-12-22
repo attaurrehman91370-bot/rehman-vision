@@ -1673,7 +1673,8 @@ class EditorActivity : Activity() {
                     sceneCuts.put(raw, JSONArray(scan.first))
                     scan.first
                 } else emptyList()
-                val splitPoints = (cuts + (clipSplits[raw] ?: emptyList())).filter { it > startMs && it < endMs }.distinct().sorted()
+                val savedSplits = clipSplits[raw] ?: if (isFirstVideo) splitMarkers else emptyList()
+                val splitPoints = (cuts + savedSplits).filter { it > startMs && it < endMs }.distinct().sorted()
                 val boundaries = (listOf(startMs) + splitPoints + listOf(endMs)).distinct().sorted()
                 for (segmentIndex in 0 until boundaries.size - 1) {
                     val segmentStart = boundaries[segmentIndex]
