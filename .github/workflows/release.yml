@@ -1,9 +1,6 @@
 name: Android Test APK
 
 'on':
-  push:
-    branches:
-      - "release/apk-v1.2.182"
   workflow_dispatch:
 
 permissions:
