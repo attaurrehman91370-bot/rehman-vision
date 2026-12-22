@@ -81,7 +81,7 @@ object VcsPresetCatalog {
         "Deep Contrast|Clean|6|-4|1.42|0|0",
         "Soft Focus|Portrait|-10|6|0.92|16761035|16"
     )
-    val filters: List<VcsFilterPreset> = filterRows.map { row ->
+    val filters: List<VcsFilterPreset> = filterRows.take(50).map { row ->
         val p = row.split("|")
         VcsFilterPreset(p[0], p[1], p[2].toFloat(), p[3].toFloat(), p[4].toFloat(),
             p[5].toInt(), p[6].toInt())
@@ -125,9 +125,9 @@ object VcsPresetCatalog {
         }
     }
     val animations: List<VcsAnimationPreset> =
-        inNames.mapIndexed { i, n -> VcsAnimationPreset(n, "In", category(n), motion(n), 0.55f + (i % 5) * 0.1f) } +
-        outNames.mapIndexed { i, n -> VcsAnimationPreset(n, "Out", category(n), motion(n), 0.55f + (i % 5) * 0.1f) } +
-        comboNames.mapIndexed { i, n -> VcsAnimationPreset(n, "Combo", category(n), motion(n), 0.55f + (i % 5) * 0.1f) }
+        inNames.take(50).mapIndexed { i, n -> VcsAnimationPreset(n, "In", category(n), motion(n), 0.55f + (i % 5) * 0.1f) } +
+        outNames.take(50).mapIndexed { i, n -> VcsAnimationPreset(n, "Out", category(n), motion(n), 0.55f + (i % 5) * 0.1f) } +
+        comboNames.take(50).mapIndexed { i, n -> VcsAnimationPreset(n, "Combo", category(n), motion(n), 0.55f + (i % 5) * 0.1f) }
 
     private val soundRows = listOf(
         "Soft Whoosh|Motion|sweep|420|1800|900","Fast Whoosh|Motion|sweep|700|2600|500","Deep Whoosh|Motion|sweep|180|900|1100","Reverse Whoosh|Motion|reverse|1600|240|1000","Air Swipe|Motion|sweep|900|2100|450","Cinematic Pass|Motion|sweep|250|1400|1500","Riser Short|Motion|rise|180|1200|1200","Riser Long|Motion|rise|100|1800|2400","Falling Sweep|Motion|fall|1500|180|1200","Magic Sweep|Motion|sweep|500|2200|1300",
