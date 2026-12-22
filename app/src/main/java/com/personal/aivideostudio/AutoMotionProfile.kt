@@ -49,7 +49,7 @@ internal object AutoMotionProfile {
                 name = title,
                 categoryId = category.id,
                 categoryTitle = category.title,
-                targetLabel = "FULL VIDEO · ALL SCENES",
+                targetLabel = "TARGET SELECTABLE · FULL VIDEO / SELECTED CLIP / CURRENT SCENE",
                 family = (family + categoryIndex) % families.size,
                 variation = variation
             )
