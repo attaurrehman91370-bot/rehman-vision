@@ -2546,7 +2546,7 @@ class EditorActivity : Activity() {
     }
 
     private fun configureMediaGestureTarget(target: View) {
-        target.setOnTouchListener { _, event ->
+        target.setOnTouchListener { touchedView, event ->
             val detector = previewScaleDetector ?: return@setOnTouchListener false
             detector.onTouchEvent(event)
             when (event.actionMasked) {
@@ -2566,9 +2566,12 @@ class EditorActivity : Activity() {
                     previewGestureLastX = event.x
                     previewGestureLastY = event.y
                 }
-                MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> if (previewGestureMoved) saveDraft()
+                MotionEvent.ACTION_UP -> {
+                    if (previewGestureMoved) saveDraft() else touchedView.performClick()
+                }
+                MotionEvent.ACTION_CANCEL -> if (previewGestureMoved) saveDraft()
             }
-            event.pointerCount > 1 || detector.isInProgress || previewGestureMoved
+            event.pointerCount > 1 || detector.isInProgress || previewGestureMoved || event.actionMasked == MotionEvent.ACTION_UP
         }
     }
 
