@@ -533,7 +533,7 @@ class EditorActivity : Activity() {
             listOf("Edit","Split","Keyframe ◇","Audio","Text","Overlay","FX","Filter","Adjust","Ratio").forEach { name ->
                 val item = button(name, "$name tool") {
                     when (name) {
-                        "Split" -> { audioTargetTrack = if (isVoice) "SFX/Voiceover" else "Music"; splitTargetAudio = true; openTool("Split") }
+                        "Split" -> { splitTargetAudio = false; openTool("Split") }
                         "Keyframe ◇" -> openSheet()
                         "Audio" -> { audioTargetTrack = "Music"; openTool("Audio") }
                         else -> openTool(name)
@@ -1482,6 +1482,8 @@ class EditorActivity : Activity() {
                 }
             }
             "Audio"->{
+                val isVoice = audioTargetTrack == "SFX/Voiceover"
+                val selectedUri = if (isVoice) voiceUri else audioUri
                 val hasAudio = !audioUri.isNullOrBlank() || !voiceUri.isNullOrBlank()
                 if(hasAudio){
                     num("Volume",100,0,200,"%",listOf(1,5,10))
