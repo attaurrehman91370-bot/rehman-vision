@@ -414,7 +414,17 @@ class EditorActivity : Activity() {
         addView(label("TIMELINE   −1s   −0.1s   +0.1s   +1s",11,Color.LTGRAY).apply { setPadding(dp(6),dp(5),0,dp(4)) },lp(-1,dp(28)))
         val scroll=HorizontalScrollView(this@EditorActivity).apply { isHorizontalScrollBarEnabled=true }
         val rows=LinearLayout(this@EditorActivity).apply { orientation=LinearLayout.VERTICAL }
-        tracks.forEachIndexed { i, name ->
+        // Render only tracks that currently contain an active clip or applied effect.
+        val activeTrackIndices = buildList {
+            if (previewMediaUris.isNotEmpty()) add(0)
+            if (!overlayUri.isNullOrBlank()) add(1)
+            if (textOverlay.isNotBlank()) add(2)
+            if (fxPreset != "None" || filterPreset != "Original") add(3)
+            if (!audioUri.isNullOrBlank()) add(4)
+            if (!voiceUri.isNullOrBlank()) add(5)
+        }
+        activeTrackIndices.forEach { i ->
+            val name = tracks[i]
             val row=LinearLayout(this@EditorActivity).apply { gravity=Gravity.CENTER_VERTICAL; setPadding(dp(4),dp(2),dp(4),dp(2)); setBackgroundColor(if(i%2==0) tile else bg) }
             row.addView(label(name,10,Color.WHITE),lp(dp(112),dp(38)))
             val clipTitle = when (i) {
