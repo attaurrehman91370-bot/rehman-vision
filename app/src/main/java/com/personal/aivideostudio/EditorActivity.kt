@@ -1040,15 +1040,26 @@ class EditorActivity : Activity() {
     }
 
     private fun applyAudioEnvelope(){
-        val duration=previewMediaUris.getOrNull(currentPreviewIndex)?.let{mediaDurationMs(it)}?.toLong()?:0L
         val fadeIn=(toolSettings.optInt("audio.fade_in",0)*1000L).coerceAtLeast(0)
         val fadeOut=(toolSettings.optInt("audio.fade_out",0)*1000L).coerceAtLeast(0)
-        var factor=1f
-        if(fadeIn>0&&playhead<fadeIn)factor=(playhead.toFloat()/fadeIn).coerceIn(0f,1f)
-        if(fadeOut>0&&duration>0&&playhead>duration-fadeOut)factor=minOf(factor,((duration-playhead).toFloat()/fadeOut).coerceIn(0f,1f))
+        val projectDuration=previewMediaUris.indices.sumOf { clipDurationMs(it) }.coerceAtLeast(1L)
+        fun fadeFactor(startMs:Long,durationMs:Long):Float {
+            val elapsed=playhead-startMs
+            if(elapsed<0L || elapsed>=durationMs)return 0f
+            var factor=1f
+            if(fadeIn>0L && elapsed<fadeIn)factor=(elapsed.toFloat()/fadeIn).coerceIn(0f,1f)
+            if(fadeOut>0L && elapsed>durationMs-fadeOut)factor=minOf(factor,((durationMs-elapsed).toFloat()/fadeOut).coerceIn(0f,1f))
+            return factor
+        }
         val duck=toolSettings.optBoolean("audio.auto_ducking",false)&&voiceUri!=null
-        val volume=if(audioMuted)0f else (audioVolume*audioNormalizationGain(audioUri)*factor*(if(duck)0.28f else 1f)).coerceIn(0f,1f)
-        audioPlayer?.setVolume(volume,volume)
+        val musicDuration=(projectDuration-audioStartMs).coerceAtLeast(1L)
+        val musicFade=fadeFactor(audioStartMs,musicDuration)
+        val musicGain=if(audioMuted)0f else (audioVolume*audioNormalizationGain(audioUri)*musicFade*(if(duck)0.28f else 1f)).coerceIn(0f,1f)
+        audioPlayer?.setVolume(musicGain,musicGain)
+        val voiceDuration=voiceUri?.let { minOf(mediaDurationMs(Uri.parse(it)).toLong(),(projectDuration-voiceStartMs).coerceAtLeast(1L)) } ?: 1L
+        val voiceFade=fadeFactor(voiceStartMs,voiceDuration)
+        val voiceGain=if(audioMuted)0f else (voiceVolume*audioNormalizationGain(voiceUri)*voiceFade).coerceIn(0f,1f)
+        voicePlayer?.setVolume(voiceGain,voiceGain)
         val selected=previewMediaUris.getOrNull(currentPreviewIndex)
         val player=videoPlayer
         if(selected!=null && player!=null && (contentResolver.getType(selected)?: "").startsWith("video/") && hasAudioTrack(selected)){
@@ -1109,7 +1120,7 @@ class EditorActivity : Activity() {
         val duck=duckEnabled && if(captions!=null&&captions.length()>0) (0 until captions.length()).any { index -> captions.optJSONObject(index)?.let { playhead>=it.optLong("startMs")&&playhead<=it.optLong("endMs") } == true } else true
         val music=(if(audioMuted)0f else audioVolume*audioNormalizationGain(audioUri)*(if(duck)0.28f else 1f)).coerceIn(0f,2f)
         val voice=if(audioMuted)0f else (voiceVolume*audioNormalizationGain(voiceUri)).coerceIn(0f,2f)
-        audioPlayer?.setVolume(music.coerceIn(0f,1f),music.coerceIn(0f,1f));voicePlayer?.setVolume(voice.coerceIn(0f,1f),voice.coerceIn(0f,1f));videoView?.setOnPreparedListener{val clipGain=if(audioMuted)0f else (toolSettings.optInt("audio.clip_volume",100)/100f).coerceIn(0f,1f);it.setVolume(clipGain,clipGain)}
+        audioPlayer?.setVolume(music.coerceIn(0f,1f),music.coerceIn(0f,1f));voicePlayer?.setVolume(voice.coerceIn(0f,1f),voice.coerceIn(0f,1f))
         syncAudioPlayer(audioPlayer, audioStartMs, false)
         syncAudioPlayer(voicePlayer, voiceStartMs, true)
         applyAudioEnvelope()
@@ -1253,8 +1264,11 @@ class EditorActivity : Activity() {
             "Reverse"->toolSettings.remove("edit.reverse_clip")
             "Crop"->toolSettings.remove("edit.crop")
             "Center Reframe"->toolSettings.put("edit.center_reframe",false)
-            "Split"->{previewMediaUris.getOrNull(currentPreviewIndex)?.toString()?.let{clipSplits.remove(it)};splitMarkers.clear()}
+            "Split"->{if(splitTargetAudio){val raw=if(audioTargetTrack=="SFX/Voiceover")voiceUri else audioUri;raw?.let{clipSplits.remove("audio:"+it)}}else{previewMediaUris.getOrNull(currentPreviewIndex)?.toString()?.let{clipSplits.remove(it)};splitMarkers.clear()}}
             "Audio"->{audioVolume=1f;voiceVolume=1f;audioMuted=false;applyTrackVolumes()}
+            "Audio Volume"->{if(audioTargetTrack=="SFX/Voiceover")voiceVolume=1f else audioVolume=1f;audioMuted=false;applyTrackVolumes()}
+            "Audio Fade"->{toolSettings.remove("audio.fade_in");toolSettings.remove("audio.fade_out");applyAudioEnvelope()}
+            "Audio Enhance"->{listOf("audio.enhancer","audio.noise_reduction","audio.bass_boost").forEach{toolSettings.remove(it)};audioPlayer?.let{applyRealtimeAudioEffects(it,false)};voicePlayer?.let{applyRealtimeAudioEffects(it,true)};applyClipAudioEffects(videoPlayer)}
             "Text"->{textSizeSp=22;toolSettings.remove("text.captions");toolSettings.remove("text.srt")}
             "Overlay"->opacity=100
             "FX"->fxPreset="None"
@@ -2978,6 +2992,7 @@ class EditorActivity : Activity() {
                 pendingPreviewSeekMs = null
                 val seekPosition = (deferredSeek ?: startAt.toLong()).coerceIn(clipTrim.startMs.toLong(), (clipTrim.endMs - 1).coerceAtLeast(clipTrim.startMs).toLong())
                 playerView.seekTo(seekPosition.toInt().coerceIn(0, duration - 1))
+                applyAudioEnvelope()
                 runCatching { mp.playbackParams = PlaybackParams().setSpeed(playbackSpeed) }
                 if (autoplay && previewPlaying) {
                     playerView.start()
