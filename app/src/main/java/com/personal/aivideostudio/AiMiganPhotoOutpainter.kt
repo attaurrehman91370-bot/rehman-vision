@@ -40,16 +40,18 @@ internal class AiMiganPhotoOutpainter(context: Context) {
         }
     }
 
-    fun modelReady(): Boolean =
-        modelFile.isFile && modelFile.length() == expectedBytes &&
-            runCatching { sha256(modelFile) == expectedSha256 }.getOrDefault(false)
+    // Keep this check cheap because the editor calls it on the UI thread.
+    // Full checksum verification runs on the model executor before reuse/inference.
+    fun modelReady(): Boolean = modelFile.isFile && modelFile.length() == expectedBytes
 
     fun downloadModel(progress: (Int) -> Unit, complete: (Result<File>) -> Unit) {
         cancelled.set(false)
         executor.execute {
             try {
                 modelFile.parentFile?.mkdirs()
-                if (!modelReady()) {
+                val modelVerified = modelReady() &&
+                    runCatching { sha256(modelFile) == expectedSha256 }.getOrDefault(false)
+                if (!modelVerified) {
                     modelFile.delete()
                     val temp = File(modelFile.parentFile, "migan_pipeline_v2.onnx.part")
                     URL(modelUrl).openConnection().apply {
