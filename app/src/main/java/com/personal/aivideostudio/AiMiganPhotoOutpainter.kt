@@ -103,6 +103,7 @@ internal class AiMiganPhotoOutpainter(context: Context) {
         val top = (height - drawHeight) / 2
 
         val inputBitmap = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888)
+        try {
         val canvas = Canvas(inputBitmap)
         canvas.drawColor(Color.BLACK)
         canvas.drawBitmap(source, null, android.graphics.Rect(left, top, left + drawWidth, top + drawHeight), Paint(Paint.FILTER_BITMAP_FLAG))
@@ -185,6 +186,8 @@ internal class AiMiganPhotoOutpainter(context: Context) {
             session?.close()
             options.close()
             generated?.recycle()
+        }
+        } finally {
             inputBitmap.recycle()
         }
     }
