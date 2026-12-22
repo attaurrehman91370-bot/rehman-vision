@@ -2519,13 +2519,12 @@ class EditorActivity : Activity() {
             val offsetMs = startOffsetMs.coerceIn(0L, videoTotalDurationMs.coerceAtLeast(0L))
             val remainingDurationMs = (videoTotalDurationMs - offsetMs).coerceAtLeast(1L)
             val sourceDurationMs = mediaDurationMs(Uri.parse(rawUri)).toLong().coerceAtLeast(1L)
-            val trackDurationMs = minOf(sourceDurationMs, remainingDurationMs).coerceAtLeast(1L)
+            val trackDurationMs = if (looping) remainingDurationMs else minOf(sourceDurationMs,remainingDurationMs).coerceAtLeast(1L)
             val splitKey = "audio:" + rawUri
-            val splitPoints = clipSplits[splitKey].orEmpty().filter { it > 0L && it < trackDurationMs }.distinct().sorted()
-            val boundaries = (listOf(0L) + splitPoints + listOf(trackDurationMs)).distinct().sorted()
+            val splitPoints = clipSplits[splitKey].orEmpty().filter { it > 0L && it < sourceDurationMs }.distinct().sorted()
             val duckMusic = rawUri != voiceUri && toolSettings.optBoolean("audio.auto_ducking",false) && !voiceUri.isNullOrBlank()
             val normalizedGain = audioNormalizationGain(rawUri)
-            val gain = if (audioMuted) 0f else if (rawUri == voiceUri) (voiceVolume * normalizedGain).coerceIn(0f, 2f) else (audioVolume * normalizedGain * (if (duckMusic) 0.28f else 1f)).coerceIn(0f,2f)
+            val gain = if (audioMuted) 0f else if (rawUri == voiceUri) (voiceVolume * normalizedGain).coerceIn(0f,2f) else (audioVolume * normalizedGain * (if (duckMusic) 0.28f else 1f)).coerceIn(0f,2f)
             val echoAmount = toolSettings.optInt("audio.echo",0).coerceIn(0,100)
             val reverbAmount = if (toolSettings.optBoolean("audio.reverb",false)) 55 else 0
             val stereoWidth = toolSettings.optInt("audio.stereo_width",100).coerceIn(0,200)
@@ -2539,9 +2538,15 @@ class EditorActivity : Activity() {
             val fadeOutMs = (toolSettings.optInt("audio.fade_out",0) * 1000L).coerceAtLeast(0L)
             val captionArray = toolSettings.optJSONArray("text.captions")
             val duckIntervals = if (duckMusic && captionArray != null && captionArray.length() > 0) {
-                (0 until captionArray.length()).mapNotNull { index -> captionArray.optJSONObject(index)?.let { it.optLong("startMs") to it.optLong("endMs") } }
+                (0 until captionArray.length()).mapNotNull { index ->
+                    captionArray.optJSONObject(index)?.let { caption ->
+                        val start = (caption.optLong("startMs") - offsetMs).coerceAtLeast(0L)
+                        val end = (caption.optLong("endMs") - offsetMs).coerceAtMost(trackDurationMs)
+                        if (end > start) start to end else null
+                    }
+                }
             } else if (duckMusic) listOf(0L to trackDurationMs) else emptyList()
-            fun buildSegment(startMs: Long, endMs: Long): EditedMediaItem {
+            fun buildSegment(startMs: Long, endMs: Long, timelineOffsetMs: Long): EditedMediaItem {
                 val media = MediaItem.Builder().setUri(Uri.parse(rawUri)).setClippingConfiguration(
                     MediaItem.ClippingConfiguration.Builder().setStartPositionMs(startMs).setEndPositionMs(endMs).build()
                 ).build()
@@ -2558,19 +2563,33 @@ class EditorActivity : Activity() {
                 }
                 processors.add(channelProcessor)
                 if (fadeInMs > 0L || fadeOutMs > 0L || duckIntervals.isNotEmpty() || duckMusic) {
-                    processors.add(FadeEnvelopeProcessor(fadeInMs,fadeOutMs,trackDurationMs,duckIntervals,if (duckMusic) 0.28f else 1f,startMs))
+                    processors.add(FadeEnvelopeProcessor(fadeInMs,fadeOutMs,trackDurationMs,duckIntervals,if (duckMusic) 0.28f else 1f,timelineOffsetMs))
                 }
                 val pitchSemitones = toolSettings.optInt("audio.pitch",0).coerceIn(-12,12)
                 if (pitchSemitones != 0) SonicAudioProcessor().also { it.setPitch(Math.pow(2.0,pitchSemitones / 12.0).toFloat()); processors.add(it) }
                 return EditedMediaItem.Builder(media).setRemoveVideo(true).setEffects(Effects(processors,emptyList())).build()
             }
-            val first = buildSegment(boundaries[0],boundaries[1])
             val sequenceBuilder = if (offsetMs > 0L) {
                 val silence = EditedMediaItem.Builder(MediaItem.fromUri(Uri.fromFile(createSilenceWav(offsetMs)))).setRemoveVideo(true).build()
-                EditedMediaItemSequence.Builder(silence).addItem(first)
-            } else EditedMediaItemSequence.Builder(first)
-            for (index in 1 until boundaries.size - 1) sequenceBuilder.addItem(buildSegment(boundaries[index],boundaries[index+1]))
-            return sequenceBuilder.setIsLooping(looping).build()
+                EditedMediaItemSequence.Builder(silence)
+            } else null
+            var builder = sequenceBuilder
+            var cycleOffsetMs = 0L
+            var remainingTrackMs = trackDurationMs
+            while (remainingTrackMs > 0L) {
+                val cycleLength = minOf(sourceDurationMs,remainingTrackMs).coerceAtLeast(1L)
+                val cycleBoundaries = (listOf(0L) + splitPoints.filter { it < cycleLength } + listOf(cycleLength)).distinct().sorted()
+                for (index in 0 until cycleBoundaries.size - 1) {
+                    val segmentStart = cycleBoundaries[index]
+                    val segmentEnd = cycleBoundaries[index+1]
+                    val item = buildSegment(segmentStart,segmentEnd,cycleOffsetMs+segmentStart)
+                    if (builder == null) builder = EditedMediaItemSequence.Builder(item) else builder!!.addItem(item)
+                }
+                cycleOffsetMs += cycleLength
+                remainingTrackMs -= cycleLength
+                if (!looping) break
+            }
+            return builder?.build() ?: throw IllegalStateException("Audio sequence is empty.")
         }
         if (!audioUri.isNullOrBlank()) sequences.add(buildAudioSequence(audioUri!!, true, audioStartMs))
         if (!voiceUri.isNullOrBlank()) sequences.add(buildAudioSequence(voiceUri!!, false, voiceStartMs))
