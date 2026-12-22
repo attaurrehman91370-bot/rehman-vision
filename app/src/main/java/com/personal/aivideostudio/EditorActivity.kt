@@ -639,6 +639,7 @@ class EditorActivity : Activity() {
                     "☼\nAdjust" to "Adjust",
                     "◉\nSpeed" to "Speed",
                     "◇\nAnimation" to "Animation",
+                    "⇄\nAuto Transition" to "Auto Transitions",
                     "✦\nAI Background Removal" to "Overlay",
                     "◎\nAI Scene & Highlights" to "Auto Motion"
                 )
@@ -2030,7 +2031,7 @@ class EditorActivity : Activity() {
     }
 
     private fun addAnimationPicker(panel: LinearLayout) {
-        panel.addView(label("150 animations · 50 In, 50 Out, 50 Combo. Preview before applying.", 12, Color.LTGRAY))
+        panel.addView(label("250 animations · 84 In, 83 Out, 83 Combo. Preview before applying.", 12, Color.LTGRAY))
         val kinds = listOf("In", "Out", "Combo")
         categoryButtons(panel, kinds, animationKind) { selected -> animationKind = selected; openTool("Animation") }
         val categories = listOf("All", "Documentary", "Islamic", "Nature")
