@@ -38,16 +38,28 @@ jobs:
           outputs=[{"name":x.name,"shape":x.shape,"type":x.type} for x in s.get_outputs()]
           feed={}
           for x in s.get_inputs():
-              shape=[d if isinstance(d,int) and d>0 else 1 for d in x.shape]
-              if "mask" in x.name.lower():
-                  value=np.zeros(shape,dtype=np.uint8)
-                  value[...] = 255
-              else:
-                  value=np.zeros(shape,dtype=np.uint8)
-              if x.type == "tensor(float)": value=value.astype(np.float32)
+              is_mask = "mask" in x.name.lower()
+              shape=[]
+              for i,d in enumerate(x.shape):
+                  if isinstance(d,int) and d>0:
+                      shape.append(d)
+                  elif i == 0:
+                      shape.append(1)
+                  elif len(x.shape) == 4 and i == 1:
+                      shape.append(1 if is_mask else 3)
+                  elif len(x.shape) == 4 and i in (2,3):
+                      shape.append(512)
+                  else:
+                      raise RuntimeError(f"Cannot safely infer dynamic dimension {i} for {x.name}: {x.shape}")
+              value=np.zeros(shape,dtype=np.float32)
+              if is_mask:
+                  value[...] = 1.0
+              if x.type == "tensor(float)": pass
+              elif x.type == "tensor(uint8)": value=np.clip(value*255,0,255).astype(np.uint8)
               elif x.type == "tensor(int64)": value=value.astype(np.int64)
               elif x.type == "tensor(int32)": value=value.astype(np.int32)
               elif x.type == "tensor(bool)": value=value.astype(np.bool_)
+              else: raise RuntimeError(f"Unsupported tensor type {x.type} for {x.name}")
               feed[x.name]=value
           result=s.run(None,feed)
           summary=[]
