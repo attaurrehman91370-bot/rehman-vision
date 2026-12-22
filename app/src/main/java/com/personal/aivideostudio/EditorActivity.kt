@@ -1407,7 +1407,7 @@ class EditorActivity : Activity() {
         val transitions = toolSettings.optJSONObject("edit.auto_transitions") ?: JSONObject()
         val existing = transitions.optJSONObject(boundary.toString()) ?: JSONObject()
         existing.put("name", name)
-        existing.put("durationMs", toolSettings.optInt("edit.auto_transition_duration", 500).coerceIn(100, 3000))
+        existing.put("durationMs", durationMs)
         existing.put("source", "manual")
         transitions.put(boundary.toString(), existing)
         toolSettings.put("edit.auto_transitions", transitions)
@@ -1420,7 +1420,11 @@ class EditorActivity : Activity() {
         val raw = uri.toString()
         val type = contentResolver.getType(uri) ?: ""
         if (type.startsWith("image/")) {
-            return contentResolver.openInputStream(uri)?.use { BitmapFactory.decodeStream(it) }
+            val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+            contentResolver.openInputStream(uri)?.use { BitmapFactory.decodeStream(it, null, bounds) }
+            val sample = maxOf(1, maxOf(bounds.outWidth, bounds.outHeight) / 512)
+            val options = BitmapFactory.Options().apply { inSampleSize = sample }
+            return contentResolver.openInputStream(uri)?.use { BitmapFactory.decodeStream(it, null, options) }
         }
         if (!type.startsWith("video/")) return null
         val duration = mediaDurationMs(uri).toLong().coerceAtLeast(1L)
@@ -1438,7 +1442,11 @@ class EditorActivity : Activity() {
     }
 
     private fun transitionFrameDifference(left: Bitmap?, right: Bitmap?): Pair<Float, Float> {
-        if (left == null || right == null) return 0.35f to 0.35f
+        if (left == null || right == null) {
+            left?.recycle()
+            right?.recycle()
+            return 0.35f to 0.35f
+        }
         var luminanceDifference = 0f
         var colorDifference = 0f
         var count = 0
@@ -1469,12 +1477,14 @@ class EditorActivity : Activity() {
             return
         }
         announce(if (regenerate) "Reanalyzing all clip boundaries." else "Analyzing all clip boundaries.")
+        val mediaSnapshot = previewMediaUris.toList()
+        val previous = runCatching { JSONObject(toolSettings.optJSONObject("edit.auto_transitions")?.toString() ?: "{}") }.getOrDefault(JSONObject())
+        val durationMs = toolSettings.optInt("edit.auto_transition_duration", 500).coerceIn(100, 3000)
         Thread {
             val generated = JSONObject()
-            val previous = toolSettings.optJSONObject("edit.auto_transitions") ?: JSONObject()
-            for (boundary in 0 until previewMediaUris.lastIndex) {
-                val left = runCatching { transitionFrame(previewMediaUris[boundary], true) }.getOrNull()
-                val right = runCatching { transitionFrame(previewMediaUris[boundary + 1], false) }.getOrNull()
+            for (boundary in 0 until mediaSnapshot.lastIndex) {
+                val left = runCatching { transitionFrame(mediaSnapshot[boundary], true) }.getOrNull()
+                val right = runCatching { transitionFrame(mediaSnapshot[boundary + 1], false) }.getOrNull()
                 val metrics = transitionFrameDifference(left, right)
                 var suggestion = suggestTransition(metrics.first, metrics.second, if (regenerate) 1 else 0)
                 val previousName = previous.optJSONObject(boundary.toString())?.optString("name", "")
