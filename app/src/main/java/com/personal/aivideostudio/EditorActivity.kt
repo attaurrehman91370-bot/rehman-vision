@@ -1602,9 +1602,12 @@ class EditorActivity : Activity() {
         val previous = runCatching { JSONObject(toolSettings.optJSONObject("edit.auto_transitions")?.toString() ?: "{}") }.getOrDefault(JSONObject())
         val durationMs = toolSettings.optInt("edit.auto_transition_duration", 500).coerceIn(100, 3000)
         val progress = ProgressDialog(this).apply {
-            setMessage("Scanning video frames for scene changes…")
+            setTitle("Auto Transitions")
+            setMessage("Scanning video scenes · 0%")
+            setProgressStyle(ProgressDialog.STYLE_HORIZONTAL)
+            max = 100
+            this.progress = 0
             setCancelable(false)
-            setIndeterminate(true)
             show()
         }
         Thread {
@@ -1625,7 +1628,10 @@ class EditorActivity : Activity() {
                     val startMs = (trim?.startMs?.toLong() ?: if (isFirstVideo) trimStartMs.toLong() else 0L).coerceAtLeast(0L)
                     val selectedEnd = trim?.endMs?.toLong()?.takeIf { it > startMs } ?: if (isFirstVideo) trimEndMs.toLong().takeIf { it > startMs } ?: duration else duration
                     val endMs = selectedEnd.coerceAtMost(duration)
-                    val result = runCatching { scanVideoSceneChanges(uri, startMs, endMs) }.getOrDefault(emptyList<Long>() to emptyMap())
+                    val result = runCatching { scanVideoSceneChanges(uri, startMs, endMs) { local ->
+                        val overall = (((mediaIndex + local / 100f) / mediaSnapshot.size) * 95f).toInt().coerceIn(0, 95)
+                        runOnUiThread { if (progress.isShowing) { progress.progress = overall; progress.setMessage("Scanning scene transitions · " + overall + "%") } }
+                    } }.getOrDefault(emptyList<Long>() to emptyMap())
                     val times = result.first
                     sceneCuts.put(raw, JSONArray(times))
                     times.forEach { time ->
@@ -1653,6 +1659,8 @@ class EditorActivity : Activity() {
                 }
             }
             runOnUiThread {
+                progress.progress = 100
+                progress.setMessage("Auto Transitions complete · 100%")
                 progress.dismiss()
                 saveSnapshot()
                 toolSettings.put("edit.auto_scene_cuts", sceneCuts)
