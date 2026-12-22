@@ -222,6 +222,7 @@ class EditorActivity : Activity() {
     private var activeDenoiseTransformer: Transformer? = null
     private var activeAutoMotion = false
     private var activeAutoTransitions = false
+    private var aiPhotoOutpainter: AiPhotoOutpainter? = null
     private var normalizationDialog: ProgressDialog? = null
     private val denoiseProgressHandler = Handler(Looper.getMainLooper())
     private val denoiseProgressTask = object : Runnable {
@@ -2205,7 +2206,7 @@ class EditorActivity : Activity() {
             "Filter"->{filterScope="all";addFilterPicker(panel,false)}
             "Clip Filter"->{filterScope="clip";addFilterPicker(panel,true)}
             "Adjust"->{panel.addView(button("Auto Enhance","Apply a conservative enhancement preset to export"){saveSnapshot();val enabled=!toolSettings.optBoolean("adjust.auto_enhance",false);toolSettings.put("adjust.auto_enhance",enabled);if(enabled){toolSettings.put("adjust.brightness",4);toolSettings.put("adjust.contrast",112);toolSettings.put("adjust.saturation",108);brightness=4;contrast=112;saturation=108}else{toolSettings.put("adjust.brightness",0);toolSettings.put("adjust.contrast",100);toolSettings.put("adjust.saturation",100);brightness=0;contrast=100;saturation=100};saveDraft();updatePreviewOverlays();announce(if(enabled)"Auto Enhance enabled for export" else "Auto Enhance disabled");openTool("Adjust")},lp(-1,dp(48)));listOf("Brightness","Contrast","Saturation","Exposure","Temperature","Tint","Highlights","Shadows","Sharpen","Vignette","Fade").forEach{num(it,if(it=="Contrast"||it=="Saturation")100 else 0,-100,200,"",listOf(1,5,10))}}
-            "Ratio"->{panel.addView(button(if(toolSettings.optBoolean("ratio.auto_reframe_all",false)) "✓ Auto Reframe · All Clips" else "Auto Reframe · All Clips","Fit every imported clip inside the selected aspect ratio without cropping or stretching") { saveSnapshot(); toolSettings.put("ratio.auto_reframe_all",true); toolSettings.put("edit.crop","Fit"); toolSettings.put("edit.center_reframe",false); toolSettings.put("ratio.canvas_background","Smart Extend"); scale=100; xPos=0; yPos=0; rotation=0; frames.clear(); applyTransform(); saveDraft(); announce("Auto Reframe applied to all project clips. Full image is preserved."); openTool("Ratio") },lp(-1,dp(48)));panel.addView(button("Reset Auto Reframe","Turn off automatic full-frame fitting") { saveSnapshot(); toolSettings.put("ratio.auto_reframe_all",false); saveDraft(); announce("Auto Reframe disabled."); openTool("Ratio") },lp(-1,dp(42)));pick("Aspect Ratio","9:16","16:9","1:1","4:5","4:3","21:9");pick("Canvas Background","Smart Extend","Blur Low","Blur Medium","Blur High","Black","White","Navy","Purple","Gray","Green","Gradient 1","Gradient 2","Custom Image");panel.addView(label("Smart Extend fills the unused frame area with an enlarged, softly blurred copy of the clip. The original image/video stays fully visible without cropping or stretching. This is an adaptive visual fill, not generative AI.",11,Color.LTGRAY));panel.addView(button("Choose Background Image","Choose canvas image"){chooseFile("image/*",REQUEST_CANVAS)},lp(-1,dp(48)))}
+            "Ratio"->{panel.addView(button(if(toolSettings.optBoolean("ratio.auto_reframe_all",false)) "✓ Auto Reframe · All Clips" else "Auto Reframe · All Clips","Fit every imported clip inside the selected aspect ratio without cropping or stretching") { saveSnapshot(); toolSettings.put("ratio.auto_reframe_all",true); toolSettings.put("edit.crop","Fit"); toolSettings.put("edit.center_reframe",false); toolSettings.put("ratio.canvas_background","Smart Extend"); scale=100; xPos=0; yPos=0; rotation=0; frames.clear(); applyTransform(); saveDraft(); announce("Auto Reframe applied to all project clips. Full image is preserved."); openTool("Ratio") },lp(-1,dp(48)));panel.addView(button("Reset Auto Reframe","Turn off automatic full-frame fitting") { saveSnapshot(); toolSettings.put("ratio.auto_reframe_all",false); saveDraft(); announce("Auto Reframe disabled."); openTool("Ratio") },lp(-1,dp(42)));pick("Aspect Ratio","9:16","16:9","1:1","4:5","4:3","21:9");pick("Canvas Background","Smart Extend","Blur Low","Blur Medium","Blur High","Black","White","Navy","Purple","Gray","Green","Gradient 1","Gradient 2","Custom Image");panel.addView(button("AI Extend Photo","Generate the empty canvas areas of the selected photo with on-device LaMa AI"){ runAiPhotoExtend() }.apply { isEnabled = previewMediaUris.getOrNull(currentPreviewIndex)?.let { contentResolver.getType(it)?.startsWith("image/") == true } == true },lp(-1,dp(48)));panel.addView(label("AI Extend Photo uses an on-device model for still photos. Video AI extension will be added separately. Smart Extend remains a blurred visual fill.",11,Color.LTGRAY));panel.addView(button("Choose Background Image","Choose canvas image"){chooseFile("image/*",REQUEST_CANVAS)},lp(-1,dp(48)))}
             "Speed"->{pick("Speed Preset","0.25x","0.5x","1x","1.5x","2x","4x");num("Speed",100,20,800,"",listOf(10,50,100));pick("Speed Curve","None","Montage","Hero","Jump Cut")}
             "Audio Volume"->{panel.addView(numericStepper("Volume","audio.volume",100,0,200,"%",listOf(1,5,10)));panel.addView(toggleControl("Mute","audio.mute"),lp(-1,dp(46)))}
             "Audio Fade"->{
@@ -3903,6 +3904,95 @@ class EditorActivity : Activity() {
         return true
     }
 
+    private fun runAiPhotoExtend() {
+        val index = currentPreviewIndex
+        val sourceUri = previewMediaUris.getOrNull(index)
+        if (sourceUri == null || contentResolver.getType(sourceUri)?.startsWith("image/") != true) {
+            announce("Select a photo clip to use AI Extend Photo.")
+            return
+        }
+        val engine = aiPhotoOutpainter ?: AiPhotoOutpainter(this).also { aiPhotoOutpainter = it }
+        val startProcessing = {
+            val dialog = ProgressDialog(this).apply {
+                setProgressStyle(ProgressDialog.STYLE_HORIZONTAL)
+                max = 100
+                progress = 0
+                setTitle("AI Photo Extension")
+                setMessage("Preparing the on-device AI model...")
+                setCancelable(false)
+                show()
+            }
+            engine.downloadModel({ value ->
+                runOnUiThread { if (dialog.isShowing) { dialog.progress = value; dialog.setMessage("Downloading and verifying AI model · $value%") } }
+            }) { modelResult ->
+                runOnUiThread {
+                    if (modelResult.isFailure) {
+                        dialog.dismiss()
+                        AlertDialog.Builder(this).setTitle("AI model download failed")
+                            .setMessage(modelResult.exceptionOrNull()?.message ?: "The model could not be downloaded or verified.")
+                            .setPositiveButton("OK", null).show()
+                        announce("AI photo extension could not start.")
+                    } else {
+                        dialog.progress = 0
+                        dialog.setMessage("Generating extended photo on this device...")
+                        Thread {
+                            var input: Bitmap? = null
+                            var output: Bitmap? = null
+                            val result = runCatching {
+                                input = contentResolver.openInputStream(sourceUri)?.use { stream ->
+                                    BitmapFactory.decodeStream(stream, null, BitmapFactory.Options().apply { inSampleSize = 2 })
+                                } ?: error("Could not open the selected photo.")
+                                val parts = aspectRatio.split(":")
+                                val targetRatio = if (parts.size == 2) (parts[0].toFloatOrNull() ?: 9f) / (parts[1].toFloatOrNull() ?: 16f) else 9f / 16f
+                                output = engine.extendPhoto(input!!, targetRatio)
+                                val directory = File(filesDir, "ai-extended").apply { mkdirs() }
+                                val file = File(directory, "AI-Extended-${System.currentTimeMillis()}.jpg")
+                                FileOutputStream(file).use { stream ->
+                                    check(output!!.compress(Bitmap.CompressFormat.JPEG, 96, stream)) { "Could not save the generated photo." }
+                                    stream.fd.sync()
+                                }
+                                FileProvider.getUriForFile(this, "$packageName.fileprovider", file)
+                            }
+                            input?.recycle()
+                            output?.recycle()
+                            runOnUiThread {
+                                dialog.dismiss()
+                                result.onSuccess { generatedUri ->
+                                    if (index < previewMediaUris.size && previewMediaUris[index] == sourceUri) {
+                                        previewMediaUris = previewMediaUris.toMutableList().also { it[index] = generatedUri }
+                                        savedMediaOrder = previewMediaUris.map { it.toString() }
+                                        displayPreviewMedia(index, false)
+                                        saveDraft()
+                                        render()
+                                        announce("AI photo extension completed and added to the selected photo clip.")
+                                        Toast.makeText(this, "AI photo extension complete.", Toast.LENGTH_LONG).show()
+                                    } else {
+                                        announce("The selected clip changed. Generated photo was not applied.")
+                                    }
+                                }.onFailure { error ->
+                                    AlertDialog.Builder(this).setTitle("AI photo extension failed")
+                                        .setMessage(error.message ?: "An unexpected processing error occurred.")
+                                        .setPositiveButton("OK", null).show()
+                                    announce("AI photo extension failed.")
+                                }
+                            }
+                        }.start()
+                    }
+                }
+            }
+        }
+        if (engine.modelReady()) {
+            startProcessing()
+        } else {
+            AlertDialog.Builder(this)
+                .setTitle("Download AI model · 103 MB")
+                .setMessage("The free LaMa model will be downloaded once. After that, photo extension runs locally on this phone and does not upload your photo.")
+                .setPositiveButton("Download & Continue") { _, _ -> startProcessing() }
+                .setNegativeButton("Cancel", null)
+                .show()
+        }
+    }
+
     private fun advancePreviewMedia() {
         playbackHandler.removeCallbacks(playbackTicker)
         val next = currentPreviewIndex + 1
@@ -4241,6 +4331,6 @@ class EditorActivity : Activity() {
     private fun clock(ms:Long)=String.format(java.util.Locale.US,"%02d:%02d.%03d",ms/60000,(ms/1000)%60,ms%1000)
     private fun announce(s:String){if(getSharedPreferences("vcs_settings",MODE_PRIVATE).getBoolean("accessibility.announcements",true))root.announceForAccessibility(s)}
     override fun onPause(){if(isVoiceRecording)stopVoiceRecording(false);stopSfxPreview();previewPlaying=false;playbackHandler.removeCallbacks(playbackTicker);videoView?.pause();audioPlayer?.pause();voicePlayer?.pause();playButton?.text="▶";playButton?.contentDescription="Play preview";saveDraft();super.onPause()}
-    override fun onDestroy(){if(isVoiceRecording)stopVoiceRecording(false);releaseClipAudioEffects();videoPlayer=null;runCatching{activeDenoiseTransformer?.cancel()};activeDenoiseTransformer=null;denoiseDialog?.dismiss();denoiseDialog=null;shakeAnimator?.cancel();stopSfxPreview();playbackHandler.removeCallbacks(playbackTicker);exportProgressHandler.removeCallbacks(exportProgressTask);videoView?.stopPlayback();videoView=null;releaseAudioEffects(false);releaseAudioEffects(true);audioPlayer?.release();audioPlayer=null;voicePlayer?.release();voicePlayer=null;runCatching{voiceRecorder?.release()};voiceRecorder=null;speechRecognizer?.destroy();speechRecognizer=null;recordingHandler.removeCallbacksAndMessages(null);if(selfieSegmenterLazy.isInitialized())runCatching{selfieSegmenter.close()};backgroundRemovedBitmap?.recycle();super.onDestroy()}
+    override fun onDestroy(){if(isVoiceRecording)stopVoiceRecording(false);releaseClipAudioEffects();videoPlayer=null;runCatching{activeDenoiseTransformer?.cancel()};activeDenoiseTransformer=null;denoiseDialog?.dismiss();denoiseDialog=null;shakeAnimator?.cancel();stopSfxPreview();playbackHandler.removeCallbacks(playbackTicker);exportProgressHandler.removeCallbacks(exportProgressTask);videoView?.stopPlayback();videoView=null;releaseAudioEffects(false);releaseAudioEffects(true);audioPlayer?.release();audioPlayer=null;voicePlayer?.release();voicePlayer=null;runCatching{voiceRecorder?.release()};voiceRecorder=null;speechRecognizer?.destroy();speechRecognizer=null;aiPhotoOutpainter?.close();aiPhotoOutpainter=null;recordingHandler.removeCallbacksAndMessages(null);if(selfieSegmenterLazy.isInitialized())runCatching{selfieSegmenter.close()};backgroundRemovedBitmap?.recycle();super.onDestroy()}
     override fun onBackPressed(){if(sheet!=null)closeSheet()else{saveDraft();super.onBackPressed()}}
 }
