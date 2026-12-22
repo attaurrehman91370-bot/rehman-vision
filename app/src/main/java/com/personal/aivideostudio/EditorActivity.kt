@@ -628,10 +628,8 @@ class EditorActivity : Activity() {
                 val editTools = listOf(
                     "✂\nSplit" to "Split",
                     "⌫\nDelete & Gap" to "Delete & Gap",
-                    "♫\nVolume & Audio" to "Clip Audio",
                     "◇\nKeyframe" to "Keyframe",
                     "▤\nCopy & Duplicate" to "Duplicate Clip",
-                    "✧\nAudio Enhancement" to "Audio Enhance",
                     "✂\nTrim" to "Trim",
                     "▦\nCrop" to "Crop",
                     "↻\nRotate & Flip" to "Transform",
@@ -657,27 +655,11 @@ class EditorActivity : Activity() {
                     panel.addView(row,lp(-1,dp(62)))
                 }
                 val selectedVideo=previewMediaUris.getOrNull(currentPreviewIndex)
-                if(selectedVideo!=null && contentResolver.getType(selectedVideo)?.startsWith("video/")==true && !hasAudioTrack(selectedVideo)) addDisabledSilenceRemover(panel, "No audio track")
-                if(selectedVideo!=null && contentResolver.getType(selectedVideo)?.startsWith("video/")==true && hasAudioTrack(selectedVideo)){
-                    panel.addView(label("ORIGINAL VIDEO AUDIO TOOLS",10,Color.LTGRAY),lp(-1,dp(24)))
-                    val clipAudioTools=HorizontalScrollView(this).apply {
-                        isHorizontalScrollBarEnabled=false
-                        addView(LinearLayout(this@EditorActivity).apply {
-                            orientation=LinearLayout.HORIZONTAL
-                            listOf("Volume","Fade In","Fade Out","Normalize","Enhance Volume","Noise Reduction","Silence Remover","Split","Sound Effects").forEach { tool ->
-                                addView(button(tool,"Open original video audio $tool control") {
-                                    when(tool){
-                                        "Volume","Fade In","Fade Out","Enhance Volume","Noise Reduction","Silence Remover" -> openTool("Clip Audio")
-                                        "Normalize" -> normalizeAudioTracks(listOf(selectedVideo.toString()),"Selected video audio")
-                                        "Split" -> { splitTargetAudio=false; openTool("Split") }
-                                        "Sound Effects" -> openTool("Audio")
-                                    }
-                                },LinearLayout.LayoutParams(dp(112),dp(44)).apply { setMargins(dp(3),0,dp(3),0) })
-                            }
-                        })
-                    }
-                    panel.addView(clipAudioTools,lp(-1,dp(48)))
-                    panel.addView(button("Open Full Clip Audio Controls","Open all volume, fade, enhancement and normalization controls"){openTool("Clip Audio")},lp(-1,dp(42)))
+                addOriginalVideoAudioTools(panel, selectedVideo)
+                if (selectedVideo != null && (contentResolver.getType(selectedVideo) ?: "").startsWith("video/")) {
+                    panel.addView(button("Extract Audio", "Extract the complete original audio into a separate timeline layer") {
+                        if (hasAudioTrack(selectedVideo)) extractSelectedAudio() else announce("Selected video has no audio track.")
+                    }, lp(-1, dp(48))).apply { isEnabled = hasAudioTrack(selectedVideo); alpha = if (hasAudioTrack(selectedVideo)) 1f else 0.45f }
                 }
             }
             "Delete & Gap" -> {
@@ -943,8 +925,13 @@ class EditorActivity : Activity() {
                 val selectedVoice = audioTargetTrack == "SFX/Voiceover"
                 val selectedAudioUri = if (selectedVoice) voiceUri else audioUri
                 val selectedVideo = previewMediaUris.getOrNull(currentPreviewIndex)
-                val hasOriginalClipAudio = selectedVideo != null && (contentResolver.getType(selectedVideo) ?: "").startsWith("video/") && hasAudioTrack(selectedVideo)
-                if (!selectedAudioUri.isNullOrBlank() || hasOriginalClipAudio) {
+                addOriginalVideoAudioTools(this, selectedVideo)
+                if (selectedVideo != null && (contentResolver.getType(selectedVideo) ?: "").startsWith("video/")) {
+                    addView(button("Extract Audio from Video", "Extract full original video audio into a separate timeline layer") {
+                        if (hasAudioTrack(selectedVideo)) extractSelectedAudio() else announce("Selected video has no audio track.")
+                    }, lp(-1, dp(46))).apply { isEnabled = hasAudioTrack(selectedVideo); alpha = if (hasAudioTrack(selectedVideo)) 1f else 0.45f }
+                }
+                if (!selectedAudioUri.isNullOrBlank()) {
                     addView(label(if (selectedAudioUri.isNullOrBlank()) "ORIGINAL CLIP AUDIO QUICK TOOLS" else "AUDIO QUICK TOOLS",10,Color.LTGRAY),lp(-1,dp(22)))
                     val quickTools=HorizontalScrollView(this@EditorActivity).apply {
                         isHorizontalScrollBarEnabled=false
@@ -1020,6 +1007,28 @@ class EditorActivity : Activity() {
             "Flash"->{flashOverlay?.alpha=1f;flashOverlay?.animate()?.alpha(0f)?.setDuration(duration)?.start()}
         }
     }
+    private fun videoAudioKey(tool: String, rawUri: String) = "video.audio." + tool + "." + rawUri.hashCode()
+
+    private fun addOriginalVideoAudioTools(parent: LinearLayout, selectedVideo: Uri?) {
+        val isVideo = selectedVideo != null && (contentResolver.getType(selectedVideo) ?: "").startsWith("video/")
+        val hasAudio = isVideo && hasAudioTrack(selectedVideo!!)
+        parent.addView(label("ORIGINAL VIDEO AUDIO TOOLS",10,Color.LTGRAY),lp(-1,dp(24)))
+        val row = LinearLayout(this).apply { orientation=LinearLayout.HORIZONTAL }
+        listOf("Audio Volume","Enhance Audio","Audio Normalizer","Remove Noise","Silence Remover").forEach { action ->
+            val control = button(action, "$action for the selected video's built-in audio") {
+                val uri = selectedVideo ?: return@button
+                if (!hasAudio) return@button
+                when(action) {
+                    "Audio Volume","Enhance Audio","Remove Noise","Silence Remover" -> openTool("Clip Audio")
+                    "Audio Normalizer" -> normalizeAudioTracks(listOf(uri.toString()),"Selected video audio")
+                }
+            }.apply { isEnabled=hasAudio; alpha=if(hasAudio)1f else 0.45f; textSize=11f }
+            row.addView(control,LinearLayout.LayoutParams(dp(128),dp(46)).apply { setMargins(dp(3),0,dp(3),0) })
+        }
+        parent.addView(HorizontalScrollView(this).apply { isHorizontalScrollBarEnabled=false; addView(row) },lp(-1,dp(50)))
+        if (!hasAudio) parent.addView(label("Disabled: select a video containing its own audio track.",10,Color.LTGRAY),lp(-1,dp(24)))
+    }
+
     private fun silenceEnabledKey(rawUri: String) = "audio.silence_remover.enabled." + rawUri.hashCode()
     private fun silenceKeepKey(rawUri: String) = "audio.silence_remover.keep_ms." + rawUri.hashCode()
     private fun silenceRemovalEnabled(rawUri: String) = toolSettings.optBoolean(silenceEnabledKey(rawUri), false)
@@ -1305,7 +1314,7 @@ class EditorActivity : Activity() {
         }
         runCatching{val bass=BassBoost(0,session);bass.setStrength((toolSettings.optInt("audio.bass_boost",0)*10).coerceIn(0,1000).toShort());bass.enabled=true;clipAudioEffects.add(bass)}
         val requestedGain=toolSettings.optInt("audio.clip_volume",100)/100f*audioNormalizationGain(selected.toString())
-        val boostDb=((requestedGain-1f).coerceAtLeast(0f)*1800f).toInt()+if(toolSettings.optBoolean("audio.enhancer",false))1200 else 0
+        val boostDb=((requestedGain-1f).coerceAtLeast(0f)*1800f).toInt()+if(toolSettings.optBoolean(videoAudioKey("enhance",selected.toString()),false))1200 else 0
         if(boostDb>0)runCatching{val enhancer=LoudnessEnhancer(session);enhancer.setTargetGain(boostDb.coerceIn(0,3000));enhancer.enabled=true;clipAudioEffects.add(enhancer)}
         if(toolSettings.optBoolean("audio.reverb",false))runCatching{val reverb=PresetReverb(0,session);reverb.preset=PresetReverb.PRESET_LARGEHALL;reverb.enabled=true;clipAudioEffects.add(reverb)}
         val width=toolSettings.optInt("audio.stereo_width",100)
@@ -2156,18 +2165,19 @@ class EditorActivity : Activity() {
             "Clip Audio"->{
                 val selectedVideo=previewMediaUris.getOrNull(currentPreviewIndex)
                 if(selectedVideo==null || contentResolver.getType(selectedVideo)?.startsWith("video/")!=true || !hasAudioTrack(selectedVideo)){
-                    panel.addView(label("Selected video has no audio track. Audio controls are hidden.",12,Color.LTGRAY))
-                    addDisabledSilenceRemover(panel, "No audio track")
+                    panel.addView(label("No original video audio track. Controls are disabled.",12,Color.LTGRAY))
+                    listOf("Audio Volume","Enhance Audio","Audio Normalizer","Remove Noise","Silence Remover").forEach { title ->
+                        panel.addView(button(title, "$title unavailable without original video audio") {}.apply { isEnabled=false; alpha=0.45f },lp(-1,dp(46)))
+                    }
                 }else{
-                    panel.addView(label("Original audio · Clip ${currentPreviewIndex+1}",12,Color.LTGRAY))
-                    panel.addView(numericStepper("Volume","audio.clip_volume",100,0,200,"%",listOf(1,5,10)))
-                    panel.addView(numericStepper("Fade In","audio.fade_in",0,0,30,"s",listOf(1,5,10)))
-                    panel.addView(numericStepper("Fade Out","audio.fade_out",0,0,30,"s",listOf(1,5,10)))
-                    addSilenceRemoverControls(panel, selectedVideo.toString(), "Original video audio")
-                    panel.addView(toggleControl("Enhance Volume","audio.enhancer"),lp(-1,dp(46)))
-                    panel.addView(toggleControl("Noise Reduction","audio.noise_reduction"),lp(-1,dp(46)))
-                    panel.addView(toggleControl("AI Noise Removal","audio.noise_removal"),lp(-1,dp(46)))
-                    panel.addView(button("Normalize Clip Audio","Normalize the selected video original audio"){normalizeAudioTracks(listOf(selectedVideo.toString()),"Selected video audio")},lp(-1,dp(46)))
+                    val raw=selectedVideo.toString()
+                    panel.addView(label("ORIGINAL VIDEO AUDIO · CLIP ${currentPreviewIndex+1}",11,Color.LTGRAY),lp(-1,dp(26)))
+                    panel.addView(numericStepper("Audio Volume","audio.clip_volume",100,0,200,"%",listOf(1,5,10)))
+                    panel.addView(toggleControl("Enhance Audio",videoAudioKey("enhance",raw)),lp(-1,dp(46)))
+                    panel.addView(button("Audio Normalizer","Normalize only this video's original audio"){normalizeAudioTracks(listOf(raw),"Selected video audio")},lp(-1,dp(46)))
+                    panel.addView(toggleControl("Remove Noise",videoAudioKey("remove_noise",raw)),lp(-1,dp(46)))
+                    addSilenceRemoverControls(panel,raw,"Original video audio")
+                    panel.addView(label("Applies only to this video's built-in audio, never Music, SFX or Voiceover.",10,Color.LTGRAY))
                 }
             }
             "Pro"->{ }
@@ -3158,11 +3168,11 @@ class EditorActivity : Activity() {
                         putChannelMixingMatrix(ChannelMixingMatrix.createForConstantGain(2,2).scaleBy(clipGain))
                     }
                     segmentAudioEffects.add(clipChannelGain)
-                    if (toolSettings.optBoolean("audio.noise_removal",false) || toolSettings.optBoolean("audio.noise_reduction",false)) {
+                    if (toolSettings.optBoolean(videoAudioKey("remove_noise",raw),false)) {
                         segmentAudioEffects.add(SonicAudioProcessor().apply { setOutputSampleRateHz(48_000) })
                         segmentAudioEffects.add(RnnoiseAudioProcessor())
                     }
-                    val clipEnhancer = toolSettings.optBoolean("audio.enhancer",false)
+                    val clipEnhancer = toolSettings.optBoolean(videoAudioKey("enhance",raw),false)
                     val bassDb = toolSettings.optInt("audio.eq_bass",0).coerceIn(-12,12).toFloat()
                     val midDb = toolSettings.optInt("audio.eq_mid",0).coerceIn(-12,12).toFloat()
                     val trebleDb = toolSettings.optInt("audio.eq_treble",0).coerceIn(-12,12).toFloat()
