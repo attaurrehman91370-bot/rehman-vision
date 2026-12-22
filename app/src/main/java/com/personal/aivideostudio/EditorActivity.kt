@@ -371,14 +371,15 @@ class EditorActivity : Activity() {
         base.addView(preview, LinearLayout.LayoutParams(-1,0,4f))
         base.addView(playback(),lp(-1,dp(48)))
         base.addView(timeline(),LinearLayout.LayoutParams(-1,0,3.2f))
-        base.addView(toolbar(),lp(-1,dp(52)))
-        base.importantForAccessibility=if(sheet!=null)View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS else View.IMPORTANT_FOR_ACCESSIBILITY_AUTO
+        if (sheet == null) base.addView(toolbar(),lp(-1,dp(52)))
+        base.importantForAccessibility=View.IMPORTANT_FOR_ACCESSIBILITY_AUTO
         editorFrame.addView(base,FrameLayout.LayoutParams(-1,-1))
-        sheet?.importantForAccessibility=View.IMPORTANT_FOR_ACCESSIBILITY_YES
-        sheet?.let { panel ->
-            val overlayParams=FrameLayout.LayoutParams(-1,dp(320),Gravity.BOTTOM)
-            editorFrame.addView(panel,overlayParams)
-            editorFrame.post { if(panel.parent===editorFrame){val h=(editorFrame.height*0.46f).toInt().coerceAtLeast(dp(220));panel.layoutParams=FrameLayout.LayoutParams(-1,h,Gravity.BOTTOM)} }
+        sheet?.let { dock ->
+            dock.importantForAccessibility=View.IMPORTANT_FOR_ACCESSIBILITY_YES
+            dock.isFocusable=false
+            dock.contentDescription="Tool controls and bottom tool navigation"
+            editorFrame.addView(dock,FrameLayout.LayoutParams(-1,dp(360),Gravity.BOTTOM))
+            editorFrame.post { if(dock.parent===editorFrame){val h=(editorFrame.height*0.58f).toInt().coerceAtLeast(dp(280));dock.layoutParams=FrameLayout.LayoutParams(-1,h,Gravity.BOTTOM)} }
         }
         root.addView(editorFrame,lp(-1,-1))
         applyTransform()
@@ -650,15 +651,22 @@ class EditorActivity : Activity() {
             }
         }
         addProControls(name, panel)
-        sheet=ScrollView(this).apply { isFillViewport=true; isFocusable=true; isFocusableInTouchMode=true; contentDescription=name + " editing controls"; addView(panel) }
-        render()
-        for (index in 0 until root.childCount) {
-            val child = root.getChildAt(index)
-            if (child !== sheet) child.importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS
+        sheet=LinearLayout(this).apply {
+            orientation=LinearLayout.VERTICAL
+            setBackgroundColor(bg)
+            importantForAccessibility=View.IMPORTANT_FOR_ACCESSIBILITY_YES
+            val controls=ScrollView(this@EditorActivity).apply {
+                isFillViewport=false
+                isFocusable=false
+                contentDescription=name + " editing controls"
+                addView(panel)
+            }
+            addView(controls,LinearLayout.LayoutParams(-1,0,1f))
+            addView(toolbar(),lp(-1,dp(54)))
         }
-        sheet?.importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_YES
-        sheet?.requestFocus()
-        sheet?.sendAccessibilityEvent(android.view.accessibility.AccessibilityEvent.TYPE_VIEW_FOCUSED)
+        render()
+        sheet?.sendAccessibilityEvent(android.view.accessibility.AccessibilityEvent.TYPE_WINDOW_CONTENT_CHANGED)
+        panel.getChildAt(0)?.requestFocus()
     }
 
     private fun settingKey(tool:String,name:String)=tool.lowercase().replace(" ","_")+"."+name.lowercase().replace(" ","_").replace("/","_")
@@ -2035,8 +2043,16 @@ class EditorActivity : Activity() {
             gravity=Gravity.CENTER
             listOf("Linear","Ease In","Ease Out").forEach { e -> addView(button(e,"$e interpolation"){setEasing(e)},lp(dp(88),dp(48))) }
         },lp(-1,dp(40)))
-        sheet=ScrollView(this).apply { isFillViewport = true; addView(p) }
+        sheet=LinearLayout(this).apply {
+            orientation=LinearLayout.VERTICAL
+            setBackgroundColor(bg)
+            importantForAccessibility=View.IMPORTANT_FOR_ACCESSIBILITY_YES
+            addView(ScrollView(this@EditorActivity).apply { isFillViewport=false; isFocusable=false; contentDescription="Keyframe editing controls"; addView(p) },LinearLayout.LayoutParams(-1,0,1f))
+            addView(toolbar(),lp(-1,dp(54)))
+        }
         render()
+        sheet?.sendAccessibilityEvent(android.view.accessibility.AccessibilityEvent.TYPE_WINDOW_CONTENT_CHANGED)
+        p.getChildAt(0)?.requestFocus()
     }
 
     private fun control(name:String,value:Int,unit:String,min:Int,max:Int,change:(Int)->Unit):View {
