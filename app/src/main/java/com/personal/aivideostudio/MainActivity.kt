@@ -957,10 +957,8 @@ class MainActivity : ComponentActivity() {
         ) return
         runCatching {
             val channelId = "vcs_updates"
-            if (Build.VERSION.SDK_INT >= 26) {
-                val channel = android.app.NotificationChannel(channelId, "App updates", android.app.NotificationManager.IMPORTANCE_DEFAULT)
-                getSystemService(android.app.NotificationManager::class.java).createNotificationChannel(channel)
-            }
+            val channel = android.app.NotificationChannel(channelId, "App updates", android.app.NotificationManager.IMPORTANCE_DEFAULT)
+            getSystemService(android.app.NotificationManager::class.java).createNotificationChannel(channel)
             val openIntent = Intent(this, MainActivity::class.java)
             val pending = PendingIntent.getActivity(this, 120181, openIntent, PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
             val notification = NotificationCompat.Builder(this, channelId)

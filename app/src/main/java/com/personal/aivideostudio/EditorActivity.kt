@@ -2290,7 +2290,7 @@ class EditorActivity : Activity() {
         box.addView(SeekBar(this).apply {
             this.max=(max-min).coerceAtLeast(1);progress=(current-min).coerceIn(0,this.max);contentDescription=title+" slider"
             setOnSeekBarChangeListener(object:SeekBar.OnSeekBarChangeListener{
-                override fun onProgressChanged(seek:SeekBar?,value:Int,fromUser:Boolean){if(fromUser){val v=min+value;readout.text=title+": "+displayValue(v);change(v)}}
+                override fun onProgressChanged(seek:SeekBar?,value:Int,fromUser:Boolean){if(fromUser){val v=min+value;readout.text=getString(R.string.title_value,title,displayValue(v));change(v)}}
                 override fun onStartTrackingTouch(seek:SeekBar?){saveSnapshot()}
                 override fun onStopTrackingTouch(seek:SeekBar?){saveDraft()}
             })
@@ -3295,7 +3295,7 @@ class EditorActivity : Activity() {
         box.addView(label(name,12,Color.WHITE),lp(-1,dp(24)))
         var activeStep=step
         lateinit var readout:Button
-        fun applyValue(next:Int){val v=next.coerceIn(min,max);saveSnapshot();change(v);readout.text=v.toString()+unit;readout.contentDescription=name+" "+v+unit;applyTransform();saveDraft();announce(name+" "+v+unit)}
+        fun applyValue(next:Int){val v=next.coerceIn(min,max);saveSnapshot();change(v);readout.text=getString(R.string.value_with_unit,v,unit);readout.contentDescription=getString(R.string.value_description,name,v,unit);applyTransform();saveDraft();announce(getString(R.string.value_description,name,v,unit))}
         readout=button(value.toString()+unit,name+" exact value. Tap to enter"){val field=EditText(this).apply{inputType=InputType.TYPE_CLASS_NUMBER or InputType.TYPE_NUMBER_FLAG_SIGNED;setText(readout.text.toString().removeSuffix(unit));selectAll()};AlertDialog.Builder(this).setTitle("Set "+name).setView(field).setNegativeButton("Cancel",null).setPositiveButton("Apply"){_,_->field.text.toString().toIntOrNull()?.let{applyValue(it)}}.show()}
         val row=buildStepperRow(name,readout,activeStep.toString()+unit,
             {applyValue(readout.text.toString().removeSuffix(unit).toIntOrNull()?.minus(activeStep)?:value-activeStep)},

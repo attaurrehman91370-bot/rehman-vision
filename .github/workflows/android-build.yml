@@ -2,7 +2,7 @@ name: Android Validation
 
 on:
   push:
-    branches: [ main, release/apk-v1.2.182 ]
+    branches: [ main, release/apk-v1.2.182, fix/warnings-auto-motion-transitions ]
   pull_request:
     branches: [ main ]
   workflow_dispatch:
