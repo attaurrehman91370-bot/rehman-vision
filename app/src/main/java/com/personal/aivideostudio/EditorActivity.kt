@@ -909,8 +909,8 @@ class EditorActivity : Activity() {
             "overlay.opacity" -> opacity = (value as? Int ?: opacity).coerceIn(0,100)
             "text.text_size" -> textSizeSp = (value as? Int ?: textSizeSp).coerceIn(8,120)
             "text.direction","text.font","text.alignment","text.outline","text.shadow","text.glow","text.background_opacity","text.corner_radius" -> Unit
-            "audio.volume" -> { if(audioTargetTrack=="SFX/Voiceover") voiceVolume=(value as? Int ?: 100).coerceIn(0,200)/100f else audioVolume=(value as? Int ?: 100).coerceIn(0,200)/100f;applyTrackVolumes() }
-            "audio.clip_volume" -> applyTrackVolumes()
+            "audio.volume" -> { if(audioTargetTrack=="SFX/Voiceover") voiceVolume=(value as? Int ?: 100).coerceIn(0,200)/100f else audioVolume=(value as? Int ?: 100).coerceIn(0,200)/100f;applyTrackVolumes();audioPlayer?.let{applyRealtimeAudioEffects(it,false)};voicePlayer?.let{applyRealtimeAudioEffects(it,true)} }
+            "audio.clip_volume" -> { applyTrackVolumes(); applyClipAudioEffects(videoPlayer) }
             "audio.fade_in","audio.fade_out" -> applyAudioEnvelope()
             "audio.mute" -> { audioMuted = value as? Boolean ?: audioMuted;applyTrackVolumes() }
             "audio.auto_ducking" -> applyTrackVolumes()
@@ -974,6 +974,9 @@ class EditorActivity : Activity() {
                 results.forEach { (raw, gain) -> toolSettings.put("audio.normalizer.gain." + raw.hashCode(), gain.toDouble()) }
                 saveDraft()
                 applyTrackVolumes()
+                applyClipAudioEffects(videoPlayer)
+                audioPlayer?.let{applyRealtimeAudioEffects(it,false)}
+                voicePlayer?.let{applyRealtimeAudioEffects(it,true)}
                 announce("$label normalized successfully. Playback speed and pitch were not changed.")
                 if (activeToolName == "Audio") openTool("Audio")
             }
@@ -1104,7 +1107,10 @@ class EditorActivity : Activity() {
             eq.enabled=true;effects.add(eq)
         }
         runCatching { val bass=BassBoost(0,session);bass.setStrength((toolSettings.optInt("audio.bass_boost",0)*10).coerceIn(0,1000).toShort());bass.enabled=true;effects.add(bass) }
-        if(toolSettings.optBoolean("audio.enhancer",false)) runCatching { val loud=LoudnessEnhancer(session);loud.setTargetGain(180);loud.enabled=true;effects.add(loud) }
+        val selectedAudioUri = if(isVoice) voiceUri else audioUri
+        val requestedGain = (if(isVoice) voiceVolume else audioVolume) * audioNormalizationGain(selectedAudioUri)
+        val boostDb = ((requestedGain-1f).coerceAtLeast(0f)*1800f).toInt() + if(toolSettings.optBoolean("audio.enhancer",false)) 1200 else 0
+        if(boostDb>0) runCatching { val loud=LoudnessEnhancer(session);loud.setTargetGain(boostDb.coerceIn(0,3000));loud.enabled=true;effects.add(loud) }
         if(toolSettings.optBoolean("audio.reverb",false)) runCatching { val reverb=PresetReverb(0,session);reverb.preset=PresetReverb.PRESET_LARGEHALL;reverb.enabled=true;effects.add(reverb) }
         val width=toolSettings.optInt("audio.stereo_width",100)
         if(width>100) runCatching { val virtualizer=Virtualizer(0,session);virtualizer.setStrength(((width-100)*10).coerceIn(0,1000).toShort());virtualizer.enabled=true;effects.add(virtualizer) }
