@@ -2205,7 +2205,7 @@ class EditorActivity : Activity() {
             "Filter"->{filterScope="all";addFilterPicker(panel,false)}
             "Clip Filter"->{filterScope="clip";addFilterPicker(panel,true)}
             "Adjust"->{panel.addView(button("Auto Enhance","Apply a conservative enhancement preset to export"){saveSnapshot();val enabled=!toolSettings.optBoolean("adjust.auto_enhance",false);toolSettings.put("adjust.auto_enhance",enabled);if(enabled){toolSettings.put("adjust.brightness",4);toolSettings.put("adjust.contrast",112);toolSettings.put("adjust.saturation",108);brightness=4;contrast=112;saturation=108}else{toolSettings.put("adjust.brightness",0);toolSettings.put("adjust.contrast",100);toolSettings.put("adjust.saturation",100);brightness=0;contrast=100;saturation=100};saveDraft();updatePreviewOverlays();announce(if(enabled)"Auto Enhance enabled for export" else "Auto Enhance disabled");openTool("Adjust")},lp(-1,dp(48)));listOf("Brightness","Contrast","Saturation","Exposure","Temperature","Tint","Highlights","Shadows","Sharpen","Vignette","Fade").forEach{num(it,if(it=="Contrast"||it=="Saturation")100 else 0,-100,200,"",listOf(1,5,10))}}
-            "Ratio"->{pick("Aspect Ratio","9:16","16:9","1:1","4:5","4:3","21:9");pick("Canvas Background","Blur Low","Blur Medium","Blur High","Black","White","Navy","Purple","Gray","Green","Gradient 1","Gradient 2","Custom Image");panel.addView(button("Choose Background Image","Choose canvas image"){chooseFile("image/*",REQUEST_CANVAS)},lp(-1,dp(48)))}
+            "Ratio"->{panel.addView(button(if(toolSettings.optBoolean("ratio.auto_reframe_all",false)) "✓ Auto Reframe · All Clips" else "Auto Reframe · All Clips","Fit every imported clip inside the selected aspect ratio without cropping or stretching") { saveSnapshot(); toolSettings.put("ratio.auto_reframe_all",true); toolSettings.put("edit.crop","Fit"); toolSettings.put("edit.center_reframe",false); scale=100; xPos=0; yPos=0; rotation=0; frames.clear(); applyTransform(); saveDraft(); announce("Auto Reframe applied to all project clips. Full image is preserved."); openTool("Ratio") },lp(-1,dp(48)));panel.addView(button("Reset Auto Reframe","Turn off automatic full-frame fitting") { saveSnapshot(); toolSettings.put("ratio.auto_reframe_all",false); saveDraft(); announce("Auto Reframe disabled."); openTool("Ratio") },lp(-1,dp(42)));pick("Aspect Ratio","9:16","16:9","1:1","4:5","4:3","21:9");pick("Canvas Background","Blur Low","Blur Medium","Blur High","Black","White","Navy","Purple","Gray","Green","Gradient 1","Gradient 2","Custom Image");panel.addView(label("Auto Reframe keeps the complete image or video visible. It uses fit-to-frame, not AI-generated background extension.",11,Color.LTGRAY));panel.addView(button("Choose Background Image","Choose canvas image"){chooseFile("image/*",REQUEST_CANVAS)},lp(-1,dp(48)))}
             "Speed"->{pick("Speed Preset","0.25x","0.5x","1x","1.5x","2x","4x");num("Speed",100,20,800,"",listOf(10,50,100));pick("Speed Curve","None","Montage","Hero","Jump Cut")}
             "Audio Volume"->{panel.addView(numericStepper("Volume","audio.volume",100,0,200,"%",listOf(1,5,10)));panel.addView(toggleControl("Mute","audio.mute"),lp(-1,dp(46)))}
             "Audio Fade"->{
@@ -4055,8 +4055,15 @@ class EditorActivity : Activity() {
         val target: View = imagePreviewView ?: videoView ?: return
         val transform = toolSettings.optString("edit.transform", "None")
         val reframeScale = if (toolSettings.optBoolean("edit.center_reframe", false)) 1.12f else 1f
-        target.scaleX = scale / 100f * reframeScale * (if (transform == "Flip H" || transform == "Mirror") -1f else 1f)
-        target.scaleY = scale / 100f * reframeScale * (if (transform == "Flip V") -1f else 1f)
+        val autoFit = toolSettings.optBoolean("ratio.auto_reframe_all", false)
+        if (autoFit) {
+            toolSettings.put("edit.crop", "Fit")
+            target.scaleX = 1f * (if (transform == "Flip H" || transform == "Mirror") -1f else 1f)
+            target.scaleY = 1f * (if (transform == "Flip V") -1f else 1f)
+        } else {
+            target.scaleX = scale / 100f * reframeScale * (if (transform == "Flip H" || transform == "Mirror") -1f else 1f)
+            target.scaleY = scale / 100f * reframeScale * (if (transform == "Flip V") -1f else 1f)
+        }
         target.rotation = rotation.toFloat()
         target.alpha = opacity / 100f
         target.translationX = dp(xPos).toFloat()
