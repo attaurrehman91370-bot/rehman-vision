@@ -46,6 +46,22 @@ class AutoMotionProfileTest {
         assertTrue(AutoMotionProfile.effectById(documentary.id)?.targetLabel?.isNotBlank() == true)
     }
 
+    @Test fun sceneAwareSelectorReturnsEffectsOnlyFromChosenCategory() {
+        val calm = AutoMotionProfile.recommendEffect("documentary", 12000L, 0.05f, 0.08f, 0)
+        val fast = AutoMotionProfile.recommendEffect("documentary", 900L, 0.8f, 0.9f, 3)
+        assertEquals("documentary", calm.categoryId)
+        assertEquals("documentary", fast.categoryId)
+        assertNotEquals(calm.id, fast.id)
+    }
+
+    @Test fun everyCategoryCanAutomaticallyRecommendAnEffect() {
+        AutoMotionProfile.categories.forEach { category ->
+            val result = AutoMotionProfile.recommendEffect(category.id, 3500L, 0.3f, 0.5f, 4)
+            assertEquals(category.id, result.categoryId)
+            assertTrue(result.id.isNotBlank())
+        }
+    }
+
     @Test fun legacyProfessionalMotionStylesRemainSupported() {
         assertTrue(AutoMotionProfile.styles.size >= 12)
         assertTrue(AutoMotionProfile.styles.contains("Ken Burns"))
