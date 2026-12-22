@@ -424,7 +424,7 @@ class EditorActivity : Activity() {
             "Audio" -> buildList { if (!audioUri.isNullOrBlank()) add(4); if (!voiceUri.isNullOrBlank()) add(5) }
             "Text" -> if (textOverlay.isNotBlank() || (toolSettings.optJSONArray("text.captions")?.length() ?: 0) > 0) listOf(2) else emptyList()
             "Overlay" -> if (!overlayUri.isNullOrBlank()) listOf(1) else emptyList()
-            "FX" -> if (fxPreset != "None") listOf(3) else emptyList()
+            "FX" -> if (fxPreset != "None" || toolSettings.optString("fx.video_fx", "None") != "None") listOf(3) else emptyList()
             "Filter" -> if (filterPreset != "Original" || toolSettings.optString("filter.filter", "None") != "None") listOf(6) else emptyList()
             "Edit", "Split", "Pro", "" -> buildList {
                 if (previewMediaUris.isNotEmpty()) add(0)
@@ -699,7 +699,6 @@ class EditorActivity : Activity() {
             val controls=ScrollView(this@EditorActivity).apply {
                 isFillViewport=false
                 isFocusable=false
-                contentDescription=name + " editing controls"
                 addView(panel)
             }
             addView(controls,LinearLayout.LayoutParams(-1,0,1f))
@@ -1092,7 +1091,7 @@ class EditorActivity : Activity() {
     }
     private fun choiceControl(title:String,key:String,options:List<String>):View{
         val group=LinearLayout(this).apply{orientation=LinearLayout.VERTICAL};group.addView(label(title,12,Color.WHITE),lp(-1,dp(24)));val row=LinearLayout(this).apply{gravity=Gravity.CENTER_VERTICAL}
-        options.forEach{v->row.addView(button(if(toolSettings.optString(key,options.first())==v)"✓ "+v else v,"Choose "+title+" "+v){putSetting(key,v);if(key=="audio.quick_sfx")generateSfx(v);if(key=="fx.transition")previewTransition(v);announce(title+" "+v+" selected");openTool(activeToolName)},LinearLayout.LayoutParams(0,dp(48),1f))}
+        options.forEach{v->row.addView(button(if(toolSettings.optString(key,options.first())==v)"✓ "+v else v,"Choose "+title+" "+v){putSetting(key,v);if(key=="audio.quick_sfx")generateSfx(v);if(key=="fx.transition")previewTransition(v);announce(title+" "+v+" selected");openTool(activeToolName)},LinearLayout.LayoutParams(dp(112),dp(48)))}
         group.addView(HorizontalScrollView(this).apply{isHorizontalScrollBarEnabled=false;addView(row)},lp(-1,dp(52)));return group
     }
     private fun toggleControl(title:String,key:String):View{val on=toolSettings.optBoolean(key,false);return button((if(on)"ON " else "OFF ")+title,"Toggle "+title){putSetting(key,!toolSettings.optBoolean(key,false));openTool(activeToolName);announce(title+" toggled")}.apply{minHeight=dp(48)}}
@@ -2144,7 +2143,7 @@ class EditorActivity : Activity() {
     }
 
     private fun refreshSheet(){ sheet=null; openSheet() }
-    private fun closeSheet(){ sheet?.let{(it.parent as? ViewGroup)?.removeView(it)};sheet=null;render();findButtonByText(sheetTriggerLabel)?.requestFocus();findButtonByText(sheetTriggerLabel)?.sendAccessibilityEvent(android.view.accessibility.AccessibilityEvent.TYPE_VIEW_FOCUSED);announce(activeToolName + " controls closed.") }
+    private fun closeSheet(){ val closedTool=activeToolName;sheet?.let{(it.parent as? ViewGroup)?.removeView(it)};sheet=null;activeToolName="Edit";render();findButtonByText(sheetTriggerLabel)?.requestFocus();findButtonByText(sheetTriggerLabel)?.sendAccessibilityEvent(android.view.accessibility.AccessibilityEvent.TYPE_VIEW_FOCUSED);announce(closedTool + " controls closed.") }
     private fun findButtonByText(value:String):Button? { fun walk(v:View):Button? { if(v is Button && v.text.toString().contains(value,true)) return v; if(v is ViewGroup) for(i in 0 until v.childCount) walk(v.getChildAt(i))?.let{return it}; return null };return walk(root) }
     private fun toggleFrame(){
         saveSnapshot()
@@ -2187,6 +2186,13 @@ class EditorActivity : Activity() {
     }
     private fun seekToProjectTime(requestedTimeMs: Long) {
         if (previewMediaUris.isEmpty()) return
+        previewPlaying = false
+        playbackHandler.removeCallbacks(playbackTicker)
+        videoView?.pause()
+        audioPlayer?.pause()
+        voicePlayer?.pause()
+        playButton?.text = "▶"
+        playButton?.contentDescription = "Play preview"
         val total = previewMediaUris.indices.sumOf { clipDurationMs(it) }.coerceAtLeast(1L)
         val target = requestedTimeMs.coerceIn(0L, total)
         var offset = 0L
