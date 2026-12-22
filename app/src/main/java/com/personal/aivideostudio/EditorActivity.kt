@@ -1617,9 +1617,18 @@ class EditorActivity : Activity() {
 
     private fun addAutoMotionControls(panel: LinearLayout) {
         panel.addView(label("240 real motion profiles · 6 categories · 40 effects in each category. Effects are applied to the export, not just displayed.", 11, Color.LTGRAY), lp(-1, dp(46)))
-        panel.addView(choiceControl("Motion Category", "edit.auto_motion_category", AutoMotionProfile.categories.map { it.id }))
         val categoryId = toolSettings.optString("edit.auto_motion_category", "documentary")
         val category = AutoMotionProfile.categories.firstOrNull { it.id == categoryId } ?: AutoMotionProfile.categories.first()
+        val categoryRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
+        AutoMotionProfile.categories.forEach { item ->
+            categoryRow.addView(button(if (item.id == category.id) "✓ ${item.title}" else item.title, "Choose Auto Motion category ${item.title}. Contains 40 implemented effects") {
+                putSetting("edit.auto_motion_category", item.id)
+                putSetting("edit.auto_motion_effect", "Auto Mix")
+                announce("${item.title} category selected. 40 effects available.")
+                openTool("Auto Motion")
+            }, LinearLayout.LayoutParams(dp(150), dp(48)).apply { setMargins(dp(2), 0, dp(2), 0) })
+        }
+        panel.addView(HorizontalScrollView(this).apply { isHorizontalScrollBarEnabled = false; addView(categoryRow) }, lp(-1, dp(52)))
         val selectedId = toolSettings.optString("edit.auto_motion_effect", "Auto Mix")
         panel.addView(label("${category.title.uppercase()} · 40 IMPLEMENTED EFFECTS", 11, Color.WHITE), lp(-1, dp(28)))
         val effectsRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
@@ -1627,7 +1636,7 @@ class EditorActivity : Activity() {
         effectOptions.forEach { id ->
             val effect = AutoMotionProfile.effectById(id)
             val title = if (id == "Auto Mix") "Auto Mix" else effect?.name ?: id
-            effectsRow.addView(button(if (selectedId == id) "✓ $title" else title, "Select $title. Target label: all scenes in selected target scope") {
+            effectsRow.addView(button(if (selectedId == id) "✓ $title" else title, "Select $title. ${effect?.targetLabel ?: "AUTO MIX TARGET SELECTABLE"}") {
                 putSetting("edit.auto_motion_effect", id)
                 announce("$title selected. Target: " + toolSettings.optString("edit.auto_motion_target", "Full Video"))
                 openTool("Auto Motion")
@@ -1707,7 +1716,7 @@ class EditorActivity : Activity() {
                     val key = sceneTransitionKey(mediaIndex, segmentStart)
                     val options = AutoMotionProfile.effectsForCategory(categoryId)
                     val offset = if (regenerate) 7 else 0
-                    val effect = if (selectedEffect == "Auto Mix") options[(sceneNumber + offset) % options.size] else AutoMotionProfile.effectById(selectedEffect)
+                    val requestedEffect = AutoMotionProfile.effectById(selectedEffect)?.takeIf { it.categoryId == categoryId }\n                    val effect = if (selectedEffect == "Auto Mix" || requestedEffect == null) options[(sceneNumber + offset) % options.size] else requestedEffect
                     val effectId = effect?.id ?: options.first().id
                     generated.put(key, JSONObject()
                         .put("style", effectId)
@@ -1743,7 +1752,7 @@ class EditorActivity : Activity() {
             "Crop"->toolSettings.remove("edit.crop")
             "Center Reframe"->toolSettings.put("edit.center_reframe",false)
             "Auto Transitions"->{toolSettings.remove("edit.auto_transitions");toolSettings.remove("edit.auto_scene_cuts");toolSettings.remove("edit.auto_transition_duration")}
-            "Auto Motion"->{toolSettings.remove("edit.auto_motion_segments");toolSettings.remove("edit.auto_motion_style");toolSettings.remove("edit.auto_motion_intensity")}
+            "Auto Motion"->{toolSettings.remove("edit.auto_motion_segments");toolSettings.remove("edit.auto_motion_style");toolSettings.remove("edit.auto_motion_effect");toolSettings.remove("edit.auto_motion_category");toolSettings.remove("edit.auto_motion_target");toolSettings.remove("edit.auto_motion_intensity")}
             "Split"->{if(splitTargetAudio){val raw=if(audioTargetTrack=="SFX/Voiceover")voiceUri else audioUri;raw?.let{clipSplits.remove("audio:"+it)}}else{previewMediaUris.getOrNull(currentPreviewIndex)?.toString()?.let{clipSplits.remove(it)};splitMarkers.clear()}}
             "Audio"->{audioVolume=1f;voiceVolume=1f;audioMuted=false;applyTrackVolumes();audioPlayer?.let{applyRealtimeAudioEffects(it,false)};voicePlayer?.let{applyRealtimeAudioEffects(it,true)}}
             "Audio Volume"->{if(audioTargetTrack=="SFX/Voiceover")voiceVolume=1f else audioVolume=1f;audioMuted=false;applyTrackVolumes();audioPlayer?.let{applyRealtimeAudioEffects(it,false)};voicePlayer?.let{applyRealtimeAudioEffects(it,true)}}
