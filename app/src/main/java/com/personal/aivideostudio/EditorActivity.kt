@@ -216,6 +216,8 @@ class EditorActivity : Activity() {
     }
     private var playButton: Button? = null
     private var timeLabel: TextView? = null
+    private var timelineScrubber: SeekBar? = null
+    private var pendingPreviewSeekMs: Long? = null
     private val playbackHandler = Handler(Looper.getMainLooper())
     private var previewMediaUris: List<Uri> = emptyList()
     private var savedMediaOrder: List<String> = emptyList()
@@ -252,6 +254,7 @@ class EditorActivity : Activity() {
                 return
             }
             timeLabel?.text = clock(playhead)
+            timelineScrubber?.progress = playhead.coerceAtMost(Int.MAX_VALUE.toLong()).toInt()
             applyAudioEnvelope()
             applyTrackVolumes()
             applyInterpolatedTransform()
@@ -284,7 +287,7 @@ class EditorActivity : Activity() {
     private val frames = mutableListOf<Frame>()
     private val undo = ArrayDeque<State>()
     private val redo = ArrayDeque<State>()
-    private val tracks = listOf("Main Video", "Overlay / PiP", "Text / Captions", "FX", "Music", "SFX / Voiceover")
+    private val tracks = listOf("Main Video", "Overlay / PiP", "Text / Captions", "FX", "Music", "SFX / Voiceover", "Filter", "Animation")
     data class Frame(val time: Long, val zoom: Int, val x: Int, val y: Int, val rotation: Int, val opacity: Int, val easing: String)
     data class ClipTrim(val startMs: Int, val endMs: Int)
     data class State(val zoom: Int, val x: Int, val y: Int, val rotation: Int, val opacity: Int, val time: Long, val easing: String, val frames: List<Frame>, val trimStart: Int, val trimEnd: Int, val speed: Float, val volume: Float, val muted: Boolean, val audio: String?, val overlay: String?, val text: String, val textSize: Int, val ratio: String, val filter: String, val fx: String, val brightness: Int, val contrast: Int, val saturation: Int, val splits: List<Long>, val voice: String?, val resolution: String, val voiceVol: Float, val clipTrims: Map<String, ClipTrim>, val clipSplits: Map<String, List<Long>>, val settingsJson: String, val audioStartMs: Long, val voiceStartMs: Long)
@@ -327,7 +330,6 @@ class EditorActivity : Activity() {
     }
 
     private fun renderHome() {
-        root.contentDescription = getString(com.personal.aivideostudio.R.string.app_name)
         root.gravity = Gravity.CENTER
         root.addView(label(getString(com.personal.aivideostudio.R.string.home_title), 24, Color.WHITE), lp(-1, dp(64)))
         root.addView(label("Create and edit videos", 14, Color.LTGRAY), lp(-1, dp(44)))
@@ -343,7 +345,6 @@ class EditorActivity : Activity() {
     }
 
     private fun renderSettings() {
-        root.contentDescription = "Vision Craft Studio settings"
         root.gravity = Gravity.TOP
         root.addView(label("Settings", 22, Color.WHITE), lp(-1, dp(58)))
         root.addView(label("App settings will be added in the settings stage.", 14, Color.LTGRAY), lp(-1, dp(60)))
@@ -354,7 +355,6 @@ class EditorActivity : Activity() {
     }
 
     private fun renderEditor() {
-        root.contentDescription = "Vision Craft Studio editor"
         root.gravity = Gravity.TOP
         val editorFrame = FrameLayout(this).apply { setBackgroundColor(Color.BLACK) }
         val base = LinearLayout(this).apply { orientation=LinearLayout.VERTICAL; setBackgroundColor(Color.BLACK) }
@@ -377,7 +377,6 @@ class EditorActivity : Activity() {
         sheet?.let { dock ->
             dock.importantForAccessibility=View.IMPORTANT_FOR_ACCESSIBILITY_YES
             dock.isFocusable=false
-            dock.contentDescription="Tool controls and bottom tool navigation"
             editorFrame.addView(dock,FrameLayout.LayoutParams(-1,dp(360),Gravity.BOTTOM))
             editorFrame.post { if(dock.parent===editorFrame){val h=(editorFrame.height*0.58f).toInt().coerceAtLeast(dp(280));dock.layoutParams=FrameLayout.LayoutParams(-1,h,Gravity.BOTTOM)} }
         }
@@ -391,7 +390,7 @@ class EditorActivity : Activity() {
         addView(button("Export", "Export project") { exportProject() }, LinearLayout.LayoutParams(0,dp(48),1f))
         addView(button("$exportResolution · Auto FPS ▾","Change export resolution") {
             saveSnapshot()
-            exportResolution = when (exportResolution) { "480p" -> "720p"; "720p" -> "1080p"; else -> "480p" }
+            exportResolution = when (exportResolution) { "480p" -> "720p"; "720p" -> "1080p"; "1080p" -> "4K"; else -> "480p" }
             saveDraft()
             render()
             announce("Export resolution set to $exportResolution")
@@ -410,42 +409,47 @@ class EditorActivity : Activity() {
         addView(button("↷","Redo"){ redoEdit() },lp(dp(42),dp(42)))
     }
     private fun timeline() = LinearLayout(this).apply {
-        orientation=LinearLayout.VERTICAL; setBackgroundColor(bg)
-        addView(label("TIMELINE   −1s   −0.1s   +0.1s   +1s",11,Color.LTGRAY).apply { setPadding(dp(6),dp(5),0,dp(4)) },lp(-1,dp(28)))
-        val scroll=HorizontalScrollView(this@EditorActivity).apply { isHorizontalScrollBarEnabled=true }
-        val rows=LinearLayout(this@EditorActivity).apply { orientation=LinearLayout.VERTICAL }
-        // Render only tracks that currently contain an active clip or applied effect.
-        val activeTrackIndices = buildList {
-            if (previewMediaUris.isNotEmpty()) add(0)
-            if (!overlayUri.isNullOrBlank()) add(1)
-            if (textOverlay.isNotBlank()) add(2)
-            if (fxPreset != "None" || filterPreset != "Original") add(3)
-            if (!audioUri.isNullOrBlank()) add(4)
-            if (!voiceUri.isNullOrBlank()) add(5)
+        orientation = LinearLayout.VERTICAL
+        setBackgroundColor(bg)
+        addView(label("TIMELINE · Drag the scrubber to seek the preview", 11, Color.LTGRAY).apply {
+            setPadding(dp(6), dp(5), 0, dp(4))
+        }, lp(-1, dp(28)))
+        val scroll = HorizontalScrollView(this@EditorActivity).apply { isHorizontalScrollBarEnabled = true }
+        val rows = LinearLayout(this@EditorActivity).apply { orientation = LinearLayout.VERTICAL }
+        val hasEditAnimation = listOf("edit.animation_in", "edit.animation_out", "edit.animation_combo")
+            .any { toolSettings.optString(it, "None") != "None" }
+        val hasTextAnimation = listOf("text.animation_in", "text.animation_out", "text.animation_loop")
+            .any { toolSettings.optString(it, "None") != "None" }
+        val activeTrackIndices = when (activeToolName) {
+            "Audio" -> buildList { if (!audioUri.isNullOrBlank()) add(4); if (!voiceUri.isNullOrBlank()) add(5) }
+            "Text" -> if (textOverlay.isNotBlank() || (toolSettings.optJSONArray("text.captions")?.length() ?: 0) > 0) listOf(2) else emptyList()
+            "Overlay" -> if (!overlayUri.isNullOrBlank()) listOf(1) else emptyList()
+            "FX" -> if (fxPreset != "None") listOf(3) else emptyList()
+            "Filter" -> if (filterPreset != "Original" || toolSettings.optString("filter.filter", "None") != "None") listOf(6) else emptyList()
+            "Edit", "Split", "Pro", "" -> buildList {
+                if (previewMediaUris.isNotEmpty()) add(0)
+                if (hasEditAnimation || hasTextAnimation) add(7)
+            }
+            else -> if (previewMediaUris.isNotEmpty()) listOf(0) else emptyList()
         }
         activeTrackIndices.forEach { i ->
             val name = tracks[i]
-            val row=LinearLayout(this@EditorActivity).apply { gravity=Gravity.CENTER_VERTICAL; setPadding(dp(4),dp(2),dp(4),dp(2)); setBackgroundColor(if(i%2==0) tile else bg) }
-            row.addView(label(name,10,Color.WHITE),lp(dp(112),dp(38)))
+            val row = LinearLayout(this@EditorActivity).apply {
+                gravity = Gravity.CENTER_VERTICAL
+                setPadding(dp(4), dp(2), dp(4), dp(2))
+                setBackgroundColor(if (i % 2 == 0) tile else bg)
+            }
+            row.addView(label(name, 10, Color.WHITE), lp(dp(112), dp(38)))
             val clipTitle = when (i) {
-                0 -> intent.getStringArrayListExtra(EXTRA_MEDIA_URIS).orEmpty().count { raw -> (contentResolver.getType(Uri.parse(raw)) ?: "").let { it.startsWith("video/") || it.startsWith("image/") } }.let { if (it > 0) "$it source clips ◆" else "Add video" }
-                1 -> if (overlayUri != null) "Overlay image ◆" else "Add overlay"
-                2 -> if (textOverlay.isNotBlank()) "Caption ◆" else "Add text"
-                3 -> if (fxPreset != "None" || filterPreset != "Original") "Effects ◆" else "Add FX"
-                4 -> if (audioUri != null) "Music ◆" else "Add music"
-                else -> if (voiceUri != null) "Voice/SFX ◆" else "Add voice"
+                0 -> "${previewMediaUris.size} source clips"
+                1 -> "Overlay image"
+                2 -> "Text / captions"
+                3 -> "Video effects"
+                4 -> "Music"
+                5 -> "SFX / Voiceover"
+                6 -> "Applied filter"
+                else -> "Applied animation"
             }
-            val clip=button(clipTitle,name+" track. "+clipTitle) {
-                when(i) {
-                    0 -> openTool("Edit")
-                    1 -> openTool("Overlay")
-                    2 -> openTool("Text")
-                    3 -> openTool("FX")
-                    4 -> { audioTargetTrack = "Music"; openTool("Audio") }
-                    5 -> { audioTargetTrack = "SFX/Voiceover"; openTool("Audio") }
-                }
-            }
-            clip.background=shape(when(i){2->0xff3b4cca.toInt();3->0xff4c1d95.toInt();4,5->0xff0f766e.toInt();else->0xff303038.toInt()})
             if (i == 0 && previewMediaUris.isNotEmpty()) {
                 val clipButtons = LinearLayout(this@EditorActivity).apply { gravity = Gravity.CENTER_VERTICAL }
                 previewMediaUris.forEachIndexed { clipIndex, _ ->
@@ -458,18 +462,45 @@ class EditorActivity : Activity() {
                     group.addView(button("←", "Move clip ${clipIndex + 1} earlier") { movePreviewClip(clipIndex, -1) }, lp(dp(32), dp(34)))
                     group.addView(button("→", "Move clip ${clipIndex + 1} later") { movePreviewClip(clipIndex, 1) }, lp(dp(32), dp(34)))
                     clipButtons.addView(group, lp(-2, dp(36)))
-                    if(clipIndex<previewMediaUris.lastIndex){clipButtons.addView(button("◇","Transition after clip "+(clipIndex+1)){saveSnapshot();toolSettings.put("fx.transition_clip",clipIndex);saveDraft();openTool("FX")},lp(dp(42),dp(36)))}
+                    if (clipIndex < previewMediaUris.lastIndex) {
+                        clipButtons.addView(button("◇", "Transition after clip " + (clipIndex + 1)) {
+                            saveSnapshot(); toolSettings.put("fx.transition_clip", clipIndex); saveDraft(); openTool("FX")
+                        }, lp(dp(42), dp(36)))
+                    }
                 }
-                row.addView(HorizontalScrollView(this@EditorActivity).apply { isHorizontalScrollBarEnabled = false; addView(clipButtons) }, LinearLayout.LayoutParams(0, dp(36), 1f))
+                row.addView(HorizontalScrollView(this@EditorActivity).apply {
+                    isHorizontalScrollBarEnabled = false
+                    addView(clipButtons)
+                }, LinearLayout.LayoutParams(0, dp(36), 1f))
             } else {
-                row.addView(clip,lp(dp(220),dp(34)))
+                val targetTool = when (i) { 1 -> "Overlay"; 2 -> "Text"; 3 -> "FX"; 4, 5 -> "Audio"; 6 -> "Filter"; else -> "Edit" }
+                row.addView(button(clipTitle, "$name timeline track. $clipTitle") {
+                    if (i == 4) audioTargetTrack = "Music"
+                    if (i == 5) audioTargetTrack = "SFX/Voiceover"
+                    openTool(targetTool)
+                }, lp(dp(220), dp(34)))
             }
-            rows.addView(row,lp(-1,dp(48)))
+            rows.addView(row, lp(-1, dp(48)))
         }
         scroll.addView(rows)
-        addView(scroll,LinearLayout.LayoutParams(-1,0,1f))
+        addView(scroll, LinearLayout.LayoutParams(-1, 0, 1f))
+        val totalDuration = previewMediaUris.indices.sumOf { clipDurationMs(it) }.coerceAtLeast(1L)
+        val scrubber = SeekBar(this@EditorActivity).apply {
+            max = totalDuration.coerceAtMost(Int.MAX_VALUE.toLong()).toInt().coerceAtLeast(1)
+            progress = playhead.coerceIn(0L, max.toLong()).toInt()
+            contentDescription = "Project timeline position. Drag to seek the video preview."
+            setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
+                override fun onProgressChanged(seekBar: SeekBar?, progress: Int, fromUser: Boolean) {}
+                override fun onStartTrackingTouch(seekBar: SeekBar?) {}
+                override fun onStopTrackingTouch(seekBar: SeekBar?) {
+                    seekBar?.let { seekToProjectTime(it.progress.toLong()) }
+                }
+            })
+        }
+        timelineScrubber = scrubber
+        addView(scrubber, lp(-1, dp(30)))
         val activeSplitCount = previewMediaUris.getOrNull(currentPreviewIndex)?.toString()?.let { clipSplits[it]?.size } ?: splitMarkers.size
-        addView(label("◇  Keyframes: "+frames.size+"     ✂ Splits: "+activeSplitCount+"     Playhead: "+clock(playhead),11,Color.LTGRAY),lp(-1,dp(25)))
+        addView(label("Keyframes: ${frames.size}   Splits: $activeSplitCount   Playhead: ${clock(playhead)}", 11, Color.LTGRAY), lp(-1, dp(25)))
     }
     private fun toolbar() = HorizontalScrollView(this).apply {
         isHorizontalScrollBarEnabled=false
@@ -1463,6 +1494,18 @@ class EditorActivity : Activity() {
         return file
     }
 
+    private fun supportsH264ExportSize(width: Int, height: Int): Boolean {
+        return runCatching {
+            android.media.MediaCodecList(android.media.MediaCodecList.ALL_CODECS).codecInfos.any { codec ->
+                codec.isEncoder && codec.supportedTypes.any { it.equals(MimeTypes.VIDEO_H264, true) } &&
+                    runCatching {
+                        val type = codec.supportedTypes.first { it.equals(MimeTypes.VIDEO_H264, true) }
+                        codec.getCapabilitiesForType(type).videoCapabilities?.areSizeAndRateSupported(width, height, 30.0) == true
+                    }.getOrDefault(false)
+            }
+        }.getOrDefault(false)
+    }
+
     private fun exportProject() {
         if (activeTransformer != null) { announce("An export is already running."); return }
         val backgroundUri = overlayUri
@@ -1489,12 +1532,14 @@ class EditorActivity : Activity() {
         val videoEffects = mutableListOf<Effect>()
         val ratioParts = aspectRatio.split(":")
         val ratio = if (ratioParts.size == 2) (ratioParts[0].toFloatOrNull() ?: 9f) / (ratioParts[1].toFloatOrNull() ?: 16f) else 9f / 16f
-        val baseSize = when (exportResolution) { "480p" -> 480; "720p" -> 720; else -> 1080 }
+        val baseSize = when (exportResolution) { "480p" -> 480; "720p" -> 720; "4K" -> 2160; else -> 1080 }
         val outputWidth: Int
         val outputHeight: Int
         if (ratio <= 1f) { outputWidth = baseSize; outputHeight = (baseSize / ratio).toInt() }
         else { outputHeight = baseSize; outputWidth = (baseSize * ratio).toInt() }
-        videoEffects.add(Presentation.createForWidthAndHeight(outputWidth, outputHeight, Presentation.LAYOUT_SCALE_TO_FIT))
+        val evenWidth = outputWidth.coerceAtLeast(2) and -2
+        val evenHeight = outputHeight.coerceAtLeast(2) and -2
+        videoEffects.add(Presentation.createForWidthAndHeight(evenWidth, evenHeight, Presentation.LAYOUT_SCALE_TO_FIT))
         videoEffects.add(FrameDropEffect.createDefaultFrameDropEffect(30f))
         val filterName = toolSettings.optString("filter.filter", filterPreset)
         val filterStrength = toolSettings.optInt("filter.intensity", 100).coerceIn(0, 100) / 100f
@@ -1919,7 +1964,10 @@ class EditorActivity : Activity() {
             }
         }
         runCatching {
-            val targetBitrate = when (exportResolution) { "480p" -> 1_500_000; "720p" -> 4_000_000; else -> 8_000_000 }
+            val targetBitrate = when (exportResolution) { "480p" -> 1_500_000; "720p" -> 4_000_000; "4K" -> 35_000_000; else -> 8_000_000 }
+            if (!supportsH264ExportSize(evenWidth, evenHeight)) {
+                throw IllegalStateException("This device does not report an H.264 encoder that supports ${evenWidth}×${evenHeight} at 30 FPS. Choose a lower resolution.")
+            }
             val encoderFactory = DefaultEncoderFactory.Builder(this)
                 .setRequestedVideoEncoderSettings(VideoEncoderSettings.Builder().setBitrate(targetBitrate).build())
                 .build()
@@ -2133,10 +2181,65 @@ class EditorActivity : Activity() {
             imagePreviewBaseTime = playhead
             imagePreviewStartedAt = android.os.SystemClock.elapsedRealtime()
         }
-        audioPlayer?.let { runCatching { it.seekTo(playhead.coerceAtLeast(0).toInt()) } }
-        voicePlayer?.let { runCatching { it.seekTo(playhead.coerceAtLeast(0).toInt()) } }
+        seekAudioPlayersToPlayhead()
+        timelineScrubber?.progress = playhead.coerceAtMost(Int.MAX_VALUE.toLong()).toInt()
         timeLabel?.text=clock(playhead);applyInterpolatedTransform();applyFadeEffect();saveDraft();announce("Playhead "+clock(playhead))
     }
+    private fun seekToProjectTime(requestedTimeMs: Long) {
+        if (previewMediaUris.isEmpty()) return
+        val total = previewMediaUris.indices.sumOf { clipDurationMs(it) }.coerceAtLeast(1L)
+        val target = requestedTimeMs.coerceIn(0L, total)
+        var offset = 0L
+        var targetIndex = previewMediaUris.lastIndex
+        for (index in previewMediaUris.indices) {
+            val duration = clipDurationMs(index).coerceAtLeast(1L)
+            if (target < offset + duration || index == previewMediaUris.lastIndex) {
+                targetIndex = index
+                break
+            }
+            offset += duration
+        }
+        val localTimeline = (target - offset).coerceAtLeast(0L)
+        val clipChanged = targetIndex != currentPreviewIndex
+        currentPreviewIndex = targetIndex
+        currentClipTimelineStartMs = offset
+        playhead = target
+        val trim = clipTrimFor(targetIndex)
+        trimStartMs = trim.startMs
+        trimEndMs = trim.endMs
+        if (clipChanged) {
+            pendingPreviewSeekMs = trim.startMs.toLong() + (localTimeline * playbackSpeed.coerceIn(0.2f, 8f)).toLong()
+            displayPreviewMedia(targetIndex, false)
+        } else if (videoView != null && imagePreviewView == null) {
+            val sourcePosition = trim.startMs.toLong() + (localTimeline * playbackSpeed.coerceIn(0.2f, 8f)).toLong()
+            runCatching { videoView?.seekTo(sourcePosition.coerceIn(trim.startMs.toLong(), (trim.endMs - 1).coerceAtLeast(trim.startMs).toLong()).toInt()) }
+        } else if (imagePreviewView != null) {
+            imagePreviewBaseTime = playhead
+            imagePreviewStartedAt = android.os.SystemClock.elapsedRealtime()
+        }
+        seekAudioPlayersToPlayhead()
+        timeLabel?.text = clock(playhead)
+        timelineScrubber?.progress = playhead.coerceAtMost(Int.MAX_VALUE.toLong()).toInt()
+        applyInterpolatedTransform()
+        applyFadeEffect()
+        saveDraft()
+        announce("Playhead " + clock(playhead))
+    }
+
+    private fun seekAudioPlayersToPlayhead() {
+        fun seek(player: MediaPlayer?, startOffset: Long) {
+            if (player == null) return
+            runCatching {
+                val local = (playhead - startOffset).coerceAtLeast(0L)
+                val duration = player.duration.coerceAtLeast(0)
+                val position = if (player.isLooping && duration > 0) (local % duration).toInt() else local.coerceAtMost(Int.MAX_VALUE.toLong()).toInt()
+                if (duration <= 0 || position < duration) player.seekTo(position)
+            }
+        }
+        seek(audioPlayer, audioStartMs)
+        seek(voicePlayer, voiceStartMs)
+    }
+
     private fun mediaDurationMs(uri: Uri): Long {
         if ((contentResolver.getType(uri) ?: "").startsWith("image/")) return imagePreviewDurationMs
         return runCatching {
@@ -2270,7 +2373,10 @@ class EditorActivity : Activity() {
                 currentPreviewSourceStartMs = clipTrim.startMs.toLong()
                 currentPreviewSourceEndMs = clipTrim.endMs.toLong()
                 val startAt = clipTrim.startMs
-                playerView.seekTo(startAt.coerceIn(0, duration - 1))
+                val deferredSeek = pendingPreviewSeekMs
+                pendingPreviewSeekMs = null
+                val seekPosition = (deferredSeek ?: startAt.toLong()).coerceIn(clipTrim.startMs.toLong(), (clipTrim.endMs - 1).coerceAtLeast(clipTrim.startMs).toLong())
+                playerView.seekTo(seekPosition.toInt().coerceIn(0, duration - 1))
                 runCatching { mp.playbackParams = PlaybackParams().setSpeed(playbackSpeed) }
                 if (autoplay && previewPlaying) {
                     playerView.start()
