@@ -3964,6 +3964,7 @@ class EditorActivity : Activity() {
                                 announce("AI photo extension could not start.")
                             }
                         } else {
+                            if (isFinishing || isDestroyed) return@runOnUiThread
                             dialog.progress = 0
                             dialog.setMessage("Generating extended photo on this device...")
                             aiPhotoExtendThread = Thread {
