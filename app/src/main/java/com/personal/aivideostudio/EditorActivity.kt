@@ -775,6 +775,7 @@ class EditorActivity : Activity() {
                 if (!selectedUri.isNullOrBlank()) {
                     panel.addView(button("Remove This Audio Track","Remove selected music or voiceover track") {
                         saveSnapshot()
+                        clipSplits.remove("audio:" + selectedUri)
                         if (isVoice) {
                             voiceUri=null;voiceStartMs=0L;voicePlayer?.release();voicePlayer=null
                         } else {
@@ -1347,6 +1348,7 @@ class EditorActivity : Activity() {
             "Audio Volume"->{if(audioTargetTrack=="SFX/Voiceover")voiceVolume=1f else audioVolume=1f;audioMuted=false;applyTrackVolumes()}
             "Audio Fade"->{toolSettings.remove("audio.fade_in");toolSettings.remove("audio.fade_out");applyAudioEnvelope()}
             "Audio Enhance"->{listOf("audio.enhancer","audio.noise_reduction","audio.bass_boost").forEach{toolSettings.remove(it)};audioPlayer?.let{applyRealtimeAudioEffects(it,false)};voicePlayer?.let{applyRealtimeAudioEffects(it,true)};applyClipAudioEffects(videoPlayer)}
+            "Clip Audio"->{toolSettings.remove("audio.clip_volume");previewMediaUris.getOrNull(currentPreviewIndex)?.let{toolSettings.remove("audio.normalizer.gain."+it.toString().hashCode())};applyAudioEnvelope();applyClipAudioEffects(videoPlayer)}
             "Text"->{textSizeSp=22;toolSettings.remove("text.captions");toolSettings.remove("text.srt")}
             "Overlay"->opacity=100
             "FX"->fxPreset="None"
