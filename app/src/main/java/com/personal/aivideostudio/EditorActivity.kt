@@ -657,9 +657,10 @@ class EditorActivity : Activity() {
                 val selectedVideo=previewMediaUris.getOrNull(currentPreviewIndex)
                 addOriginalVideoAudioTools(panel, selectedVideo)
                 if (selectedVideo != null && (contentResolver.getType(selectedVideo) ?: "").startsWith("video/")) {
-                    panel.addView(button("Extract Audio", "Extract the complete original audio into a separate timeline layer") {
+                    val extractAudioButton = button("Extract Audio", "Extract the complete original audio into a separate timeline layer") {
                         if (hasAudioTrack(selectedVideo)) extractSelectedAudio() else announce("Selected video has no audio track.")
-                    }, lp(-1, dp(48))).apply { isEnabled = hasAudioTrack(selectedVideo); alpha = if (hasAudioTrack(selectedVideo)) 1f else 0.45f }
+                    }.apply { isEnabled = hasAudioTrack(selectedVideo); alpha = if (hasAudioTrack(selectedVideo)) 1f else 0.45f }
+                    panel.addView(extractAudioButton, lp(-1, dp(48)))
                 }
             }
             "Delete & Gap" -> {
@@ -982,7 +983,6 @@ class EditorActivity : Activity() {
             "audio.auto_ducking" -> applyTrackVolumes()
             "audio.eq_bass","audio.eq_mid","audio.eq_treble","audio.bass_boost","audio.enhancer","audio.noise_reduction","audio.noise_removal","audio.reverb","audio.echo","audio.stereo_width" -> { applyTrackVolumes();audioPlayer?.let{applyRealtimeAudioEffects(it,false)};voicePlayer?.let{applyRealtimeAudioEffects(it,true)};applyClipAudioEffects(videoPlayer) }
             "audio.pitch" -> {val factor=Math.pow(2.0,(value as? Int ?: 0)/12.0).toFloat();runCatching{audioPlayer?.playbackParams=PlaybackParams().setPitch(factor)};runCatching{voicePlayer?.playbackParams=PlaybackParams().setPitch(factor)}}
-            else -> if (key.startsWith("video.audio.")) applyClipAudioEffects(videoPlayer)
             "adjust.brightness" -> brightness = value as? Int ?: brightness
             "adjust.contrast" -> contrast = value as? Int ?: contrast
             "adjust.saturation" -> saturation = value as? Int ?: saturation
