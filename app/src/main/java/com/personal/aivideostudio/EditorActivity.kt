@@ -1684,7 +1684,7 @@ class EditorActivity : Activity() {
             ex.selectTrack(index);muxer=MediaMuxer(file.absolutePath,MediaMuxer.OutputFormat.MUXER_OUTPUT_MPEG_4)
             val track=muxer!!.addTrack(ex.getTrackFormat(index));muxer!!.start()
             val buffer=ByteBuffer.allocate(1024*1024);val info=MediaCodec.BufferInfo()
-            while(true){buffer.clear();val size=ex.readSampleData(buffer,0);if(size<0)break;info.offset=0;info.size=size;info.presentationTimeUs=ex.sampleTime;info.flags=ex.sampleFlags;muxer!!.writeSampleData(track,buffer,info);ex.advance()}
+            while(true){buffer.clear();val size=ex.readSampleData(buffer,0);if(size<0)break;val sampleFlags=ex.sampleFlags;if(sampleFlags and MediaExtractor.SAMPLE_FLAG_ENCRYPTED!=0)throw IllegalStateException("Encrypted audio samples cannot be extracted");info.offset=0;info.size=size;info.presentationTimeUs=ex.sampleTime;info.flags=0;if(sampleFlags and MediaExtractor.SAMPLE_FLAG_SYNC!=0)info.flags=info.flags or MediaCodec.BUFFER_FLAG_KEY_FRAME;if(sampleFlags and MediaExtractor.SAMPLE_FLAG_PARTIAL_FRAME!=0)info.flags=info.flags or MediaCodec.BUFFER_FLAG_PARTIAL_FRAME;muxer!!.writeSampleData(track,buffer,info);ex.advance()}
             muxer!!.stop();saveSnapshot();audioTargetTrack="SFX/Voiceover";voiceStartMs=playhead;voiceUri=FileProvider.getUriForFile(this,"${packageName}.fileprovider",file).toString();prepareAudioTrack(Uri.parse(voiceUri),true);saveDraft();announce("Audio extracted to SFX and Voiceover track.")
         }.onFailure{announce("Audio extraction failed: "+(it.message?:"unknown error"))}
         runCatching{muxer?.release()};runCatching{extractor?.release()}
