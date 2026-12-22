@@ -3,12 +3,14 @@ package com.personal.aivideostudio
 import androidx.media3.common.C
 import androidx.media3.common.audio.AudioProcessor
 import androidx.media3.common.audio.BaseAudioProcessor
+import androidx.media3.common.util.UnstableApi
 import java.nio.ByteBuffer
 import kotlin.math.PI
 import kotlin.math.cos
 import kotlin.math.pow
 import kotlin.math.sin
 
+@UnstableApi
 /**
  * Lightweight real-time 3-band tone shaping and soft-knee dynamics for Media3 PCM export.
  * Operates on decoded PCM only; it never changes sample rate, duration, or playback speed.
