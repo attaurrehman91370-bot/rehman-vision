@@ -131,6 +131,7 @@ internal class AiPhotoOutpainter(context: Context) {
         var session: OrtSession? = null
         var imageTensor: OnnxTensor? = null
         var maskTensor: OnnxTensor? = null
+        var generatedCanvas: Bitmap? = null
         try {
             ensureNotCancelled()
             session = environment.createSession(modelFile.absolutePath, options)
@@ -152,8 +153,8 @@ internal class AiPhotoOutpainter(context: Context) {
                         outPixels[i] = Color.rgb(red, green, blue)
                     }
                 }
-                val generatedCanvas = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888)
-                generatedCanvas.setPixels(outPixels, 0, width, 0, 0, width, height)
+                generatedCanvas = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888)
+                generatedCanvas!!.setPixels(outPixels, 0, width, 0, 0, width, height)
                 val sourceRatio = source.width.toFloat() / source.height.toFloat()
                 var finalWidth = if (sourceRatio > targetRatio) source.width else (source.height * targetRatio).toInt().coerceAtLeast(1)
                 var finalHeight = if (sourceRatio > targetRatio) (source.width / targetRatio).toInt().coerceAtLeast(1) else source.height
@@ -162,14 +163,15 @@ internal class AiPhotoOutpainter(context: Context) {
                 finalHeight = (finalHeight * finalScale).toInt().coerceAtLeast(8)
                 val finalBitmap = Bitmap.createBitmap(finalWidth, finalHeight, Bitmap.Config.ARGB_8888)
                 val finalCanvas = Canvas(finalBitmap)
-                finalCanvas.drawBitmap(generatedCanvas, null, android.graphics.Rect(0, 0, finalWidth, finalHeight), Paint(Paint.FILTER_BITMAP_FLAG))
+                finalCanvas.drawBitmap(generatedCanvas!!, null, android.graphics.Rect(0, 0, finalWidth, finalHeight), Paint(Paint.FILTER_BITMAP_FLAG))
                 val sourceScale = minOf(finalWidth.toFloat() / source.width, finalHeight.toFloat() / source.height)
                 val sourceDrawWidth = (source.width * sourceScale).toInt().coerceAtLeast(1)
                 val sourceDrawHeight = (source.height * sourceScale).toInt().coerceAtLeast(1)
                 val sourceLeft = (finalWidth - sourceDrawWidth) / 2
                 val sourceTop = (finalHeight - sourceDrawHeight) / 2
                 finalCanvas.drawBitmap(source, null, android.graphics.Rect(sourceLeft, sourceTop, sourceLeft + sourceDrawWidth, sourceTop + sourceDrawHeight), Paint(Paint.FILTER_BITMAP_FLAG))
-                generatedCanvas.recycle()
+                generatedCanvas?.recycle()
+                generatedCanvas = null
                 return finalBitmap
             }
         } finally {
@@ -177,6 +179,7 @@ internal class AiPhotoOutpainter(context: Context) {
             maskTensor?.close()
             session?.close()
             options.close()
+            generatedCanvas?.recycle()
             canvasBitmap.recycle()
         }
     }
