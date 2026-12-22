@@ -669,129 +669,72 @@ class EditorActivity : Activity() {
                                     when(tool){
                                         "Volume","Fade In","Fade Out","Enhance Volume","Noise Reduction","Silence Remover" -> openTool("Clip Audio")
                                         "Normalize" -> normalizeAudioTracks(listOf(selectedVideo.toString()),"Selected video audio")
-                                        "Split" -> { splitTargetAudio=false; openTool("Split") }
-                                        "Sound Effects" -> openTool("Audio")
-                                    }
-                                },LinearLayout.LayoutParams(dp(112),dp(44)).apply { setMargins(dp(3),0,dp(3),0) })
-                            }
-                        })
-                    }
-                    panel.addView(clipAudioTools,lp(-1,dp(48)))
-                    panel.addView(button("Open Full Clip Audio Controls","Open all volume, fade, enhancement and normalization controls"){openTool("Clip Audio")},lp(-1,dp(42)))
-                }
-            }
-            "Delete & Gap" -> {
-                panel.addView(label("Delete the selected clip. At least one source clip must remain in the project.",11,Color.LTGRAY),lp(-1,dp(38)))
-                panel.addView(button("Delete Selected Clip","Delete the selected timeline clip") {
-                    deleteSelectedClip()
-                    if (previewMediaUris.isNotEmpty()) openTool("Delete & Gap")
-                },lp(-1,dp(46)))
-                panel.addView(button("Open Split Controls","Open split markers for the selected clip") { openTool("Split") },lp(-1,dp(46)))
-            }
-            "Freeze & Reverse" -> {
-                panel.addView(button("Freeze Current Frame","Create a still image from the current video frame") { freezeCurrentFrame() },lp(-1,dp(46)))
-                panel.addView(toggleControl("Reverse Clip","edit.reverse_clip"),lp(-1,dp(48)))
-                panel.addView(label("Reverse is controlled by the existing export setting. Freeze inserts a still clip after the selected clip.",11,Color.LTGRAY))
-            }
-            "Video Stabilization" -> {
-                panel.addView(label("Video stabilization is not implemented in this project yet. No placeholder control will change the video.",12,Color.LTGRAY),lp(-1,dp(54)))
-            }
-            "Trim" -> {
-                val selectedUri = previewMediaUris.getOrNull(currentPreviewIndex)?.toString()
-                val duration = (selectedUri?.let { mediaDurationMs(Uri.parse(it)) } ?: firstVideoDurationMs().toLong()).coerceIn(1L, Int.MAX_VALUE.toLong()).toInt()
-                val savedTrim = selectedUri?.let { clipTrims[it] }
-                if (savedTrim != null) { trimStartMs = savedTrim.startMs; trimEndMs = savedTrim.endMs }
-                else {
-                    val uri = selectedUri?.let { Uri.parse(it) }
-                    val isImage = uri != null && (contentResolver.getType(uri) ?: "").startsWith("image/")
-                    if (isImage) { trimStartMs = 0; trimEndMs = duration }
-                    else {
-                        val firstVideoIndex = previewMediaUris.indexOfFirst { contentResolver.getType(it)?.startsWith("video/") == true }
-                        if (currentPreviewIndex == firstVideoIndex) {
-                            trimStartMs = trimStartMs.coerceIn(0, duration)
-                            trimEndMs = trimEndMs.takeIf { it > 0 }?.coerceIn(trimStartMs + 1, duration) ?: duration
-                            selectedUri?.let { key -> clipTrims[key] = ClipTrim(trimStartMs, trimEndMs) }
-                        } else { trimStartMs = 0; trimEndMs = duration }
-                    }
-                }
-                panel.addView(label("Editing clip ${currentPreviewIndex + 1} of ${previewMediaUris.size}",12,Color.LTGRAY))
-                panel.addView(numericStepper("Trim Start","edit.trim_start",trimStartMs,0,(duration-100).coerceAtLeast(0)," ms",listOf(100,500,1000)))
-                panel.addView(numericStepper("Trim End","edit.trim_end",trimEndMs,(trimStartMs+100).coerceAtMost(duration),duration," ms",listOf(100,500,1000)))
-                panel.addView(button("Reset Trim", "Reset selected clip trim points") {
-                    saveSnapshot(); trimStartMs = 0; trimEndMs = duration
-                    selectedUri?.let { key -> clipTrims[key] = ClipTrim(0, duration) }
-                    currentPreviewSourceStartMs = 0L; currentPreviewSourceEndMs = duration.toLong()
-                    videoView?.seekTo(0); saveDraft(); openTool("Trim")
-                }, lp(-1,dp(42)))
-                panel.addView(label("Trim is saved separately for each selected clip and applied during export.",11,Color.LTGRAY))
-            }
-            "Auto Transitions" -> { addAutoTransitionControls(panel) }
-            "Auto Motion" -> { addAutoMotionControls(panel) }
-            "Animation" -> { }
-            "Transform" -> { }
-            "Reverse" -> { }
-            "Move Clip" -> { }
-            "Replace Clip" -> { }
-            "Duplicate Clip" -> { }
-            "Freeze Frame" -> { }
-            "Extract Audio" -> { }
-            "Delete Clip" -> { }
-            "Crop" -> { }
-            "Center Reframe" -> { }
-            "Keyframe" -> { }
-            "Split" -> {
+                                        "Split" -> {
                 if (splitTargetAudio) {
-                    val rawAudio = if (audioTargetTrack == "SFX/Voiceover") voiceUri else audioUri
-                    val audioStart = if (audioTargetTrack == "SFX/Voiceover") voiceStartMs else audioStartMs
-                    val audioKey = rawAudio?.let { "audio:" + it }
-                    val audioSplits = audioKey?.let { clipSplits.getOrPut(it) { mutableListOf() } } ?: mutableListOf()
-                    val localAudioPosition = (playhead - audioStart).coerceAtLeast(0L)
-                    val audioDuration = rawAudio?.let { mediaDurationMs(Uri.parse(it)).toLong() } ?: 0L
-                    panel.addView(label((if (audioTargetTrack == "SFX/Voiceover") "SFX / Voiceover" else "Music") + " · Playhead: " + clock(playhead),12,Color.WHITE))
-                    if (rawAudio.isNullOrBlank()) {
-                        panel.addView(label("Import an audio clip first. There is no audio track to split.",12,Color.LTGRAY))
-                    } else {
-                        panel.addView(button("Split Audio Here","Split the selected audio clip at the playhead") {
-                            if (localAudioPosition < 100L || localAudioPosition >= audioDuration - 100L) {
-                                announce("Move the playhead inside the audio clip before splitting.")
-                            } else {
-                                saveSnapshot()
-                                if (audioSplits.none { kotlin.math.abs(it-localAudioPosition)<80L }) audioSplits.add(localAudioPosition)
-                                audioSplits.sort(); saveDraft(); announce("Audio clip split at " + clock(localAudioPosition)); openTool("Split")
-                            }
+                    val rawAudio=if(audioTargetTrack=="SFX/Voiceover")voiceUri else audioUri
+                    val audioStart=if(audioTargetTrack=="SFX/Voiceover")voiceStartMs else audioStartMs
+                    val audioKey=rawAudio?.let{"audio:"+it}
+                    val audioSplits=audioKey?.let{clipSplits.getOrPut(it){mutableListOf()}}?:mutableListOf()
+                    val localPosition=(playhead-audioStart).coerceAtLeast(0L)
+                    val audioDuration=rawAudio?.let{mediaDurationMs(Uri.parse(it)).toLong()}?:0L
+                    panel.addView(label((if(audioTargetTrack=="SFX/Voiceover")"SFX / Voiceover" else "Music")+" · Playhead: "+clock(playhead),12,Color.WHITE))
+                    if(rawAudio.isNullOrBlank()) panel.addView(label("Import an audio clip first.",12,Color.LTGRAY))
+                    else {
+                        panel.addView(button("Split Audio Here","Split audio at playhead"){
+                            if(localPosition<100L||localPosition>=audioDuration-100L)announce("Move the playhead inside the audio clip before splitting.")
+                            else{saveSnapshot();if(audioSplits.none{kotlin.math.abs(it-localPosition)<80L})audioSplits.add(localPosition);audioSplits.sort();saveDraft();announce("Audio split added at "+clock(localPosition));openTool("Split")}
                         },lp(-1,dp(44)))
-                        panel.addView(button("Remove Nearest Audio Split","Merge the two audio segments around the nearest split") {
-                            val nearest=audioSplits.minByOrNull { kotlin.math.abs(it-localAudioPosition) }
-                            if(nearest==null) announce("No audio splits are set on this track.")
-                            else { saveSnapshot(); audioSplits.remove(nearest); saveDraft(); announce("Audio split removed. Segments merged."); openTool("Split") }
+                        panel.addView(button("Remove Nearest Audio Split","Merge audio segments around nearest split"){
+                            val nearest=audioSplits.minByOrNull{kotlin.math.abs(it-localPosition)}
+                            if(nearest==null)announce("No audio split exists.")else{saveSnapshot();audioSplits.remove(nearest);saveDraft();openTool("Split");announce("Audio split removed.")}
                         },lp(-1,dp(44)))
-                        panel.addView(label("Audio segments: " + (audioSplits.size+1) + " · Split points: " + audioSplits.sorted().joinToString { clock(it) },11,Color.LTGRAY))
-                        panel.addView(label("Splits are saved with the project and exported as separate audio segments.",11,Color.LTGRAY))
+                        panel.addView(label("Audio segments: "+(audioSplits.size+1)+" · "+audioSplits.sorted().joinToString{clock(it)},11,Color.LTGRAY))
                     }
                 } else {
-                val selectedUri = previewMediaUris.getOrNull(currentPreviewIndex)?.toString()
-                val selectedSplits = selectedUri?.let { clipSplits.getOrPut(it) { mutableListOf() } } ?: splitMarkers
-                val localPlayhead = currentPreviewSourceStartMs + ((playhead - currentClipTimelineStartMs).coerceAtLeast(0) * playbackSpeed.coerceIn(0.2f,8f)).toLong()
-                panel.addView(label("Clip ${currentPreviewIndex + 1} · Playhead: " + clock(playhead),12,Color.WHITE))
-                panel.addView(button("Add Split Here","Add split marker to selected clip at playhead") {
-                    if (selectedUri == null || contentResolver.getType(Uri.parse(selectedUri))?.startsWith("video/") != true) {
-                        announce("Split is available for video clips only.")
-                        return@button
+                    val selectedUri=previewMediaUris.getOrNull(currentPreviewIndex)
+                    val raw=selectedUri?.toString()
+                    val isVideo=selectedUri!=null&&(contentResolver.getType(selectedUri)?:"").startsWith("video/")
+                    val duration=selectedUri?.let{mediaDurationMs(it).toLong()}?:0L
+                    val trim=if(selectedUri!=null)clipTrimFor(currentPreviewIndex,duration)else ClipTrim(0,0)
+                    val localPosition=if(selectedUri!=null)currentPreviewSourceStartMs+((playhead-currentClipTimelineStartMs).coerceAtLeast(0L)*playbackSpeed.coerceIn(0.2f,8f)).toLong()else 0L
+                    val points=raw?.let{clipSplits[it].orEmpty().filter{p->p>trim.startMs&&p<trim.endMs}.distinct().sorted()}.orEmpty()
+                    panel.addView(label("Selected clip "+(currentPreviewIndex+1)+" · Source position: "+clock(localPosition)+" · Range: "+clock(trim.startMs.toLong())+"–"+clock(trim.endMs.toLong()),12,Color.WHITE))
+                    if(!isVideo||raw==null)panel.addView(label("Select a video clip to use split controls. Images can still be trimmed or duplicated.",12,Color.LTGRAY))
+                    else{
+                        panel.addView(button("Split at Playhead","Cut selected clip at playhead"){addVideoSplitAt(raw,localPosition)},lp(-1,dp(44)))
+                        panel.addView(button("Precise Split","Enter exact source time in seconds"){
+                            showSplitNumberDialog("Precise Split · seconds","Example: 12.5",""+(localPosition/1000.0),false){v->
+                                val ms=runCatching{(v.toDouble()*1000.0).toLong()}.getOrNull()
+                                if(ms==null)announce("Enter a valid time in seconds.")else addVideoSplitAt(raw,ms)
+                            }
+                        },lp(-1,dp(44)))
+                        panel.addView(button("Split into Multiple Parts","Divide selected clip into equal parts"){
+                            showSplitNumberDialog("Number of parts","Enter 2 to 50","4",true){v->
+                                val count=v.toIntOrNull()
+                                if(count==null||count !in 2..50)announce("Enter a number from 2 to 50.")
+                                else{
+                                    val span=(trim.endMs-trim.startMs).toLong()
+                                    val added=(1 until count).map{trim.startMs+(span*it/count)}
+                                    saveSnapshot();val list=clipSplits.getOrPut(raw){mutableListOf()};list.addAll(added.filter{it>trim.startMs&&it<trim.endMs})
+                                    val unique=list.distinct().sorted();list.clear();list.addAll(unique);saveDraft()
+                                    announce("Clip divided into "+(unique.size+1)+" segments.");openTool("Split")
+                                }
+                            }
+                        },lp(-1,dp(44)))
+                        panel.addView(button("Split All Video Clips","Split every video at the same relative position"){splitVideoClipBatch(previewMediaUris.indices.filter{(contentResolver.getType(previewMediaUris[it])?:"").startsWith("video/")},currentPreviewIndex)},lp(-1,dp(44)))
+                        panel.addView(button("Batch Split · Choose Clips","Choose video clips to split"){showBatchSplitDialog(currentPreviewIndex)},lp(-1,dp(44)))
+                        panel.addView(button("Split and Delete Left Part","Keep only the portion right of playhead"){trimSelectedSide(raw,localPosition,true)},lp(-1,dp(44)))
+                        panel.addView(button("Split and Delete Right Part","Keep only the portion left of playhead"){trimSelectedSide(raw,localPosition,false)},lp(-1,dp(44)))
+                        panel.addView(button("Close Gaps","Remove empty timeline gaps"){
+                            announce("Clips are already arranged consecutively. The export sequence contains no empty gaps.")
+                        },lp(-1,dp(44)))
+                        panel.addView(button("Remove Nearest Split","Merge segments around nearest split"){
+                            val nearest=points.minByOrNull{kotlin.math.abs(it-localPosition)}
+                            if(nearest==null)announce("No split points exist on this clip.")else{saveSnapshot();clipSplits[raw]?.remove(nearest);saveDraft();openTool("Split");announce("Nearest split removed.")}
+                        },lp(-1,dp(44)))
+                        panel.addView(label("Segments: "+(points.size+1)+" · Split points: "+points.joinToString{clock(it)},11,Color.LTGRAY))
+                        panel.addView(label("Cuts are non-destructive. The source file stays unchanged and split points are used during export.",11,Color.LTGRAY))
                     }
-                    saveSnapshot()
-                    if (selectedSplits.none { kotlin.math.abs(it-localPlayhead)<80 }) selectedSplits.add(localPlayhead)
-                    selectedSplits.sort();saveDraft();announce("Split marker added to selected clip");openTool("Split")
-                },lp(-1,dp(44)))
-                panel.addView(button("Remove Nearest Split","Remove closest split from selected clip") {
-                    if (selectedUri == null || contentResolver.getType(Uri.parse(selectedUri))?.startsWith("video/") != true) {
-                        announce("Split is available for video clips only.")
-                        return@button
-                    }
-                    val n=selectedSplits.minByOrNull { kotlin.math.abs(it-localPlayhead) }
-                    if(n!=null){saveSnapshot();selectedSplits.remove(n);saveDraft();openTool("Split")}else announce("No split markers on this clip")
-                },lp(-1,dp(44)))
-                panel.addView(label("Split markers: " + selectedSplits.joinToString { clock(it) },11,Color.LTGRAY))
-                panel.addView(label("Split markers are stored per clip and applied during export.",11,Color.LTGRAY))
                 }
             }
             "Pro" -> {
@@ -2206,6 +2149,60 @@ class EditorActivity : Activity() {
         saveDraft()
         openTool("Clip Duration")
         announce("Clip duration reset.")
+    }
+
+    private fun showSplitNumberDialog(title:String,hint:String,initial:String,integerOnly:Boolean,onValue:(String)->Unit){
+        val field=EditText(this).apply{setSingleLine(true);setText(initial);this.hint=hint;inputType=if(integerOnly)android.text.InputType.TYPE_CLASS_NUMBER else android.text.InputType.TYPE_CLASS_NUMBER or android.text.InputType.TYPE_NUMBER_FLAG_DECIMAL;setTextColor(Color.WHITE);setHintTextColor(Color.GRAY)}
+        AlertDialog.Builder(this).setTitle(title).setView(field).setNegativeButton("Cancel",null).setPositiveButton("Continue"){_,_->onValue(field.text.toString().trim())}.show()
+    }
+
+    private fun addVideoSplitAt(raw:String,sourcePositionMs:Long){
+        val index=previewMediaUris.indexOfFirst{it.toString()==raw}
+        if(index<0){announce("Select a video clip first.");return}
+        val duration=mediaDurationMs(Uri.parse(raw)).coerceAtLeast(1L)
+        val range=clipTrimFor(index,duration)
+        val point=sourcePositionMs.coerceIn(range.startMs.toLong(),range.endMs.toLong())
+        if(point-range.startMs<100L||range.endMs-point<100L){announce("Move the split at least 0.1 seconds inside the clip.");return}
+        val list=clipSplits[raw]
+        if(list?.any{kotlin.math.abs(it-point)<80L}==true){announce("A split already exists near this position.");return}
+        saveSnapshot();val points=clipSplits.getOrPut(raw){mutableListOf()};points.add(point);points.sort();saveDraft()
+        announce("Clip "+(index+1)+" split at "+clock(point)+".");openTool("Split")
+    }
+
+    private fun splitVideoClipBatch(indices:List<Int>,referenceIndex:Int){
+        if(indices.isEmpty()||referenceIndex !in previewMediaUris.indices){announce("No video clips are available.");return}
+        val refDuration=mediaDurationMs(previewMediaUris[referenceIndex]).coerceAtLeast(1L)
+        val refRange=clipTrimFor(referenceIndex,refDuration)
+        val refPoint=currentPreviewSourceStartMs+((playhead-currentClipTimelineStartMs).coerceAtLeast(0L)*playbackSpeed.coerceIn(0.2f,8f)).toLong()
+        val fraction=((refPoint-refRange.startMs).toDouble()/(refRange.endMs-refRange.startMs).coerceAtLeast(1)).coerceIn(0.001,0.999)
+        val additions=indices.distinct().filter{it in previewMediaUris.indices}.mapNotNull{index->
+            val uri=previewMediaUris[index];val range=clipTrimFor(index,mediaDurationMs(uri).coerceAtLeast(1L))
+            val point=range.startMs+(fraction*(range.endMs-range.startMs)).toLong()
+            if(point-range.startMs>=100L&&range.endMs-point>=100L)uri.toString() to point else null
+        }
+        if(additions.isEmpty()){announce("Split position is too close to a clip edge.");return}
+        saveSnapshot();additions.forEach{(key,point)->val list=clipSplits.getOrPut(key){mutableListOf()};if(list.none{kotlin.math.abs(it-point)<80L})list.add(point);list.sort()}
+        saveDraft();announce("Split points added to "+additions.size+" video clips.");openTool("Split")
+    }
+
+    private fun showBatchSplitDialog(referenceIndex:Int){
+        val indices=previewMediaUris.indices.filter{(contentResolver.getType(previewMediaUris[it])?:"").startsWith("video/")}
+        if(indices.isEmpty()){announce("No video clips are available.");return}
+        val labels=indices.map{"Video clip "+(it+1)}.toTypedArray();val checked=BooleanArray(indices.size){true}
+        AlertDialog.Builder(this).setTitle("Choose clips for batch split").setMultiChoiceItems(labels,checked){_,which,value->checked[which]=value}
+            .setNegativeButton("Cancel",null).setPositiveButton("Split selected"){_,_->splitVideoClipBatch(indices.filterIndexed{i,_->checked[i]},referenceIndex)}.show()
+    }
+
+    private fun trimSelectedSide(raw:String,sourcePositionMs:Long,keepRight:Boolean){
+        val index=previewMediaUris.indexOfFirst{it.toString()==raw};if(index<0)return
+        val range=clipTrimFor(index,mediaDurationMs(Uri.parse(raw)).coerceAtLeast(1L))
+        val point=sourcePositionMs.coerceIn(range.startMs.toLong(),range.endMs.toLong())
+        if(point-range.startMs<100L||range.endMs-point<100L){announce("Playhead must leave at least 0.1 seconds on both sides.");return}
+        saveSnapshot();val next=if(keepRight)ClipTrim(point.toInt(),range.endMs)else ClipTrim(range.startMs,point.toInt())
+        clipTrims[raw]=next;clipSplits[raw]?.removeAll{it<=next.startMs||it>=next.endMs}
+        if(index==previewMediaUris.indexOfFirst{(contentResolver.getType(it)?:"").startsWith("video/")}){trimStartMs=next.startMs;trimEndMs=next.endMs}
+        currentClipTimelineStartMs=(0 until currentPreviewIndex).sumOf{clipDurationMs(it)};playhead=currentClipTimelineStartMs
+        saveDraft();render();announce(if(keepRight)"Left portion deleted. Right portion kept."else"Right portion deleted. Left portion kept.")
     }
 
     private fun projectMediaFile(prefix:String,extension:String):File{val dir=File(filesDir,"project-media").apply{mkdirs()};return File(dir,"$prefix-${System.currentTimeMillis()}.$extension")}
