@@ -1626,8 +1626,11 @@ class EditorActivity : Activity() {
         val sticker=toolSettings.optString("overlay.sticker","None")
         val emoji=when(sticker){"Star"->"⭐";"Heart"->"❤️";"Fire"->"🔥";"Sparkle"->"✨";else->""}
         if(emoji.isNotEmpty())(canvasContainer?:preview).addView(TextView(this).apply{text=emoji;textSize=34f;contentDescription="Sticker "+sticker},FrameLayout.LayoutParams(dp(64),dp(64),Gravity.TOP or Gravity.START))
-        val tint=when(filterPreset){"Warm"->Color.argb((34*intensity/100).coerceAtLeast(0),255,136,0);"Cool"->Color.argb(34*intensity/100,0,102,255);"Mono"->Color.argb(51*intensity/100,0,0,0);"Sepia"->Color.argb(51*intensity/100,165,106,50);else->Color.TRANSPARENT}
-        (canvasContainer ?: preview).addView(View(this).apply { setBackgroundColor(tint);alpha=if(fxPreset=="Warm Glow") .12f else 1f;isClickable=false },FrameLayout.LayoutParams(-1,-1))
+        val activeFilterName = previewFilterName ?: toolSettings.optString("filter.filter", filterPreset)
+        val activeFilter = VcsPresetCatalog.filters.firstOrNull { it.name == activeFilterName }
+        val tintAlpha = ((activeFilter?.tintAlpha ?: 0) * intensity / 100).coerceIn(0, 255)
+        val tint = if (activeFilter != null && tintAlpha > 0) Color.argb(tintAlpha, Color.red(activeFilter.tintRgb), Color.green(activeFilter.tintRgb), Color.blue(activeFilter.tintRgb)) else Color.TRANSPARENT
+        (canvasContainer ?: preview).addView(View(this).apply { setBackgroundColor(tint);alpha=if(fxPreset=="Warm Glow") .12f else 1f;isClickable=false;contentDescription=if(previewFilterName!=null)"Filter preview: "+activeFilterName else "Applied filter overlay" },FrameLayout.LayoutParams(-1,-1))
         if(fxPreset=="Light Leak")(canvasContainer?:preview).addView(View(this).apply{background=GradientDrawable(GradientDrawable.Orientation.TL_BR,intArrayOf(0x88ffb347.toInt(),0x00ff6b00,0x00000000));isClickable=false},FrameLayout.LayoutParams(-1,-1))
         if(fxPreset=="Grain"){val noise=Bitmap.createBitmap(96,160,Bitmap.Config.ARGB_8888);val pixels=IntArray(96*160){val n=Random.nextInt(80,220);Color.argb(40,n,n,n)};noise.setPixels(pixels,0,96,0,0,96,160);(canvasContainer?:preview).addView(ImageView(this).apply{setImageBitmap(noise);alpha=.25f;scaleType=ImageView.ScaleType.FIT_XY;contentDescription="Film grain effect"},FrameLayout.LayoutParams(-1,-1))}
         if(fxPreset=="Glitch"){for(i in 0..3)(canvasContainer?:preview).addView(View(this).apply{setBackgroundColor(if(i%2==0)0x22ff0000 else 0x2200ffff);isClickable=false},FrameLayout.LayoutParams(-1,dp(3),Gravity.TOP or Gravity.START).apply{topMargin=dp(i*28+18)})}
