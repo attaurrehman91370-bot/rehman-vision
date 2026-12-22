@@ -217,6 +217,7 @@ class EditorActivity : Activity() {
     private val splitMarkers = mutableListOf<Long>()
     private var activeTransformer: Transformer? = null
     private var activeDenoiseTransformer: Transformer? = null
+    private var activeAutoMotion = false
     private var denoiseDialog: ProgressDialog? = null
     private var exportDialog: ProgressDialog? = null
     private val exportProgressHandler = Handler(Looper.getMainLooper())
@@ -1500,7 +1501,7 @@ class EditorActivity : Activity() {
     private fun suggestTransition(luminanceDifference: Float, colorDifference: Float, variation: Int): String =
         AutoTransitionSuggestion.suggest(luminanceDifference, colorDifference, variation)
 
-    private fun scanVideoSceneChanges(uri: Uri, startMs: Long, endMs: Long): Pair<List<Long>, Map<Long, Pair<Float, Float>>> {
+    private fun scanVideoSceneChanges(uri: Uri, startMs: Long, endMs: Long, onProgress: ((Int) -> Unit)? = null): Pair<List<Long>, Map<Long, Pair<Float, Float>>> {
         val retriever = MediaMetadataRetriever()
         val samples = mutableListOf<SceneChangeDetector.Sample>()
         val metricsByTime = mutableMapOf<Long, Pair<Float, Float>>()
@@ -1529,6 +1530,8 @@ class EditorActivity : Activity() {
                     previous = frame
                 }
                 timeMs += stepMs
+                val percent = (((timeMs - startMs).toDouble() / (endMs - startMs).coerceAtLeast(1L)) * 100.0).toInt().coerceIn(0, 100)
+                onProgress?.invoke(percent)
                 if (timeMs - startMs > 0L && samples.size > 200000) break
             }
             previous?.let { if (!it.isRecycled) it.recycle() }
@@ -1603,6 +1606,7 @@ class EditorActivity : Activity() {
                 }
             }
             runOnUiThread {
+                activeAutoMotion = false
                 progress.dismiss()
                 saveSnapshot()
                 toolSettings.put("edit.auto_scene_cuts", sceneCuts)
@@ -1616,49 +1620,29 @@ class EditorActivity : Activity() {
     }
 
     private fun addAutoMotionControls(panel: LinearLayout) {
-        panel.addView(label("240 real motion profiles · 6 categories · 40 effects in each category. Effects are applied to the export, not just displayed.", 11, Color.LTGRAY), lp(-1, dp(46)))
+        panel.addView(label("Select a category. Auto Motion scans the full project, detects every scene, then automatically chooses and applies a suitable effect from that category to each scene.", 12, Color.LTGRAY), lp(-1, dp(66)))
         val categoryId = toolSettings.optString("edit.auto_motion_category", "documentary")
         val category = AutoMotionProfile.categories.firstOrNull { it.id == categoryId } ?: AutoMotionProfile.categories.first()
-        val categoryRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
         AutoMotionProfile.categories.forEach { item ->
-            categoryRow.addView(button(if (item.id == category.id) "✓ ${item.title}" else item.title, "Choose Auto Motion category ${item.title}. Contains 40 implemented effects") {
+            panel.addView(button(if (item.id == category.id) "✓  " + item.title else item.title, "Select " + item.title + " category. Effects are chosen automatically for every scene.") {
                 putSetting("edit.auto_motion_category", item.id)
-                putSetting("edit.auto_motion_effect", "Auto Mix")
-                announce("${item.title} category selected. 40 effects available.")
+                announce(item.title + " selected. Press Start Auto Motion to process the full video.")
                 openTool("Auto Motion")
-            }, LinearLayout.LayoutParams(dp(150), dp(48)).apply { setMargins(dp(2), 0, dp(2), 0) })
+            }, lp(-1, dp(46)))
         }
-        panel.addView(HorizontalScrollView(this).apply { isHorizontalScrollBarEnabled = false; addView(categoryRow) }, lp(-1, dp(52)))
-        val selectedId = toolSettings.optString("edit.auto_motion_effect", "Auto Mix")
-        panel.addView(label("${category.title.uppercase()} · 40 IMPLEMENTED EFFECTS", 11, Color.WHITE), lp(-1, dp(28)))
-        val effectsRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
-        val effectOptions = listOf("Auto Mix") + AutoMotionProfile.effectsForCategory(category.id).map { it.id }
-        effectOptions.forEach { id ->
-            val effect = AutoMotionProfile.effectById(id)
-            val title = if (id == "Auto Mix") "Auto Mix" else effect?.name ?: id
-            effectsRow.addView(button(if (selectedId == id) "✓ $title" else title, "Select $title. ${effect?.targetLabel ?: "AUTO MIX TARGET SELECTABLE"}") {
-                putSetting("edit.auto_motion_effect", id)
-                announce("$title selected. Target: " + toolSettings.optString("edit.auto_motion_target", "Full Video"))
-                openTool("Auto Motion")
-            }, LinearLayout.LayoutParams(dp(150), dp(54)).apply { setMargins(dp(2), 0, dp(2), 0) })
-        }
-        panel.addView(HorizontalScrollView(this).apply { isHorizontalScrollBarEnabled = false; addView(effectsRow) }, lp(-1, dp(58)))
-        val selectedEffect = AutoMotionProfile.effectById(selectedId)
-        panel.addView(label("EFFECT: ${selectedEffect?.name ?: "Auto Mix"} · CATEGORY: ${category.title} · TARGET: ${toolSettings.optString("edit.auto_motion_target", "Full Video").uppercase()}", 11, Color.LTGRAY), lp(-1, dp(42)))
-        panel.addView(choiceControl("Apply Target", "edit.auto_motion_target", listOf("Full Video", "Selected Clip", "Current Scene")))
-        panel.addView(numericStepper("Motion Intensity", "edit.auto_motion_intensity", 55, 10, 100, "%", listOf(5, 10, 20)))
-        panel.addView(button("Analyze & Apply Motion", "Analyze scene boundaries and apply the selected motion effect to the chosen target") {
+        panel.addView(label("SELECTED CATEGORY: " + category.title.uppercase() + " · 40 EFFECTS · AUTOMATIC SCENE-BY-SCENE SELECTION", 11, Color.WHITE), lp(-1, dp(48)))
+        panel.addView(button("START AUTO MOTION", "Analyze the full video and automatically select and apply a category-matched motion to every scene") {
             analyzeAndApplyAutoMotion(false)
-        }, lp(-1, dp(50)))
-        panel.addView(button("Regenerate Motion", "Reanalyze and regenerate motion effects within the selected target") {
-            analyzeAndApplyAutoMotion(true)
-        }, lp(-1, dp(46)))
+        }, lp(-1, dp(54)))
         val motionMap = toolSettings.optJSONObject("edit.auto_motion_segments") ?: JSONObject()
         val sceneCuts = toolSettings.optJSONObject("edit.auto_scene_cuts") ?: JSONObject()
         val detected = sceneCuts.keys().asSequence().mapNotNull { sceneCuts.optJSONArray(it)?.length() }.sum()
-        panel.addView(label("Applied segments: ${motionMap.length()} · Detected scene changes: $detected", 12, Color.LTGRAY))
-        panel.addView(label("Target labels: FULL VIDEO = every imported clip and scene; SELECTED CLIP = every scene in the current clip; CURRENT SCENE = only the scene at the playhead. Each effect is calculated during export.", 11, Color.LTGRAY))
-        panel.addView(button("Clear Auto Motion", "Remove all automatically generated motion without changing transitions") {
+        panel.addView(label("Applied scene motions: " + motionMap.length() + " · Detected scene changes: " + detected, 12, Color.LTGRAY))
+        panel.addView(label("TARGET: FULL PROJECT VIDEO · Every imported clip and detected scene. No manual effect selection or clip targeting is required.", 11, Color.LTGRAY))
+        panel.addView(button("Regenerate Auto Motion", "Reanalyze the full project and automatically choose fresh motions for every scene") {
+            analyzeAndApplyAutoMotion(true)
+        }, lp(-1, dp(46)))
+        panel.addView(button("Clear Auto Motion", "Remove automatically generated motion without changing transitions") {
             saveSnapshot()
             toolSettings.remove("edit.auto_motion_segments")
             saveDraft()
@@ -1674,24 +1658,24 @@ class EditorActivity : Activity() {
         }
         val mediaSnapshot = previewMediaUris.toList()
         val durationSnapshot = toolSettings.optInt("edit.auto_motion_intensity", 55).coerceIn(10, 100) / 100f
-        val selectedEffect = toolSettings.optString("edit.auto_motion_effect", "Auto Mix")
         val categoryId = toolSettings.optString("edit.auto_motion_category", "documentary")
-        val targetScope = toolSettings.optString("edit.auto_motion_target", "Full Video")
-        val targetMediaIndex = currentPreviewIndex.coerceIn(0, mediaSnapshot.lastIndex)
-        val targetLocalMs = currentPreviewSourceStartMs + ((playhead - currentClipTimelineStartMs).coerceAtLeast(0L) * playbackSpeed.coerceIn(0.2f, 8f)).toLong()
         val previous = runCatching { JSONObject(toolSettings.optJSONObject("edit.auto_motion_segments")?.toString() ?: "{}") }.getOrDefault(JSONObject())
-        val generated = if (targetScope == "Full Video") JSONObject() else JSONObject(previous.toString())
+        val generated = JSONObject()
+        if (activeAutoMotion) { announce("Auto Motion is already running."); return }
+        activeAutoMotion = true
         val progress = ProgressDialog(this).apply {
-            setMessage("Analyzing scenes and preparing professional motion…")
+            setTitle("Auto Motion · " + categoryId)
+            setMessage("Analyzing full video · 0%")
+            setProgressStyle(ProgressDialog.STYLE_HORIZONTAL)
+            max = 100
+            this.progress = 0
             setCancelable(false)
-            setIndeterminate(true)
             show()
         }
         Thread {
             val sceneCuts = JSONObject(toolSettings.optJSONObject("edit.auto_scene_cuts")?.toString() ?: "{}")
             var sceneNumber = 0
             mediaSnapshot.forEachIndexed { mediaIndex, uri ->
-                if (targetScope != "Full Video" && mediaIndex != targetMediaIndex) return@forEachIndexed
                 val raw = uri.toString()
                 val isVideo = (contentResolver.getType(uri) ?: "").startsWith("video/")
                 val duration = if (isVideo) mediaDurationMs(uri).toLong().coerceAtLeast(1L) else mediaDurationMs(uri).toLong().coerceAtLeast(1000L)
@@ -1702,7 +1686,10 @@ class EditorActivity : Activity() {
                     ?: if (isFirstVideo) trimEndMs.toLong().takeIf { it > startMs } ?: duration else duration
                 val endMs = selectedEnd.coerceAtMost(duration).coerceAtLeast(startMs + 1L)
                 val cuts = if (isVideo) {
-                    val scan = runCatching { scanVideoSceneChanges(uri, startMs, endMs) }.getOrDefault(emptyList<Long>() to emptyMap())
+                    val scan = runCatching { scanVideoSceneChanges(uri, startMs, endMs) { local ->
+                        val overall = (((mediaIndex + local / 100f) / mediaSnapshot.size) * 88f).toInt().coerceIn(0, 88)
+                        runOnUiThread { if (progress.isShowing) { progress.progress = overall; progress.setMessage("Analyzing " + categoryId + " motion · " + overall + "%") } }
+                    } }.getOrDefault(emptyList<Long>() to emptyMap())
                     sceneCuts.put(raw, JSONArray(scan.first))
                     scan.first
                 } else emptyList()
@@ -1712,21 +1699,20 @@ class EditorActivity : Activity() {
                 for (segmentIndex in 0 until boundaries.size - 1) {
                     val segmentStart = boundaries[segmentIndex]
                     val segmentEnd = boundaries[segmentIndex + 1]
-                    if (targetScope == "Current Scene" && !(targetLocalMs >= segmentStart && targetLocalMs < segmentEnd)) continue
                     val key = sceneTransitionKey(mediaIndex, segmentStart)
-                    val options = AutoMotionProfile.effectsForCategory(categoryId)
-                    val offset = if (regenerate) 7 else 0
-                    val requestedEffect = AutoMotionProfile.effectById(selectedEffect)?.takeIf { it.categoryId == categoryId }
-                    val effect = if (selectedEffect == "Auto Mix" || requestedEffect == null) options[(sceneNumber + offset) % options.size] else requestedEffect
-                    val effectId = effect?.id ?: options.first().id
+                    val metric = scan.second[segmentStart] ?: (0.20f to 0.20f)
+                    val sceneDuration = (segmentEnd - segmentStart).coerceAtLeast(1L)
+                    val effect = AutoMotionProfile.recommendEffect(categoryId, sceneDuration, metric.first, metric.second, sceneNumber + if (regenerate) 11 else 0)
                     generated.put(key, JSONObject()
-                        .put("style", effectId)
-                        .put("effectName", effect?.name ?: "Auto Mix")
+                        .put("style", effect.id)
+                        .put("effectName", effect.name)
                         .put("category", categoryId)
-                        .put("target", targetScope)
+                        .put("target", "Full Video")
                         .put("intensity", durationSnapshot)
                         .put("source", "auto")
-                        .put("sceneIndex", sceneNumber))
+                        .put("sceneIndex", sceneNumber)
+                        .put("sceneDurationMs", sceneDuration)
+                        .put("motionScore", ((metric.first + metric.second) / 2f).toDouble()))
                     sceneNumber++
                 }
             }
@@ -1736,7 +1722,7 @@ class EditorActivity : Activity() {
                 toolSettings.put("edit.auto_scene_cuts", sceneCuts)
                 toolSettings.put("edit.auto_motion_segments", generated)
                 saveDraft()
-                announce("Auto Motion applied to $sceneNumber target segments using $targetScope.")
+                announce(categoryId + " Auto Motion automatically applied to " + sceneNumber + " scenes across the full project.")
                 openTool("Auto Motion")
             }
         }.start()
