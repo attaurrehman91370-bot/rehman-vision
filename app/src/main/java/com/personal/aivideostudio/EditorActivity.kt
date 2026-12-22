@@ -1616,20 +1616,39 @@ class EditorActivity : Activity() {
     }
 
     private fun addAutoMotionControls(panel: LinearLayout) {
-        panel.addView(label("Automatically add smooth camera-style movement across every detected scene and imported image. Motion is rendered during export.", 11, Color.LTGRAY), lp(-1, dp(52)))
-        panel.addView(choiceControl("Motion Style", "edit.auto_motion_style", listOf("Auto Mix") + AutoMotionProfile.styles))
+        panel.addView(label("240 real motion profiles · 6 categories · 40 effects in each category. Effects are applied to the export, not just displayed.", 11, Color.LTGRAY), lp(-1, dp(46)))
+        panel.addView(choiceControl("Motion Category", "edit.auto_motion_category", AutoMotionProfile.categories.map { it.id }))
+        val categoryId = toolSettings.optString("edit.auto_motion_category", "documentary")
+        val category = AutoMotionProfile.categories.firstOrNull { it.id == categoryId } ?: AutoMotionProfile.categories.first()
+        val selectedId = toolSettings.optString("edit.auto_motion_effect", "Auto Mix")
+        panel.addView(label("${category.title.uppercase()} · 40 IMPLEMENTED EFFECTS", 11, Color.WHITE), lp(-1, dp(28)))
+        val effectsRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
+        val effectOptions = listOf("Auto Mix") + AutoMotionProfile.effectsForCategory(category.id).map { it.id }
+        effectOptions.forEach { id ->
+            val effect = AutoMotionProfile.effectById(id)
+            val title = if (id == "Auto Mix") "Auto Mix" else effect?.name ?: id
+            effectsRow.addView(button(if (selectedId == id) "✓ $title" else title, "Select $title. Target label: all scenes in selected target scope") {
+                putSetting("edit.auto_motion_effect", id)
+                announce("$title selected. Target: " + toolSettings.optString("edit.auto_motion_target", "Full Video"))
+                openTool("Auto Motion")
+            }, LinearLayout.LayoutParams(dp(150), dp(54)).apply { setMargins(dp(2), 0, dp(2), 0) })
+        }
+        panel.addView(HorizontalScrollView(this).apply { isHorizontalScrollBarEnabled = false; addView(effectsRow) }, lp(-1, dp(58)))
+        val selectedEffect = AutoMotionProfile.effectById(selectedId)
+        panel.addView(label("EFFECT: ${selectedEffect?.name ?: "Auto Mix"} · CATEGORY: ${category.title} · TARGET: ${toolSettings.optString("edit.auto_motion_target", "Full Video").uppercase()}", 11, Color.LTGRAY), lp(-1, dp(42)))
+        panel.addView(choiceControl("Apply Target", "edit.auto_motion_target", listOf("Full Video", "Selected Clip", "Current Scene")))
         panel.addView(numericStepper("Motion Intensity", "edit.auto_motion_intensity", 55, 10, 100, "%", listOf(5, 10, 20)))
-        panel.addView(button("Analyze & Apply Auto Motion", "Detect every scene and automatically add professional motion across the full video") {
+        panel.addView(button("Analyze & Apply Motion", "Analyze scene boundaries and apply the selected motion effect to the chosen target") {
             analyzeAndApplyAutoMotion(false)
         }, lp(-1, dp(50)))
-        panel.addView(button("Regenerate Motion", "Reanalyze scenes and regenerate the motion pattern") {
+        panel.addView(button("Regenerate Motion", "Reanalyze and regenerate motion effects within the selected target") {
             analyzeAndApplyAutoMotion(true)
         }, lp(-1, dp(46)))
         val motionMap = toolSettings.optJSONObject("edit.auto_motion_segments") ?: JSONObject()
         val sceneCuts = toolSettings.optJSONObject("edit.auto_scene_cuts") ?: JSONObject()
         val detected = sceneCuts.keys().asSequence().mapNotNull { sceneCuts.optJSONArray(it)?.length() }.sum()
-        panel.addView(label("Saved motion segments: ${motionMap.length()} · Detected scene changes: $detected", 12, Color.LTGRAY))
-        panel.addView(label("Professional motion styles include cinematic push/pull, pan, tilt, orbit, Ken Burns, dynamic zoom, documentary drift and subtle handheld movement.", 11, Color.LTGRAY))
+        panel.addView(label("Applied segments: ${motionMap.length()} · Detected scene changes: $detected", 12, Color.LTGRAY))
+        panel.addView(label("Target labels: FULL VIDEO = every imported clip and scene; SELECTED CLIP = every scene in the current clip; CURRENT SCENE = only the scene at the playhead. Each effect is calculated during export.", 11, Color.LTGRAY))
         panel.addView(button("Clear Auto Motion", "Remove all automatically generated motion without changing transitions") {
             saveSnapshot()
             toolSettings.remove("edit.auto_motion_segments")
@@ -1646,8 +1665,13 @@ class EditorActivity : Activity() {
         }
         val mediaSnapshot = previewMediaUris.toList()
         val durationSnapshot = toolSettings.optInt("edit.auto_motion_intensity", 55).coerceIn(10, 100) / 100f
-        val selectedStyle = toolSettings.optString("edit.auto_motion_style", "Auto Mix")
+        val selectedEffect = toolSettings.optString("edit.auto_motion_effect", "Auto Mix")
+        val categoryId = toolSettings.optString("edit.auto_motion_category", "documentary")
+        val targetScope = toolSettings.optString("edit.auto_motion_target", "Full Video")
+        val targetMediaIndex = currentPreviewIndex.coerceIn(0, mediaSnapshot.lastIndex)
+        val targetLocalMs = currentPreviewSourceStartMs + ((playhead - currentClipTimelineStartMs).coerceAtLeast(0L) * playbackSpeed.coerceIn(0.2f, 8f)).toLong()
         val previous = runCatching { JSONObject(toolSettings.optJSONObject("edit.auto_motion_segments")?.toString() ?: "{}") }.getOrDefault(JSONObject())
+        val generated = if (targetScope == "Full Video") JSONObject() else JSONObject(previous.toString())
         val progress = ProgressDialog(this).apply {
             setMessage("Analyzing scenes and preparing professional motion…")
             setCancelable(false)
@@ -1656,9 +1680,9 @@ class EditorActivity : Activity() {
         }
         Thread {
             val sceneCuts = JSONObject(toolSettings.optJSONObject("edit.auto_scene_cuts")?.toString() ?: "{}")
-            val generated = JSONObject()
             var sceneNumber = 0
             mediaSnapshot.forEachIndexed { mediaIndex, uri ->
+                if (targetScope != "Full Video" && mediaIndex != targetMediaIndex) return@forEachIndexed
                 val raw = uri.toString()
                 val isVideo = (contentResolver.getType(uri) ?: "").startsWith("video/")
                 val duration = if (isVideo) mediaDurationMs(uri).toLong().coerceAtLeast(1L) else mediaDurationMs(uri).toLong().coerceAtLeast(1000L)
@@ -1678,16 +1702,18 @@ class EditorActivity : Activity() {
                 val boundaries = (listOf(startMs) + splitPoints + listOf(endMs)).distinct().sorted()
                 for (segmentIndex in 0 until boundaries.size - 1) {
                     val segmentStart = boundaries[segmentIndex]
+                    val segmentEnd = boundaries[segmentIndex + 1]
+                    if (targetScope == "Current Scene" && !(targetLocalMs >= segmentStart && targetLocalMs < segmentEnd)) continue
                     val key = sceneTransitionKey(mediaIndex, segmentStart)
-                    val old = previous.optJSONObject(key)
-                    val style = if (selectedStyle == "Auto Mix") {
-                        val options = AutoMotionProfile.styles.filter { it != "Static" }
-                        val offset = if (regenerate) 3 else 0
-                        options[(sceneNumber + offset) % options.size]
-                    } else selectedStyle
-                    val finalStyle = if (old?.optString("source") == "manual" && !regenerate) old.optString("style", style) else style
+                    val options = AutoMotionProfile.effectsForCategory(categoryId)
+                    val offset = if (regenerate) 7 else 0
+                    val effect = if (selectedEffect == "Auto Mix") options[(sceneNumber + offset) % options.size] else AutoMotionProfile.effectById(selectedEffect)
+                    val effectId = effect?.id ?: options.first().id
                     generated.put(key, JSONObject()
-                        .put("style", finalStyle)
+                        .put("style", effectId)
+                        .put("effectName", effect?.name ?: "Auto Mix")
+                        .put("category", categoryId)
+                        .put("target", targetScope)
                         .put("intensity", durationSnapshot)
                         .put("source", "auto")
                         .put("sceneIndex", sceneNumber))
@@ -1700,7 +1726,7 @@ class EditorActivity : Activity() {
                 toolSettings.put("edit.auto_scene_cuts", sceneCuts)
                 toolSettings.put("edit.auto_motion_segments", generated)
                 saveDraft()
-                announce("Auto Motion applied to $sceneNumber scenes with professional motion effects.")
+                announce("Auto Motion applied to $sceneNumber target segments using $targetScope.")
                 openTool("Auto Motion")
             }
         }.start()
