@@ -1,6 +1,7 @@
 package com.personal.aivideostudio
 
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -27,7 +28,25 @@ class AutoMotionProfileTest {
         assertEquals(AutoMotionProfile.Transform(1f, 0f, 0f, 0f), fixed)
     }
 
-    @Test fun exposesProfessionalMotionStyles() {
+    @Test fun catalogContainsSixCategoriesAndFortyEffectsEach() {
+        assertEquals(6, AutoMotionProfile.categories.size)
+        AutoMotionProfile.categories.forEach { category ->
+            assertEquals(40, AutoMotionProfile.effectsForCategory(category.id).size)
+        }
+        assertEquals(240, AutoMotionProfile.effects.size)
+        assertEquals(240, AutoMotionProfile.effects.map { it.id }.distinct().size)
+    }
+
+    @Test fun catalogEffectsProduceDifferentAppliedTransforms() {
+        val documentary = AutoMotionProfile.effectsForCategory("documentary").first()
+        val cinematic = AutoMotionProfile.effectsForCategory("cinematic").first()
+        val a = AutoMotionProfile.evaluate(documentary.id, 0.65f, 0.8f)
+        val b = AutoMotionProfile.evaluate(cinematic.id, 0.65f, 0.8f)
+        assertNotEquals(a, b)
+        assertTrue(AutoMotionProfile.effectById(documentary.id)?.targetLabel?.isNotBlank() == true)
+    }
+
+    @Test fun legacyProfessionalMotionStylesRemainSupported() {
         assertTrue(AutoMotionProfile.styles.size >= 12)
         assertTrue(AutoMotionProfile.styles.contains("Ken Burns"))
         assertTrue(AutoMotionProfile.styles.contains("Subtle Handheld"))
