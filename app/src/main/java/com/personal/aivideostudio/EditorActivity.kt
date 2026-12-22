@@ -2549,8 +2549,8 @@ class EditorActivity : Activity() {
                 val incomingName=incomingTransition?.optString("name","None") ?: if(transitionClip+1==mediaIndex) legacyTransitionName else "None"
                 val transitionOut=segmentIndex==boundaries.size-2&&outgoingName!="None"
                 val transitionIn=segmentIndex==0&&incomingName!="None"
-                val transitionName=if(transitionIn)incomingName else outgoingName
-                val transitionDuration=if(transitionIn)incomingTransition?.optLong("durationMs",legacyTransitionDuration)?:legacyTransitionDuration else outgoingTransition?.optLong("durationMs",legacyTransitionDuration)?:legacyTransitionDuration
+                val transitionInDuration=(incomingTransition?.optLong("durationMs",legacyTransitionDuration)?:legacyTransitionDuration).coerceIn(100L,3000L)
+                val transitionOutDuration=(outgoingTransition?.optLong("durationMs",legacyTransitionDuration)?:legacyTransitionDuration).coerceIn(100L,3000L)
                 segmentEffects.add(object : MatrixTransformation {
                     override fun getMatrix(presentationTimeUs: Long): Matrix {
                         val localMs=presentationTimeUs/1000L
@@ -2568,10 +2568,10 @@ class EditorActivity : Activity() {
                         val animationRotation=when { animationIn=="Rotate"&&localMs<clipAnimationDuration -> -24f*inIntensity*(1f-inProgress); animationOut=="Rotate"&&localMs>clipDurationMs-clipAnimationDuration -> 24f*outIntensity*(1f-outProgress); animationCombo=="Rotate" -> -18f*comboIntensity*(1f-inProgress); else -> 0f }
                         var transitionScale=1f
                         val shakeOffset = if (fxPreset == "Shake") kotlin.math.sin(localMs / 38f) * 0.025f else 0f
-                        if(transitionName=="Slide"&&transitionIn&&localMs<transitionDuration)slideOffset+=(1f-localMs.toFloat()/transitionDuration).coerceIn(0f,1f)*0.45f
-                        if(transitionName=="Slide"&&transitionOut&&localMs>clipDurationMs-transitionDuration)slideOffset-=(1f-(clipDurationMs-localMs).toFloat()/transitionDuration).coerceIn(0f,1f)*0.45f
-                        if(transitionName=="Zoom"&&transitionIn&&localMs<transitionDuration)transitionScale=0.65f+0.35f*(localMs.toFloat()/transitionDuration).coerceIn(0f,1f)
-                        if(transitionName=="Zoom"&&transitionOut&&localMs>clipDurationMs-transitionDuration)transitionScale=0.65f+0.35f*((clipDurationMs-localMs).toFloat()/transitionDuration).coerceIn(0f,1f)
+                        if(incomingName=="Slide"&&transitionIn&&localMs<transitionInDuration)slideOffset+=(1f-localMs.toFloat()/transitionInDuration).coerceIn(0f,1f)*0.45f
+                        if(outgoingName=="Slide"&&transitionOut&&localMs>clipDurationMs-transitionOutDuration)slideOffset-=(1f-(clipDurationMs-localMs).toFloat()/transitionOutDuration).coerceIn(0f,1f)*0.45f
+                        if(incomingName=="Zoom"&&transitionIn&&localMs<transitionInDuration)transitionScale=0.65f+0.35f*(localMs.toFloat()/transitionInDuration).coerceIn(0f,1f)
+                        if(outgoingName=="Zoom"&&transitionOut&&localMs>clipDurationMs-transitionOutDuration)transitionScale=0.65f+0.35f*((clipDurationMs-localMs).toFloat()/transitionOutDuration).coerceIn(0f,1f)
                         val transform=toolSettings.optString("edit.transform","None")
                         return Matrix().apply {
                             val reframeScale=if(toolSettings.optBoolean("edit.center_reframe",false))1.12f else 1f
@@ -2596,7 +2596,7 @@ class EditorActivity : Activity() {
                 }
                 if (overlays.isNotEmpty()) segmentEffects.add(OverlayEffect(overlays))
                 segmentEffects.add(OverlayEffect(listOf(object : BitmapOverlay() {
-                    override fun getBitmap(presentationTimeUs: Long) = if(transitionName=="Flash"&&(transitionIn||transitionOut))transitionFlashBitmap else opacityBitmap
+                    override fun getBitmap(presentationTimeUs: Long) = if((incomingName=="Flash"&&transitionIn)||(outgoingName=="Flash"&&transitionOut))transitionFlashBitmap else opacityBitmap
                     override fun getOverlaySettings(presentationTimeUs: Long): OverlaySettings {
                         val values = transformAt(clipTimelineOffset + segmentStart + presentationTimeUs / 1000L)
                         val localMs=presentationTimeUs/1000L
@@ -2606,7 +2606,7 @@ class EditorActivity : Activity() {
                         val outAlpha=if(fadeOut)((clipDurationMs-localMs).toFloat()/clipAnimationDuration).coerceIn(0f,1f)else 1f
                         val animationAlpha=minOf(inAlpha,outAlpha)
                         val baseAlpha=1f-values.opacity.coerceIn(0,100)/100f
-                        val transitionProgress=when{transitionIn->(localMs.toFloat()/transitionDuration).coerceIn(0f,1f);transitionOut->((clipDurationMs-localMs).toFloat()/transitionDuration).coerceIn(0f,1f);else->1f}
+                        val transitionProgress=when{transitionIn->(localMs.toFloat()/transitionInDuration).coerceIn(0f,1f);transitionOut->((clipDurationMs-localMs).toFloat()/transitionOutDuration).coerceIn(0f,1f);else->1f}
                         val transitionAlpha=if(transitionIn||transitionOut)1f-transitionProgress else 0f
                         val overlayAlpha=maxOf(baseAlpha,1f-animationAlpha,transitionAlpha)
                         return StaticOverlaySettings.Builder().setAlphaScale(overlayAlpha).build()
