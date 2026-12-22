@@ -1507,6 +1507,43 @@ class EditorActivity : Activity() {
         }.getOrDefault(false)
     }
 
+    private fun showExportFailureDialog(title: String, summary: String, error: Throwable? = null) {
+        val details = buildString {
+            append(summary)
+            append("\n\nResolution: ").append(exportResolution)
+            append("\nAspect ratio: ").append(aspectRatio)
+            append("\nMedia items: ").append(previewMediaUris.size)
+            if (error is ExportException) append("\nMedia3 error code: ").append(error.errorCode)
+            var cause = error?.cause
+            var depth = 0
+            while (cause != null && depth < 5) {
+                append("\nCause ").append(depth + 1).append(": ")
+                    .append(cause.javaClass.simpleName).append(": ")
+                    .append(cause.message ?: "No message")
+                cause = cause.cause
+                depth++
+            }
+        }
+        if (error != null) android.util.Log.e("VCS-Export", details, error)
+        else android.util.Log.e("VCS-Export", details)
+        val dialog = AlertDialog.Builder(this)
+            .setTitle(title)
+            .setMessage(details)
+            .setPositiveButton("OK", null)
+            .setNeutralButton("Copy details") { _, _ ->
+                val clipboard = getSystemService(Context.CLIPBOARD_SERVICE) as android.content.ClipboardManager
+                clipboard.setPrimaryClip(android.content.ClipData.newPlainText("Vision Craft Studio export error", details))
+                announce("Export error details copied.")
+            }
+            .setCancelable(false)
+            .create()
+        dialog.setOnShowListener {
+            dialog.getButton(AlertDialog.BUTTON_POSITIVE)?.requestFocus()
+        }
+        dialog.show()
+        announce("Export failed. A detailed error message is open and will remain until you close it.")
+    }
+
     private fun exportProject() {
         if (activeTransformer != null) { announce("An export is already running."); return }
         val backgroundUri = overlayUri
@@ -1960,8 +1997,11 @@ class EditorActivity : Activity() {
                 exportDialog?.dismiss()
                 exportDialog = null
                 output.delete()
-                Toast.makeText(this@EditorActivity, "Export failed: " + (exportException.message ?: "Unsupported media or effect"), Toast.LENGTH_LONG).show()
-                announce("Video export failed.")
+                showExportFailureDialog(
+                    "Video export failed",
+                    "The export engine stopped before completing.\nReason: " + (exportException.message ?: "No error message supplied by the encoder."),
+                    exportException
+                )
             }
         }
         runCatching {
@@ -1993,7 +2033,7 @@ class EditorActivity : Activity() {
             exportDialog?.dismiss()
             exportDialog = null
             output.delete()
-            Toast.makeText(this, "Could not start export: " + (it.message ?: "Unknown error"), Toast.LENGTH_LONG).show()
+            showExportFailureDialog("Could not start export", it.message ?: "Unknown error", it)
         }
     }
 
