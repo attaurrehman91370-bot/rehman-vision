@@ -1506,7 +1506,10 @@ class EditorActivity : Activity() {
             var timeMs = startMs.coerceAtLeast(0L)
             while (timeMs < endMs) {
                 val frame = runCatching {
-                    retriever.getFrameAtTime(timeMs * 1000L, MediaMetadataRetriever.OPTION_CLOSEST)
+                    val decoded = retriever.getFrameAtTime(timeMs * 1000L, MediaMetadataRetriever.OPTION_CLOSEST)
+                    if (decoded != null && (decoded.width > 256 || decoded.height > 256)) {
+                        Bitmap.createScaledBitmap(decoded, 160, 160, true).also { if (it !== decoded) decoded.recycle() }
+                    } else decoded
                 }.getOrNull()
                 if (previous == null) {
                     previous = frame
@@ -1601,10 +1604,7 @@ class EditorActivity : Activity() {
                 toolSettings.put("edit.auto_scene_cuts", sceneCuts)
                 toolSettings.put("edit.auto_transitions", generated)
                 saveDraft()
-                val totalScenes = (0 until sceneCuts.length()).sumOf { index ->
-                    val key = sceneCuts.keys().asSequence().drop(index).firstOrNull()
-                    key?.let { sceneCuts.optJSONArray(it)?.length() ?: 0 } ?: 0
-                }
+                val totalScenes = sceneCuts.keys().asSequence().mapNotNull { sceneCuts.optJSONArray(it)?.length() }.sum()
                 announce("Scene scan complete. ${totalScenes} internal scene boundaries and ${generated.length()} transition settings were processed.")
                 openTool("Auto Transitions")
             }
