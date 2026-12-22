@@ -727,7 +727,6 @@ class EditorActivity : Activity() {
                 addView(panel)
             }
             addView(controls,LinearLayout.LayoutParams(-1,0,1f))
-            addView(toolbar(),lp(-1,dp(54)))
         }
         render()
         sheet?.sendAccessibilityEvent(android.view.accessibility.AccessibilityEvent.TYPE_WINDOW_CONTENT_CHANGED)
