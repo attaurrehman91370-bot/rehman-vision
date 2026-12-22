@@ -1,0 +1,130 @@
+name: AI Inpainting Model Benchmark
+
+on:
+  push:
+    branches: [feature/edit-17-category-layout]
+    paths:
+      - ".github/workflows/ai-model-benchmark.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  compare-models:
+    name: Compare LaMa and MI-GAN on CPU
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - name: Install benchmark runtime
+        run: python -m pip install --no-cache-dir onnxruntime numpy pillow psutil
+      - name: Download and verify both models
+        shell: bash
+        run: |
+          mkdir -p models results
+          curl -fL --retry 3 --connect-timeout 20 "https://huggingface.co/AUXOUT-TEAM/agit-lama-inpainting/resolve/main/lama_fp16w.onnx?download=true" -o models/lama.onnx
+          curl -fL --retry 3 --connect-timeout 20 "https://huggingface.co/clickup/migan-onnx/resolve/main/migan_pipeline_v2.onnx?download=true" -o models/migan.onnx
+          test "$(stat -c%s models/lama.onnx)" = "102527873"
+          echo "3000bc2ada170e1a4dc5b1926c9a7cefc3bf66892069cbf7e2a2736cb3ccf84a  models/lama.onnx" | sha256sum -c -
+          test "$(stat -c%s models/migan.onnx)" = "28079181"
+          echo "6f1f3530a1a2324b19752018ce756088b07973cda8d7d890034ace5c8a48c40b  models/migan.onnx" | sha256sum -c -
+      - name: Run matched synthetic-image inference tests
+        run: |
+          python - <<'PY'
+          import json, os, time, resource
+          import numpy as np
+          from PIL import Image, ImageDraw
+          import onnxruntime as ort
+
+          W = H = 512
+          y, x = np.mgrid[0:H, 0:W]
+          image = np.zeros((H, W, 3), dtype=np.uint8)
+          image[..., 0] = (35 + x * 150 // W).astype(np.uint8)
+          image[..., 1] = (45 + y * 130 // H).astype(np.uint8)
+          image[..., 2] = (100 + (x + y) * 90 // (W + H)).astype(np.uint8)
+          canvas = Image.fromarray(image)
+          draw = ImageDraw.Draw(canvas)
+          draw.rectangle((150, 130, 360, 390), fill=(190, 125, 65))
+          draw.ellipse((205, 170, 305, 270), fill=(30, 80, 180))
+          draw.polygon([(160, 390), (255, 285), (350, 390)], fill=(40, 150, 70))
+          image = np.asarray(canvas).copy()
+          mask = np.zeros((H, W), dtype=np.uint8)
+          mask[:72, :] = 1
+          mask[-72:, :] = 1
+          mask[:, :72] = 1
+          mask[:, -72:] = 1
+          os.makedirs("results", exist_ok=True)
+          Image.fromarray(image).save("results/input.png")
+          Image.fromarray(mask * 255).save("results/mask.png")
+
+          def run_model(label, path, kind):
+              opts = ort.SessionOptions()
+              opts.intra_op_num_threads = 2
+              opts.inter_op_num_threads = 1
+              sess = ort.InferenceSession(path, sess_options=opts, providers=["CPUExecutionProvider"])
+              ins = {i.name: i for i in sess.get_inputs()}
+              if kind == "lama":
+                  img = image.astype(np.float32) / 255.0
+                  img[mask == 1] = 0.0
+                  feed = {
+                      "image": img.transpose(2,0,1)[None].astype(np.float32),
+                      "mask": mask[None,None].astype(np.float32)
+                  }
+              else:
+                  feed = {
+                      "image": image.transpose(2,0,1)[None].astype(np.uint8),
+                      "mask": ((1-mask)*255)[None,None].astype(np.uint8)
+                  }
+              missing = set(feed) - set(ins)
+              if missing:
+                  raise RuntimeError(f"{label}: expected inputs not found: {missing}; actual={list(ins)}")
+              sess.run(None, feed)  # warm-up
+              samples = []
+              output = None
+              for _ in range(3):
+                  start = time.perf_counter()
+                  output = sess.run(None, feed)[0]
+                  samples.append((time.perf_counter()-start)*1000)
+              arr = np.asarray(output)
+              if arr.ndim == 4: arr = arr[0]
+              if arr.shape[0] in (1,3,4): arr = arr.transpose(1,2,0)
+              if arr.dtype.kind == "f":
+                  if arr.max() <= 1.5: arr = arr * 255.0
+                  arr = np.clip(arr,0,255).astype(np.uint8)
+              else:
+                  arr = np.clip(arr,0,255).astype(np.uint8)
+              if arr.shape[2] == 1: arr = np.repeat(arr,3,axis=2)
+              if arr.shape[2] == 4: arr = arr[:,:,:3]
+              if arr.shape[:2] != (H,W):
+                  arr = np.asarray(Image.fromarray(arr).resize((W,H)))
+              Image.fromarray(arr).save(f"results/{label}.png")
+              known = (mask == 0)
+              delta = np.abs(arr.astype(np.int16)-image.astype(np.int16))[known]
+              return {
+                  "model": label,
+                  "input_names": list(ins),
+                  "output_shape": list(output.shape),
+                  "median_inference_ms": round(float(np.median(samples)),2),
+                  "runs_ms": [round(v,2) for v in samples],
+                  "known_region_mae": round(float(delta.mean()),3),
+                  "process_max_rss_mb": round(resource.getrusage(resource.RUSAGE_SELF).ru_maxrss/1024,2),
+                  "output_file": f"results/{label}.png"
+              }
+
+          results = [
+              run_model("lama", "models/lama.onnx", "lama"),
+              run_model("migan", "models/migan.onnx", "migan")
+          ]
+          with open("results/benchmark.json","w") as f: json.dump(results,f,indent=2)
+          print(json.dumps(results,indent=2))
+          PY
+      - name: Upload comparison images and metrics
+        uses: actions/upload-artifact@v4
+        with:
+          name: ai-inpainting-model-comparison
+          path: results/
+          retention-days: 7
