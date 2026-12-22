@@ -584,7 +584,7 @@ class EditorActivity : Activity() {
             gravity = Gravity.CENTER_VERTICAL
             clipChildren = false
             clipToPadding = false
-            listOf("Edit","Keyframe ◇","Audio","Text","Overlay","FX","Filter","Adjust","Ratio").forEach { name ->
+            listOf("Edit","Audio","Text","Overlay","FX","Ratio").forEach { name ->
                 val item = button(name, "$name tool") {
                     when (name) {
                         "Split" -> { splitTargetAudio = false; openTool("Split") }
@@ -630,7 +630,7 @@ class EditorActivity : Activity() {
                     "♫\nVolume & Audio" to "Clip Audio",
                     "◇\nKeyframe" to "Keyframe",
                     "▤\nCopy & Duplicate" to "Duplicate Clip",
-                    "✧\nAudio Enhancement" to "Audio",
+                    "✧\nAudio Enhancement" to "Audio Enhance",
                     "✂\nTrim" to "Trim",
                     "▦\nCrop" to "Crop",
                     "↻\nRotate & Flip" to "Transform",
@@ -640,8 +640,8 @@ class EditorActivity : Activity() {
                     "☼\nAdjust" to "Adjust",
                     "◉\nSpeed" to "Speed",
                     "◇\nAnimation" to "Animation",
-                    "✦\nAI Background Removal" to "AI Background Removal",
-                    "◎\nAI Scene & Highlights" to "AI Scene & Highlight Detection"
+                    "✦\nAI Background Removal" to "Overlay",
+                    "◎\nAI Scene & Highlights" to "Auto Motion"
                 )
                 editTools.chunked(3).forEach { group ->
                     val row = LinearLayout(this).apply { orientation=LinearLayout.HORIZONTAL; gravity=Gravity.CENTER_VERTICAL }
@@ -678,6 +678,22 @@ class EditorActivity : Activity() {
                     panel.addView(clipAudioTools,lp(-1,dp(48)))
                     panel.addView(button("Open Full Clip Audio Controls","Open all volume, fade, enhancement and normalization controls"){openTool("Clip Audio")},lp(-1,dp(42)))
                 }
+            }
+            "Delete & Gap" -> {
+                panel.addView(label("Delete the selected clip. At least one source clip must remain in the project.",11,Color.LTGRAY),lp(-1,dp(38)))
+                panel.addView(button("Delete Selected Clip","Delete the selected timeline clip") {
+                    deleteSelectedClip()
+                    if (previewMediaUris.isNotEmpty()) openTool("Delete & Gap")
+                },lp(-1,dp(46)))
+                panel.addView(button("Open Split Controls","Open split markers for the selected clip") { openTool("Split") },lp(-1,dp(46)))
+            }
+            "Freeze & Reverse" -> {
+                panel.addView(button("Freeze Current Frame","Create a still image from the current video frame") { freezeCurrentFrame() },lp(-1,dp(46)))
+                panel.addView(toggleControl("Reverse Clip","edit.reverse_clip"),lp(-1,dp(48)))
+                panel.addView(label("Reverse is controlled by the existing export setting. Freeze inserts a still clip after the selected clip.",11,Color.LTGRAY))
+            }
+            "Video Stabilization" -> {
+                panel.addView(label("Video stabilization is not implemented in this project yet. No placeholder control will change the video.",12,Color.LTGRAY),lp(-1,dp(54)))
             }
             "Trim" -> {
                 val selectedUri = previewMediaUris.getOrNull(currentPreviewIndex)?.toString()
@@ -1839,7 +1855,10 @@ class EditorActivity : Activity() {
             "Edit"->{scale=100;xPos=0;yPos=0;rotation=0;opacity=100;trimStartMs=0;trimEndMs=0;previewMediaUris.getOrNull(currentPreviewIndex)?.toString()?.let{clipTrims.remove(it)};toolSettings.remove("edit.transform");toolSettings.remove("edit.center_reframe")}
             "Trim"->{val uri=previewMediaUris.getOrNull(currentPreviewIndex);if(uri!=null){val d=mediaDurationMs(uri).coerceAtMost(Int.MAX_VALUE.toLong()).toInt();trimStartMs=0;trimEndMs=d;clipTrims[uri.toString()]=ClipTrim(0,d)}}
             "Animation"->{listOf("edit.animation_in","edit.animation_out","edit.animation_combo").forEach{toolSettings.remove(it)};previewAnimationName=null;animationPreviewAnimator?.cancel()}
-            "Transform"->toolSettings.remove("edit.transform")
+            "Transform","Rotate & Flip"->toolSettings.remove("edit.transform")
+            "Delete & Gap"->Unit
+            "Freeze & Reverse"->{toolSettings.remove("edit.reverse_clip")}
+            "Video Stabilization"->Unit
             "Reverse"->toolSettings.remove("edit.reverse_clip")
             "Crop"->toolSettings.remove("edit.crop")
             "Center Reframe"->toolSettings.put("edit.center_reframe",false)
@@ -3408,7 +3427,7 @@ class EditorActivity : Activity() {
     private fun refreshSheet(){ sheet=null; openSheet() }
     private fun closeSheet(){
         val closedTool=activeToolName
-        if (closedTool in setOf("Trim","Clip Duration","Animation","Auto Motion","Transform","Reverse","Move Clip","Replace Clip","Duplicate Clip","Freeze Frame","Extract Audio","Delete Clip","Crop","Center Reframe","Speed","Split","Clip Audio","Audio Volume","Audio Fade","Audio Enhance")) {
+        if (closedTool in setOf("Trim","Clip Duration","Animation","Auto Motion","Transform","Reverse","Move Clip","Replace Clip","Duplicate Clip","Freeze Frame","Extract Audio","Delete Clip","Delete & Gap","Freeze & Reverse","Video Stabilization","Crop","Center Reframe","Speed","Split","Clip Audio","Audio Volume","Audio Fade","Audio Enhance")) {
             val returnTool = when {
                 closedTool == "Split" && splitTargetAudio -> "Audio"
                 closedTool in setOf("Audio Volume","Audio Fade","Audio Enhance") -> "Audio"
