@@ -236,7 +236,7 @@ class MainActivity : ComponentActivity() {
         super.onResume()
         if (::store.isInitialized) {
             checkCompletedUpdateDownload()
-            if (!settingsPrefs.getString("update.pending_uri", null).isNullOrBlank() && (Build.VERSION.SDK_INT < 26 || packageManager.canRequestPackageInstalls())) installPendingUpdate()
+            if (!settingsPrefs.getString("update.pending_uri", null).isNullOrBlank() && (packageManager.canRequestPackageInstalls())) installPendingUpdate()
         }
         if (::store.isInitialized) {
             val id = editorReturnProjectId
@@ -307,7 +307,7 @@ class MainActivity : ComponentActivity() {
 
     private fun installPendingUpdate() {
         val raw = settingsPrefs.getString("update.pending_uri", null) ?: return
-        if (Build.VERSION.SDK_INT >= 26 && !packageManager.canRequestPackageInstalls()) {
+        if (!packageManager.canRequestPackageInstalls()) {
             if (!settingsPrefs.getBoolean("update.install_permission_requested", false)) {
                 settingsPrefs.edit().putBoolean("update.install_permission_requested", true).apply()
                 startActivity(Intent(android.provider.Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES, Uri.parse("package:$packageName")))
@@ -483,7 +483,7 @@ class MainActivity : ComponentActivity() {
         }
         if (tab == Tab.RECENT && selectedRecentIds.isNotEmpty()) {
             val deleteAll = Button(this).apply {
-                text = "Delete All"
+                text = getString(R.string.delete_all)
                 contentDescription = "Delete all selected recent projects"
                 isAllCaps = false
                 minHeight = dp(52)
@@ -495,7 +495,7 @@ class MainActivity : ComponentActivity() {
                     AlertDialog.Builder(this@MainActivity)
                         .setTitle("Delete all recent projects?")
                         .setMessage("This will permanently delete all selected recent project records.")
-                        .setPositiveButton("Delete All") { _, _ ->
+                        .setPositiveButton(R.string.delete_all) { _, _ ->
                             store.deleteAll()
                             selectedRecentIds.clear()
                             render()

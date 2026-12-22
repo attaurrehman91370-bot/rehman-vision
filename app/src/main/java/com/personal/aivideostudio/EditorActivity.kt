@@ -1556,14 +1556,19 @@ class EditorActivity : Activity() {
         val metricsByTime = mutableMapOf<Long, Pair<Float, Float>>()
         try {
             retriever.setDataSource(this, uri)
-            val stepMs = 250L
+            val spanMs = (endMs - startMs).coerceAtLeast(1L)
+            // Bound analysis work for long clips while keeping at least two samples per second.
+            val stepMs = maxOf(500L, (spanMs + 1799L) / 1800L)
             var previous: Bitmap? = null
             var timeMs = startMs.coerceAtLeast(0L)
             while (timeMs < endMs) {
                 val frame = runCatching {
                     val decoded = retriever.getFrameAtTime(timeMs * 1000L, MediaMetadataRetriever.OPTION_CLOSEST)
-                    if (decoded != null && (decoded.width > 256 || decoded.height > 256)) {
-                        Bitmap.createScaledBitmap(decoded, 160, 160, true).also { if (it !== decoded) decoded.recycle() }
+                    if (decoded != null && (decoded.width > 96 || decoded.height > 96)) {
+                        val ratio = minOf(96f / decoded.width, 96f / decoded.height)
+                        val width = (decoded.width * ratio).toInt().coerceAtLeast(1)
+                        val height = (decoded.height * ratio).toInt().coerceAtLeast(1)
+                        Bitmap.createScaledBitmap(decoded, width, height, false).also { if (it !== decoded) decoded.recycle() }
                     } else decoded
                 }.getOrNull()
                 if (frame != null) {
@@ -1581,7 +1586,7 @@ class EditorActivity : Activity() {
                 timeMs += stepMs
                 val percent = (((timeMs - startMs).toDouble() / (endMs - startMs).coerceAtLeast(1L)) * 100.0).toInt().coerceIn(0, 100)
                 onProgress?.invoke(percent)
-                if (timeMs - startMs > 0L && samples.size > 200000) break
+                if (samples.size >= 1800) break
             }
             previous?.let { if (!it.isRecycled) it.recycle() }
         } finally {
@@ -2461,13 +2466,16 @@ class EditorActivity : Activity() {
         },FrameLayout.LayoutParams(-1,-1))
         if (fxPreset == "Vignette") (canvasContainer ?: preview).addView(object : View(this) {
             private val paint = Paint(Paint.ANTI_ALIAS_FLAG)
-            override fun onDraw(canvas: Canvas) {
-                val radius = maxOf(width, height) * 0.72f
+            override fun onSizeChanged(w: Int, h: Int, oldw: Int, oldh: Int) {
+                super.onSizeChanged(w, h, oldw, oldh)
+                val radius = maxOf(w, h) * 0.72f
                 paint.shader = RadialGradient(
-                    width / 2f, height / 2f, radius,
+                    w / 2f, h / 2f, radius,
                     intArrayOf(0x00000000, 0x99000000.toInt()),
                     floatArrayOf(0.52f, 1f), Shader.TileMode.CLAMP
                 )
+            }
+            override fun onDraw(canvas: Canvas) {
                 canvas.drawRect(0f, 0f, width.toFloat(), height.toFloat(), paint)
             }
         }, FrameLayout.LayoutParams(-1, -1))
@@ -3930,7 +3938,7 @@ class EditorActivity : Activity() {
     private fun shape(color:Int)=GradientDrawable().apply{setColor(color);cornerRadius=dp(7).toFloat()}
     private fun lp(w:Int,h:Int)=LinearLayout.LayoutParams(w,h)
     private fun dp(v:Int)=(v*resources.displayMetrics.density).toInt()
-    private fun clock(ms:Long)=String.format("%02d:%02d.%03d",ms/60000,(ms/1000)%60,ms%1000)
+    private fun clock(ms:Long)=String.format(java.util.Locale.US,"%02d:%02d.%03d",ms/60000,(ms/1000)%60,ms%1000)
     private fun announce(s:String){if(getSharedPreferences("vcs_settings",MODE_PRIVATE).getBoolean("accessibility.announcements",true))root.announceForAccessibility(s)}
     override fun onPause(){if(isVoiceRecording)stopVoiceRecording(false);stopSfxPreview();previewPlaying=false;playbackHandler.removeCallbacks(playbackTicker);videoView?.pause();audioPlayer?.pause();voicePlayer?.pause();playButton?.text="▶";playButton?.contentDescription="Play preview";saveDraft();super.onPause()}
     override fun onDestroy(){if(isVoiceRecording)stopVoiceRecording(false);releaseClipAudioEffects();videoPlayer=null;runCatching{activeDenoiseTransformer?.cancel()};activeDenoiseTransformer=null;denoiseDialog?.dismiss();denoiseDialog=null;shakeAnimator?.cancel();stopSfxPreview();playbackHandler.removeCallbacks(playbackTicker);exportProgressHandler.removeCallbacks(exportProgressTask);videoView?.stopPlayback();videoView=null;releaseAudioEffects(false);releaseAudioEffects(true);audioPlayer?.release();audioPlayer=null;voicePlayer?.release();voicePlayer=null;runCatching{voiceRecorder?.release()};voiceRecorder=null;speechRecognizer?.destroy();speechRecognizer=null;recordingHandler.removeCallbacksAndMessages(null);if(selfieSegmenterLazy.isInitialized())runCatching{selfieSegmenter.close()};backgroundRemovedBitmap?.recycle();super.onDestroy()}

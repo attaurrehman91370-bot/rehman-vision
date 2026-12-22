@@ -40,4 +40,7 @@
     <string name="settings_placeholder">ترتیبات</string>
     <string name="back_to_home">ہوم پر واپس جائیں</string>
     <string name="home_title">ویژن کرافٹ اسٹوڈیو</string>
+    <string name="delete_all">سب حذف کریں</string>
+    <string name="selected_count">%1$d منتخب</string>
+    <string name="import_count">درآمد کریں %1$d</string>
 </resources>

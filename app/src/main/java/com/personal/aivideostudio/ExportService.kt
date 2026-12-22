@@ -14,14 +14,17 @@ import android.os.IBinder
 import android.os.Looper
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.transformer.ProgressHolder
+import androidx.media3.transformer.Transformer
 import androidx.core.app.NotificationCompat
 
 @UnstableApi
 class ExportService : Service() {
+    private var currentTransformer: Transformer? = null
     private val handler = Handler(Looper.getMainLooper())
     private val progressTask = object : Runnable {
         override fun run() {
-            val transformer = ExportCoordinator.transformer
+            val transformer = currentTransformer ?: ExportCoordinator.transformer
+            currentTransformer = transformer
             if (transformer == null) {
                 stopSelfAndRemove()
                 return
@@ -35,17 +38,15 @@ class ExportService : Service() {
 
     override fun onCreate() {
         super.onCreate()
-        if (Build.VERSION.SDK_INT >= 26) {
-            getSystemService(NotificationManager::class.java).createNotificationChannel(
-                NotificationChannel(CHANNEL_ID, "Video export", NotificationManager.IMPORTANCE_LOW)
-            )
-        }
+        getSystemService(NotificationManager::class.java).createNotificationChannel(
+            NotificationChannel(CHANNEL_ID, "Video export", NotificationManager.IMPORTANCE_LOW)
+        )
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         when (intent?.action) {
             ACTION_CANCEL -> {
-                ExportCoordinator.transformer?.cancel()
+                (currentTransformer ?: ExportCoordinator.transformer)?.cancel()
                 getSystemService(NotificationManager::class.java).notify(NOTIFICATION_ID, buildNotification(0, "Cancelling export…"))
             }
             ACTION_FINISH -> {
@@ -63,6 +64,7 @@ class ExportService : Service() {
                 stopSelfAndRemove()
             }
             else -> {
+                currentTransformer = ExportCoordinator.transformer
                 val notification = buildNotification(0, "Preparing export…")
                 if (Build.VERSION.SDK_INT >= 35) {
                     startForeground(NOTIFICATION_ID, notification, ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PROCESSING)
@@ -96,12 +98,13 @@ class ExportService : Service() {
 
     private fun stopSelfAndRemove() {
         handler.removeCallbacks(progressTask)
-        if (Build.VERSION.SDK_INT >= 24) stopForeground(STOP_FOREGROUND_REMOVE) else @Suppress("DEPRECATION") stopForeground(true)
+        stopForeground(STOP_FOREGROUND_REMOVE)
         stopSelf()
     }
 
     override fun onDestroy() {
         handler.removeCallbacks(progressTask)
+        currentTransformer = null
         super.onDestroy()
     }
 
@@ -116,7 +119,7 @@ class ExportService : Service() {
 
         fun start(context: Context) {
             val intent = Intent(context, ExportService::class.java).setAction(ACTION_START)
-            if (Build.VERSION.SDK_INT >= 26) context.startForegroundService(intent) else context.startService(intent)
+            context.startForegroundService(intent)
         }
 
         fun finish(context: Context) {
@@ -126,7 +129,7 @@ class ExportService : Service() {
         fun complete(context: Context) {
             runCatching {
                 val manager = context.getSystemService(NotificationManager::class.java)
-                if (Build.VERSION.SDK_INT >= 26) manager.createNotificationChannel(NotificationChannel(CHANNEL_ID, "Video export", NotificationManager.IMPORTANCE_LOW))
+                manager.createNotificationChannel(NotificationChannel(CHANNEL_ID, "Video export", NotificationManager.IMPORTANCE_LOW))
                 val open = PendingIntent.getActivity(context, 8108, Intent(context, MainActivity::class.java), PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
                 val done = NotificationCompat.Builder(context, CHANNEL_ID)
                     .setSmallIcon(R.drawable.ic_projects)

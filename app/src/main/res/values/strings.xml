@@ -50,4 +50,7 @@
     <string name="settings_placeholder">Settings placeholder</string>
     <string name="back_to_home">Back to Home</string>
     <string name="home_title">Vision Craft Studio</string>
+    <string name="delete_all">Delete All</string>
+    <string name="selected_count">%1$d selected</string>
+    <string name="import_count">Import %1$d</string>
 </resources>
