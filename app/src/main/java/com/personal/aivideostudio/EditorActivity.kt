@@ -873,7 +873,7 @@ class EditorActivity : Activity() {
                         isHorizontalScrollBarEnabled=false
                         addView(LinearLayout(this@EditorActivity).apply {
                             orientation=LinearLayout.HORIZONTAL
-                            listOf("Volume","Fade In","Fade Out","Normalize","Enhance Volume","Noise Reduction","Sound Effects","Split").forEach { tool ->
+                            listOf("Volume","Fade In","Fade Out","Normalize","Enhance Volume","Noise Reduction","Silence Remover","Sound Effects","Split").forEach { tool ->
                                 addView(button(tool,"Open $tool audio control") {
                                     if (!selectedAudioUri.isNullOrBlank()) audioTargetTrack = if (selectedVoice) "SFX/Voiceover" else "Music"
                                     when(tool){
@@ -1634,6 +1634,7 @@ class EditorActivity : Activity() {
                     panel.addView(numericStepper("Volume","audio.clip_volume",100,0,200,"%",listOf(1,5,10)))
                     panel.addView(numericStepper("Fade In","audio.fade_in",0,0,30,"s",listOf(1,5,10)))
                     panel.addView(numericStepper("Fade Out","audio.fade_out",0,0,30,"s",listOf(1,5,10)))
+                    addSilenceRemoverControls(panel, selectedVideo.toString(), "Original video audio")
                     panel.addView(toggleControl("Enhance Volume","audio.enhancer"),lp(-1,dp(46)))
                     panel.addView(toggleControl("Noise Reduction","audio.noise_reduction"),lp(-1,dp(46)))
                     panel.addView(toggleControl("AI Noise Removal","audio.noise_removal"),lp(-1,dp(46)))
