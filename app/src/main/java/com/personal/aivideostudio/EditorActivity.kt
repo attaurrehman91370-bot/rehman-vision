@@ -1716,7 +1716,8 @@ class EditorActivity : Activity() {
                     val key = sceneTransitionKey(mediaIndex, segmentStart)
                     val options = AutoMotionProfile.effectsForCategory(categoryId)
                     val offset = if (regenerate) 7 else 0
-                    val requestedEffect = AutoMotionProfile.effectById(selectedEffect)?.takeIf { it.categoryId == categoryId }\n                    val effect = if (selectedEffect == "Auto Mix" || requestedEffect == null) options[(sceneNumber + offset) % options.size] else requestedEffect
+                    val requestedEffect = AutoMotionProfile.effectById(selectedEffect)?.takeIf { it.categoryId == categoryId }
+                    val effect = if (selectedEffect == "Auto Mix" || requestedEffect == null) options[(sceneNumber + offset) % options.size] else requestedEffect
                     val effectId = effect?.id ?: options.first().id
                     generated.put(key, JSONObject()
                         .put("style", effectId)
