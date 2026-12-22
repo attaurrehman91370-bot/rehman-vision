@@ -15,7 +15,7 @@ import kotlin.math.sqrt
 object AudioNormalizer {
     data class Analysis(val gain: Float, val peak: Float, val rms: Float, val samples: Long)
 
-    fun analyze(context: Context, uri: Uri): Analysis {
+    fun analyze(context: Context, uri: Uri, onProgress: ((Int) -> Unit)? = null): Analysis {
         val extractor = MediaExtractor()
         var decoder: MediaCodec? = null
         try {
@@ -36,6 +36,7 @@ object AudioNormalizer {
             decoder.configure(format, null, null, 0)
             decoder.start()
 
+            val durationUs = format.getLong(MediaFormat.KEY_DURATION).coerceAtLeast(1L)
             val info = MediaCodec.BufferInfo()
             var inputDone = false
             var outputDone = false
@@ -94,6 +95,7 @@ object AudioNormalizer {
                                 }
                             }
                         }
+                        if (info.presentationTimeUs > 0L) onProgress?.invoke(((info.presentationTimeUs.toDouble() / durationUs) * 100.0).toInt().coerceIn(0, 100))
                         outputDone = (info.flags and MediaCodec.BUFFER_FLAG_END_OF_STREAM) != 0
                         decoder.releaseOutputBuffer(outputIndex, false)
                     }
