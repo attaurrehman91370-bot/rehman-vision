@@ -818,6 +818,33 @@ class EditorActivity : Activity() {
                 addView(panel)
             }
             addView(controls,LinearLayout.LayoutParams(-1,0,1f))
+            if (name == "Audio") {
+                val selectedVoice = audioTargetTrack == "SFX/Voiceover"
+                val selectedAudioUri = if (selectedVoice) voiceUri else audioUri
+                if (!selectedAudioUri.isNullOrBlank()) {
+                    addView(label("AUDIO QUICK TOOLS",10,Color.LTGRAY),lp(-1,dp(22)))
+                    val quickTools=HorizontalScrollView(this@EditorActivity).apply {
+                        isHorizontalScrollBarEnabled=false
+                        addView(LinearLayout(this@EditorActivity).apply {
+                            orientation=LinearLayout.HORIZONTAL
+                            listOf("Volume","Fade In","Fade Out","Normalize","Enhance Volume","Sound Effects","Split").forEach { tool ->
+                                addView(button(tool,"Open $tool audio control") {
+                                    audioTargetTrack = if (selectedVoice) "SFX/Voiceover" else "Music"
+                                    when(tool){
+                                        "Volume" -> openTool("Audio Volume")
+                                        "Fade In","Fade Out" -> openTool("Audio Fade")
+                                        "Normalize" -> normalizeAudioTracks(listOf(selectedAudioUri),"Selected audio")
+                                        "Enhance Volume" -> openTool("Audio Enhance")
+                                        "Sound Effects" -> openTool("Audio")
+                                        "Split" -> { splitTargetAudio=true; openTool("Split") }
+                                    }
+                                },LinearLayout.LayoutParams(dp(112),dp(44)).apply { setMargins(dp(3),0,dp(3),0) })
+                            }
+                        })
+                    }
+                    addView(quickTools,lp(-1,dp(48)))
+                }
+            }
         }
         render()
         sheet?.sendAccessibilityEvent(android.view.accessibility.AccessibilityEvent.TYPE_WINDOW_CONTENT_CHANGED)
@@ -1493,6 +1520,7 @@ class EditorActivity : Activity() {
                 }
             }
             "Audio"->{
+                if (audioTargetTrack == "Music" && audioUri.isNullOrBlank() && !voiceUri.isNullOrBlank()) audioTargetTrack = "SFX/Voiceover"
                 val isVoice = audioTargetTrack == "SFX/Voiceover"
                 val selectedUri = if (isVoice) voiceUri else audioUri
                 val hasAudio = !audioUri.isNullOrBlank() || !voiceUri.isNullOrBlank()
@@ -1511,28 +1539,7 @@ class EditorActivity : Activity() {
                     panel.addView(label("Recording voiceover…",11,Color.LTGRAY))
                 }
                 addSoundEffectPicker(panel)
-                if (!selectedUri.isNullOrBlank()) {
-                    val quickTools=HorizontalScrollView(this).apply {
-                        isHorizontalScrollBarEnabled=false
-                        addView(LinearLayout(this@EditorActivity).apply {
-                            orientation=LinearLayout.HORIZONTAL
-                            listOf("Volume","Fade In","Fade Out","Normalize","Enhance Volume","Sound Effects","Split").forEach { tool ->
-                                addView(button(tool,"Open $tool audio control") {
-                                    when(tool){
-                                        "Volume" -> { audioTargetTrack = if (isVoice) "SFX/Voiceover" else "Music"; openTool("Audio Volume") }
-                                        "Fade In","Fade Out" -> { audioTargetTrack = if (isVoice) "SFX/Voiceover" else "Music"; openTool("Audio Fade") }
-                                        "Normalize" -> normalizeAudioTracks(listOf(selectedUri),"Selected audio")
-                                        "Enhance Volume" -> { audioTargetTrack = if (isVoice) "SFX/Voiceover" else "Music"; openTool("Audio Enhance") }
-                                        "Sound Effects" -> { audioTargetTrack = if (isVoice) "SFX/Voiceover" else "Music"; openTool("Audio") }
-                                        "Split" -> openTool("Split")
-                                    }
-                                },LinearLayout.LayoutParams(dp(112),dp(44)).apply { setMargins(dp(3),0,dp(3),0) })
-                            }
-                        })
-                    }
-                    panel.addView(label("AUDIO QUICK TOOLS",10,Color.LTGRAY),lp(-1,dp(22)))
-                    panel.addView(quickTools,lp(-1,dp(48)))
-                }
+
             }
             "Text"->{num("Text Size",22,8,120,"sp",listOf(1,5,10));num("Letter Spacing",0,-20,100,"",listOf(1,5,10));num("Line Spacing",100,50,300,"%",listOf(1,5,10));num("Outline",0,0,20,"px",listOf(1,2,5));num("Shadow",0,0,30,"px",listOf(1,2,5));num("Glow",0,0,30,"px",listOf(1,2,5));num("Background Opacity",0,0,100,"%",listOf(1,5,10));num("Corner Radius",0,0,60,"dp",listOf(1,5,10));pick("Font","Noto Sans","Noto Nastaliq Urdu","System");pick("Text Color","White","Yellow","Cyan","Green","Red");pick("Direction","RTL","LTR");pick("Alignment","Start","Center","End");pick("Animation In","None","Fade","Slide","Typewriter","Pop");pick("Animation Out","None","Fade","Slide","Pop");pick("Animation Loop","None","Fade","Pulse");num("Animation Duration",500,100,5000,"ms",listOf(100,250,500));panel.addView(button("Auto Captions (Urdu)","Recognize Urdu speech and add editable captions"){startAutoCaptions()},lp(-1,dp(48)));panel.addView(button("Edit Caption Text","Edit current caption text"){editCaptionText()},lp(-1,dp(48)));panel.addView(button("Export Captions as SRT","Show SRT captions"){saveCaptionsAsSrt()},lp(-1,dp(48)))}
             "Overlay"->{num("Opacity",100,0,100,"%",listOf(1,5,10));num("Mask Feather",0,0,100,"px",listOf(1,5,10));pick("Blend Mode","Normal","Screen","Overlay","Multiply");pick("Mask","None","Circle","Rectangle","Linear");toggle("Remove Background");toggle("Chroma Key");pick("Sticker","None","Star","Heart","Fire","Sparkle")}
