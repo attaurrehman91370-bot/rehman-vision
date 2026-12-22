@@ -6,6 +6,55 @@ import kotlin.math.sin
 
 internal object AutoMotionProfile {
     data class Transform(val scale: Float, val x: Float, val y: Float, val rotation: Float)
+    data class Category(val id: String, val title: String)
+    data class MotionEffect(
+        val id: String,
+        val name: String,
+        val categoryId: String,
+        val categoryTitle: String,
+        val targetLabel: String,
+        val family: Int,
+        val variation: Int
+    )
+
+    val categories = listOf(
+        Category("documentary", "Documentary"),
+        Category("cinematic", "Cinematic"),
+        Category("action", "Dynamic & Action"),
+        Category("nature", "Nature & Travel"),
+        Category("social", "Social Media"),
+        Category("minimal", "Minimal & Professional")
+    )
+
+    private val families = listOf(
+        "Slow Push", "Slow Pull", "Left Pan", "Right Pan",
+        "Upward Tilt", "Downward Tilt", "Orbit", "Handheld Drift"
+    )
+    private val variations = listOf("Soft", "Balanced", "Wide", "Tight", "Extended")
+    private val categoryNames = mapOf(
+        "documentary" to listOf("Evidence Reveal", "Archive Drift", "Interview Focus", "Research Sweep", "Historic Push", "Map Journey", "Portrait Hold", "Field Report"),
+        "cinematic" to listOf("Epic Reveal", "Hero Push", "Anamorphic Drift", "Suspense Crawl", "Dramatic Orbit", "Close-up Pull", "Scene Glide", "Finale Rise"),
+        "action" to listOf("Impact Zoom", "Chase Pan", "Rapid Sweep", "Power Orbit", "Adrenaline Push", "Combat Shake", "Speed Tilt", "Momentum Pull"),
+        "nature" to listOf("Landscape Glide", "Mountain Rise", "Ocean Drift", "Forest Sweep", "Wildlife Focus", "Sunrise Reveal", "Skyward Pan", "Waterfall Flow"),
+        "social" to listOf("Hook Zoom", "Beat Push", "Punch In", "Swipe Pan", "Creator Focus", "Product Reveal", "Loop Drift", "Trend Snap"),
+        "minimal" to listOf("Clean Push", "Presentation Drift", "Product Focus", "Soft Parallax", "Steady Pan", "Corporate Glide", "Detail Reveal", "Quiet Pull")
+    )
+    val effects: List<MotionEffect> = categories.flatMapIndexed { categoryIndex, category ->
+        (0 until 40).map { index ->
+            val family = index / 5
+            val variation = index % 5
+            val title = categoryNames.getValue(category.id)[family] + " " + variations[variation]
+            MotionEffect(
+                id = "${category.id}_${(index + 1).toString().padStart(2, '0')}",
+                name = title,
+                categoryId = category.id,
+                categoryTitle = category.title,
+                targetLabel = "FULL VIDEO · ALL SCENES",
+                family = (family + categoryIndex) % families.size,
+                variation = variation
+            )
+        }
+    }
 
     val styles = listOf(
         "Cinematic Push", "Cinematic Pull", "Pan Left", "Pan Right",
@@ -13,7 +62,12 @@ internal object AutoMotionProfile {
         "Ken Burns", "Dynamic Zoom", "Documentary Drift", "Subtle Handheld", "Static"
     )
 
+    fun effectsForCategory(categoryId: String): List<MotionEffect> = effects.filter { it.categoryId == categoryId }
+    fun effectById(id: String): MotionEffect? = effects.firstOrNull { it.id == id }
+
     fun evaluate(style: String, progress: Float, intensity: Float): Transform {
+        val effect = effectById(style)
+        if (effect != null) return evaluateEffect(effect, progress, intensity)
         val t = progress.coerceIn(0f, 1f)
         val strength = intensity.coerceIn(0f, 1f)
         val smooth = (1f - cos(t * PI.toFloat())) / 2f
@@ -33,6 +87,37 @@ internal object AutoMotionProfile {
             "Documentary Drift" -> Transform(1f + 0.035f * strength * smooth, 0.025f * strength * (1f - 2f * smooth), 0.015f * strength * (1f - 2f * smooth), 0f)
             "Subtle Handheld" -> Transform(1f + 0.025f * strength, 0.006f * strength * wave, 0.006f * strength * cos(t * 2f * PI.toFloat()), 0.35f * strength * wave)
             else -> Transform(1f, 0f, 0f, 0f)
+        }
+    }
+
+    private fun evaluateEffect(effect: MotionEffect, progress: Float, intensity: Float): Transform {
+        val t = progress.coerceIn(0f, 1f)
+        val strength = intensity.coerceIn(0f, 1f)
+        val smooth = (1f - cos(t * PI.toFloat())) / 2f
+        val wave = sin(t * 2f * PI.toFloat() * (1f + effect.variation * 0.12f))
+        val variationScale = listOf(0.55f, 0.75f, 1f, 1.2f, 1.45f)[effect.variation]
+        val categoryScale = when (effect.categoryId) {
+            "documentary" -> 0.62f
+            "cinematic" -> 1.08f
+            "action" -> 1.38f
+            "nature" -> 0.82f
+            "social" -> 1.22f
+            else -> 0.48f
+        }
+        val amount = strength * variationScale * categoryScale
+        val push = 0.035f + 0.095f * amount
+        val pan = 0.018f + 0.075f * amount
+        val tilt = 0.015f + 0.065f * amount
+        val orbit = 0.35f + 1.55f * amount
+        return when (effect.family) {
+            0 -> Transform(1f + push * smooth, 0f, 0f, 0f)
+            1 -> Transform(1f + push * (1f - smooth), 0f, 0f, 0f)
+            2 -> Transform(1f + pan * 0.45f, pan * (1f - 2f * smooth), 0f, 0f)
+            3 -> Transform(1f + pan * 0.45f, -pan * (1f - 2f * smooth), 0f, 0f)
+            4 -> Transform(1f + tilt * 0.5f, 0f, tilt * (1f - 2f * smooth), 0f)
+            5 -> Transform(1f + tilt * 0.5f, 0f, -tilt * (1f - 2f * smooth), 0f)
+            6 -> Transform(1f + push * smooth, pan * 0.55f * (1f - 2f * smooth), tilt * 0.35f * wave, orbit * smooth)
+            else -> Transform(1f + 0.012f * amount, pan * 0.12f * wave, tilt * 0.12f * cos(t * 2f * PI.toFloat()), 0.18f * amount * wave)
         }
     }
 }
