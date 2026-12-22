@@ -2314,7 +2314,16 @@ class EditorActivity : Activity() {
             val track=muxer!!.addTrack(ex.getTrackFormat(index));muxer!!.start()
             val buffer=ByteBuffer.allocate(1024*1024);val info=MediaCodec.BufferInfo()
             while(true){buffer.clear();val size=ex.readSampleData(buffer,0);if(size<0)break;val sampleFlags=ex.sampleFlags;if(sampleFlags and MediaExtractor.SAMPLE_FLAG_ENCRYPTED!=0)throw IllegalStateException("Encrypted audio samples cannot be extracted");info.offset=0;info.size=size;info.presentationTimeUs=ex.sampleTime;info.flags=0;if(sampleFlags and MediaExtractor.SAMPLE_FLAG_SYNC!=0)info.flags=info.flags or MediaCodec.BUFFER_FLAG_KEY_FRAME;if(sampleFlags and MediaExtractor.SAMPLE_FLAG_PARTIAL_FRAME!=0)info.flags=info.flags or MediaCodec.BUFFER_FLAG_PARTIAL_FRAME;muxer!!.writeSampleData(track,buffer,info);ex.advance()}
-            muxer!!.stop();saveSnapshot();audioTargetTrack="SFX/Voiceover";voiceStartMs=playhead;voiceUri=FileProvider.getUriForFile(this,"${packageName}.fileprovider",file).toString();prepareAudioTrack(Uri.parse(voiceUri),true);saveDraft();announce("Audio extracted to SFX and Voiceover track.")
+            muxer!!.stop()
+             val extractedUri=FileProvider.getUriForFile(this,"${packageName}.fileprovider",file).toString()
+             saveSnapshot()
+             when {
+                 voiceUri.isNullOrBlank() -> { audioTargetTrack="SFX/Voiceover";voiceStartMs=playhead;voiceUri=extractedUri;prepareAudioTrack(Uri.parse(extractedUri),true) }
+                 audioUri.isNullOrBlank() -> { audioTargetTrack="Music";audioStartMs=playhead;audioUri=extractedUri;prepareAudioTrack(Uri.parse(extractedUri),false) }
+                 else -> throw IllegalStateException("Both Music and SFX/Voiceover tracks already contain audio. Remove or move one track before extracting another layer.")
+             }
+             saveDraft()
+             announce(if(audioTargetTrack=="Music") "Audio extracted to a separate Music timeline layer." else "Audio extracted to a separate SFX/Voiceover timeline layer.")
         }.onFailure{announce("Audio extraction failed: "+(it.message?:"unknown error"))}
         runCatching{muxer?.release()};runCatching{extractor?.release()}
     }
