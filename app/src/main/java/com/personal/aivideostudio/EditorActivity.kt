@@ -243,7 +243,7 @@ class EditorActivity : Activity() {
         override fun run() {
             val transformer = activeTransformer ?: return
             val holder = ProgressHolder()
-            if (transformer.getProgress(holder) == Transformer.PROGRESS_STATE_AVAILABLE) exportDialog?.progress = holder.progress
+            if (transformer.getProgress(holder) == Transformer.PROGRESS_STATE_AVAILABLE) exportDialog?.let { dialog -> dialog.progress = holder.progress.coerceIn(0, 100); dialog.setMessage("Exporting video · " + holder.progress.coerceIn(0, 100) + "%") }
             exportProgressHandler.postDelayed(this, 500L)
         }
     }
