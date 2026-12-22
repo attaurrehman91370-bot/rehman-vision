@@ -1353,8 +1353,8 @@ class EditorActivity : Activity() {
             "Crop"->toolSettings.remove("edit.crop")
             "Center Reframe"->toolSettings.put("edit.center_reframe",false)
             "Split"->{if(splitTargetAudio){val raw=if(audioTargetTrack=="SFX/Voiceover")voiceUri else audioUri;raw?.let{clipSplits.remove("audio:"+it)}}else{previewMediaUris.getOrNull(currentPreviewIndex)?.toString()?.let{clipSplits.remove(it)};splitMarkers.clear()}}
-            "Audio"->{audioVolume=1f;voiceVolume=1f;audioMuted=false;applyTrackVolumes()}
-            "Audio Volume"->{if(audioTargetTrack=="SFX/Voiceover")voiceVolume=1f else audioVolume=1f;audioMuted=false;applyTrackVolumes()}
+            "Audio"->{audioVolume=1f;voiceVolume=1f;audioMuted=false;applyTrackVolumes();audioPlayer?.let{applyRealtimeAudioEffects(it,false)};voicePlayer?.let{applyRealtimeAudioEffects(it,true)}}
+            "Audio Volume"->{if(audioTargetTrack=="SFX/Voiceover")voiceVolume=1f else audioVolume=1f;audioMuted=false;applyTrackVolumes();audioPlayer?.let{applyRealtimeAudioEffects(it,false)};voicePlayer?.let{applyRealtimeAudioEffects(it,true)}}
             "Audio Fade"->{toolSettings.remove("audio.fade_in");toolSettings.remove("audio.fade_out");applyAudioEnvelope()}
             "Audio Enhance"->{listOf("audio.enhancer","audio.noise_reduction","audio.bass_boost").forEach{toolSettings.remove(it)};audioPlayer?.let{applyRealtimeAudioEffects(it,false)};voicePlayer?.let{applyRealtimeAudioEffects(it,true)};applyClipAudioEffects(videoPlayer)}
             "Clip Audio"->{listOf("audio.clip_volume","audio.fade_in","audio.fade_out","audio.enhancer","audio.noise_reduction","audio.bass_boost").forEach{toolSettings.remove(it)};previewMediaUris.getOrNull(currentPreviewIndex)?.let{toolSettings.remove("audio.normalizer.gain."+it.toString().hashCode())};applyAudioEnvelope();applyClipAudioEffects(videoPlayer)}
