@@ -490,13 +490,34 @@ class EditorActivity : Activity() {
                     isHorizontalScrollBarEnabled = false
                     addView(clipButtons)
                 }, LinearLayout.LayoutParams(0, dp(36), 1f))
+            } else if (i == 4 || i == 5) {
+                val rawAudio = if (i == 4) audioUri else voiceUri
+                val trackStart = if (i == 4) audioStartMs else voiceStartMs
+                if (!rawAudio.isNullOrBlank()) {
+                    val sourceDuration = mediaDurationMs(Uri.parse(rawAudio)).coerceAtLeast(1L)
+                    val audioSplitPoints = clipSplits["audio:" + rawAudio].orEmpty().filter { it > 0L && it < sourceDuration }.distinct().sorted()
+                    val boundaries = (listOf(0L) + audioSplitPoints + listOf(sourceDuration)).distinct().sorted()
+                    val segmentRow = LinearLayout(this@EditorActivity).apply { gravity = Gravity.CENTER_VERTICAL }
+                    for (segmentIndex in 0 until boundaries.size - 1) {
+                        val segmentStart = boundaries[segmentIndex]
+                        val segmentEnd = boundaries[segmentIndex + 1]
+                        val selected = playhead >= trackStart + segmentStart && playhead < trackStart + segmentEnd
+                        segmentRow.addView(button("Part ${segmentIndex + 1}" + if (selected) " ✓" else "", "Select ${if (i == 4) "music" else "voiceover"} audio segment ${segmentIndex + 1}") {
+                            audioTargetTrack = if (i == 4) "Music" else "SFX/Voiceover"
+                            playhead = (trackStart + segmentStart).coerceAtLeast(0L)
+                            if (i == 4) runCatching { audioPlayer?.seekTo(segmentStart.coerceAtMost(Int.MAX_VALUE.toLong()).toInt()) }
+                            else runCatching { voicePlayer?.seekTo(segmentStart.coerceAtMost(Int.MAX_VALUE.toLong()).toInt()) }
+                            applyAudioEnvelope(); render(); announce("Audio segment ${segmentIndex + 1} selected.")
+                        },LinearLayout.LayoutParams(dp(84),dp(34)).apply { setMargins(dp(2),0,dp(2),0) })
+                    }
+                    row.addView(HorizontalScrollView(this@EditorActivity).apply { isHorizontalScrollBarEnabled=false; addView(segmentRow) },LinearLayout.LayoutParams(0,dp(36),1f))
+                } else {
+                    val targetTool = "Audio"
+                    row.addView(button(clipTitle, "$name timeline track. $clipTitle") { audioTargetTrack = if (i == 4) "Music" else "SFX/Voiceover"; openTool(targetTool) }, lp(dp(220), dp(34)))
+                }
             } else {
-                val targetTool = when (i) { 1 -> "Overlay"; 2 -> "Text"; 3 -> "FX"; 4, 5 -> "Audio"; 6 -> "Filter"; else -> "Edit" }
-                row.addView(button(clipTitle, "$name timeline track. $clipTitle") {
-                    if (i == 4) audioTargetTrack = "Music"
-                    if (i == 5) audioTargetTrack = "SFX/Voiceover"
-                    openTool(targetTool)
-                }, lp(dp(220), dp(34)))
+                val targetTool = when (i) { 1 -> "Overlay"; 2 -> "Text"; 3 -> "FX"; 6 -> "Filter"; else -> "Edit" }
+                row.addView(button(clipTitle, "$name timeline track. $clipTitle") { openTool(targetTool) }, lp(dp(220), dp(34)))
             }
             rows.addView(row, lp(-1, dp(48)))
         }
