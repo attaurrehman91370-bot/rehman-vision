@@ -1921,7 +1921,12 @@ class EditorActivity : Activity() {
             Toast.makeText(this, "No valid clips are available for export.", Toast.LENGTH_LONG).show()
             return
         }
-        val videoSequence = EditedMediaItemSequence.Builder(videoItems).build()
+        // Keep an audio track across mixed image/video clips. Images and silent videos
+        // have no source audio, but later clips may; forcing the track prevents Media3
+        // from failing when a later item introduces audio into the same sequence.
+        val videoSequence = EditedMediaItemSequence.Builder(videoItems)
+            .experimentalSetForceAudioTrack(true)
+            .build()
         val sequences = mutableListOf(videoSequence)
         overlayUri?.let { raw ->
             val overlay = Uri.parse(raw)
