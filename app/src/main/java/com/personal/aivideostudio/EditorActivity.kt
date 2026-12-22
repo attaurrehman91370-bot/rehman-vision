@@ -840,9 +840,10 @@ class EditorActivity : Activity() {
             "text.direction","text.font","text.alignment","text.outline","text.shadow","text.glow","text.background_opacity","text.corner_radius" -> Unit
             "audio.volume" -> { if(audioTargetTrack=="SFX/Voiceover") voiceVolume=(value as? Int ?: 100).coerceIn(0,200)/100f else audioVolume=(value as? Int ?: 100).coerceIn(0,200)/100f;applyTrackVolumes() }
             "audio.clip_volume" -> applyTrackVolumes()
+            "audio.fade_in","audio.fade_out" -> applyAudioEnvelope()
             "audio.mute" -> { audioMuted = value as? Boolean ?: audioMuted;applyTrackVolumes() }
             "audio.auto_ducking" -> applyTrackVolumes()
-            "audio.eq_bass","audio.eq_mid","audio.eq_treble","audio.bass_boost","audio.enhancer","audio.noise_reduction","audio.noise_removal","audio.reverb","audio.echo","audio.stereo_width" -> { applyTrackVolumes();audioPlayer?.let{applyRealtimeAudioEffects(it,false)};voicePlayer?.let{applyRealtimeAudioEffects(it,true)} }
+            "audio.eq_bass","audio.eq_mid","audio.eq_treble","audio.bass_boost","audio.enhancer","audio.noise_reduction","audio.noise_removal","audio.reverb","audio.echo","audio.stereo_width" -> { applyTrackVolumes();audioPlayer?.let{applyRealtimeAudioEffects(it,false)};voicePlayer?.let{applyRealtimeAudioEffects(it,true)};applyClipAudioEffects(videoPlayer) }
             "audio.pitch" -> {val factor=Math.pow(2.0,(value as? Int ?: 0)/12.0).toFloat();runCatching{audioPlayer?.playbackParams=PlaybackParams().setPitch(factor)};runCatching{voicePlayer?.playbackParams=PlaybackParams().setPitch(factor)}}
             "adjust.brightness" -> brightness = value as? Int ?: brightness
             "adjust.contrast" -> contrast = value as? Int ?: contrast
@@ -1048,8 +1049,36 @@ class EditorActivity : Activity() {
         val duck=toolSettings.optBoolean("audio.auto_ducking",false)&&voiceUri!=null
         val volume=if(audioMuted)0f else (audioVolume*audioNormalizationGain(audioUri)*factor*(if(duck)0.28f else 1f)).coerceIn(0f,1f)
         audioPlayer?.setVolume(volume,volume)
-        val clipGain=if(audioMuted)0f else (toolSettings.optInt("audio.clip_volume",100)/100f*factor).coerceIn(0f,1f)
-        videoView?.setOnPreparedListener{it.setVolume(clipGain,clipGain)}
+        val selected=previewMediaUris.getOrNull(currentPreviewIndex)
+        val player=videoPlayer
+        if(selected!=null && player!=null && (contentResolver.getType(selected)?: "").startsWith("video/") && hasAudioTrack(selected)){
+            val position=runCatching{player.currentPosition.toLong()}.getOrDefault(currentPreviewSourceStartMs)
+            val clipDuration=(currentPreviewSourceEndMs-currentPreviewSourceStartMs).coerceAtLeast(1L)
+            val elapsed=(position-currentPreviewSourceStartMs).coerceAtLeast(0L)
+            var clipFade=1f
+            if(fadeIn>0L && elapsed<fadeIn)clipFade=(elapsed.toFloat()/fadeIn).coerceIn(0f,1f)
+            if(fadeOut>0L && elapsed>clipDuration-fadeOut)clipFade=minOf(clipFade,((clipDuration-elapsed).toFloat()/fadeOut).coerceIn(0f,1f))
+            val clipGain=if(audioMuted)0f else (toolSettings.optInt("audio.clip_volume",100)/100f*audioNormalizationGain(selected.toString())*clipFade).coerceIn(0f,1f)
+            runCatching{player.setVolume(clipGain,clipGain)}
+        }
+    }
+    private fun releaseClipAudioEffects(){
+        clipAudioEffects.forEach { runCatching { it.release() } }
+        clipAudioEffects.clear()
+    }
+    private fun applyClipAudioEffects(player: MediaPlayer?){
+        releaseClipAudioEffects()
+        if(player==null)return
+        val selected=previewMediaUris.getOrNull(currentPreviewIndex) ?: return
+        if(!(contentResolver.getType(selected)?: "").startsWith("video/") || !hasAudioTrack(selected))return
+        val requestedGain=toolSettings.optInt("audio.clip_volume",100)/100f*audioNormalizationGain(selected.toString())
+        val boostDb=((requestedGain-1f).coerceAtLeast(0f)*1800f).toInt() + if(toolSettings.optBoolean("audio.enhancer",false)) 1200 else 0
+        if(boostDb>0)runCatching{
+            val enhancer=LoudnessEnhancer(player.audioSessionId)
+            enhancer.setTargetGain(boostDb.coerceIn(0,3000))
+            enhancer.enabled=true
+            clipAudioEffects.add(enhancer)
+        }
     }
     private fun syncAudioPlayer(player: MediaPlayer?, startOffsetMs: Long, isVoice: Boolean) {
         if (player == null) return
@@ -1083,6 +1112,7 @@ class EditorActivity : Activity() {
         audioPlayer?.setVolume(music.coerceIn(0f,1f),music.coerceIn(0f,1f));voicePlayer?.setVolume(voice.coerceIn(0f,1f),voice.coerceIn(0f,1f));videoView?.setOnPreparedListener{val clipGain=if(audioMuted)0f else (toolSettings.optInt("audio.clip_volume",100)/100f).coerceIn(0f,1f);it.setVolume(clipGain,clipGain)}
         syncAudioPlayer(audioPlayer, audioStartMs, false)
         syncAudioPlayer(voicePlayer, voiceStartMs, true)
+        applyAudioEnvelope()
     }
     private fun applyClipTransform(value:String){
         when(value){"Rotate 90°"->rotation=(rotation+90)%360;"Rotate 180°"->rotation=(rotation+180)%360;"None"->rotation=0}
@@ -2343,10 +2373,37 @@ class EditorActivity : Activity() {
                 } else null
                 if (speedPair != null) segmentEffects.add(speedPair.second)
                 if (isVideo && playbackSpeed != 1f && (audioMuted || !hasSourceAudio)) segmentEffects.add(SpeedChangeEffect(playbackSpeed.coerceIn(0.2f, 8f)))
+                val segmentAudioEffects = mutableListOf<AudioProcessor>()
+                if (isVideo && hasSourceAudio && !audioMuted) {
+                    val clipGain = (toolSettings.optInt("audio.clip_volume",100) / 100f * audioNormalizationGain(raw)).coerceIn(0f,2f)
+                    val clipChannelGain = ChannelMixingAudioProcessor().apply {
+                        putChannelMixingMatrix(ChannelMixingMatrix.createForConstantGain(1,1).scaleBy(clipGain))
+                        putChannelMixingMatrix(ChannelMixingMatrix.createForConstantGain(2,2).scaleBy(clipGain))
+                    }
+                    segmentAudioEffects.add(clipChannelGain)
+                    if (toolSettings.optBoolean("audio.noise_removal",false)) {
+                        segmentAudioEffects.add(SonicAudioProcessor().apply { setOutputSampleRateHz(48_000) })
+                        segmentAudioEffects.add(RnnoiseAudioProcessor())
+                    }
+                    val clipEnhancer = toolSettings.optBoolean("audio.enhancer",false)
+                    val bassDb = toolSettings.optInt("audio.eq_bass",0).coerceIn(-12,12).toFloat()
+                    val midDb = toolSettings.optInt("audio.eq_mid",0).coerceIn(-12,12).toFloat()
+                    val trebleDb = toolSettings.optInt("audio.eq_treble",0).coerceIn(-12,12).toFloat()
+                    val finalBass = (bassDb + toolSettings.optInt("audio.bass_boost",0).coerceIn(0,100) * 0.045f).coerceIn(-12f,12f)
+                    if (finalBass != 0f || midDb != 0f || trebleDb != 0f || clipEnhancer) segmentAudioEffects.add(AudioToneProcessor(finalBass,midDb,trebleDb,if (clipEnhancer) 0.65f else 0f))
+                    val echoAmount = toolSettings.optInt("audio.echo",0).coerceIn(0,100)
+                    val reverbAmount = if (toolSettings.optBoolean("audio.reverb",false)) 55 else 0
+                    val stereoWidth = toolSettings.optInt("audio.stereo_width",100).coerceIn(0,200)
+                    if (echoAmount > 0 || reverbAmount > 0 || stereoWidth != 100) segmentAudioEffects.add(AudioSpatialProcessor(echoAmount,reverbAmount,stereoWidth))
+                    val clipFadeIn = (toolSettings.optInt("audio.fade_in",0) * 1000L).coerceAtLeast(0L)
+                    val clipFadeOut = (toolSettings.optInt("audio.fade_out",0) * 1000L).coerceAtLeast(0L)
+                    if (clipFadeIn > 0L || clipFadeOut > 0L) segmentAudioEffects.add(FadeEnvelopeProcessor(clipFadeIn,clipFadeOut,clipEnd-clipStart,timeOffsetMs=segmentStart-clipStart))
+                }
+                speedPair?.first?.let { segmentAudioEffects.add(it) }
                 val item = EditedMediaItem.Builder(mediaBuilder.build())
                     .setFrameRate(30)
                     .setRemoveAudio(isVideo && audioMuted)
-                    .setEffects(Effects(speedPair?.let { listOf(it.first) }.orEmpty(), segmentEffects))
+                    .setEffects(Effects(segmentAudioEffects, segmentEffects))
                     .build()
                 videoItems.add(item)
             }
@@ -2900,6 +2957,8 @@ class EditorActivity : Activity() {
         videoView?.pause()
         target.removeAllViews()
         imagePreviewView = null
+        releaseClipAudioEffects()
+        videoPlayer = null
         if (type.startsWith("video/")) {
             val playerView = videoView ?: VideoView(this).also { videoView = it }
             (playerView.parent as? ViewGroup)?.removeView(playerView)
@@ -2908,6 +2967,7 @@ class EditorActivity : Activity() {
                 mp.isLooping = false
                 videoPlayer = mp
                 mp.setVolume(if (audioMuted) 0f else 1f, if (audioMuted) 0f else 1f)
+                applyClipAudioEffects(mp)
                 val duration = mp.duration.coerceAtLeast(1)
                 val firstVideo = previewMediaUris.take(index).none { contentResolver.getType(it)?.startsWith("video/") == true }
                 val clipTrim = clipTrimFor(index, duration.toLong())
