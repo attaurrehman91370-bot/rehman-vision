@@ -223,6 +223,7 @@ class EditorActivity : Activity() {
     private var activeAutoMotion = false
     private var activeAutoTransitions = false
     private var aiPhotoOutpainter: AiPhotoOutpainter? = null
+    private var aiMiganPhotoOutpainter: AiMiganPhotoOutpainter? = null
     private var normalizationDialog: ProgressDialog? = null
     private val denoiseProgressHandler = Handler(Looper.getMainLooper())
     private val denoiseProgressTask = object : Runnable {
@@ -3911,100 +3912,129 @@ class EditorActivity : Activity() {
             announce("Select a photo clip to use AI Extend Photo.")
             return
         }
-        val engine = aiPhotoOutpainter ?: AiPhotoOutpainter(this).also { aiPhotoOutpainter = it }
-        val startProcessing = {
-            val dialog = ProgressDialog(this).apply {
-                setProgressStyle(ProgressDialog.STYLE_HORIZONTAL)
-                max = 100
-                progress = 0
-                setTitle("AI Photo Extension")
-                setMessage("Preparing the on-device AI model...")
-                setCancelable(true)
-                setCanceledOnTouchOutside(false)
-                setOnCancelListener { engine.cancelCurrentOperation() }
-                show()
+
+        fun startWithModel(useMigan: Boolean) {
+            val lama = if (useMigan) null else (aiPhotoOutpainter ?: AiPhotoOutpainter(this).also { aiPhotoOutpainter = it })
+            val migan = if (useMigan) (aiMiganPhotoOutpainter ?: AiMiganPhotoOutpainter(this).also { aiMiganPhotoOutpainter = it }) else null
+            val modelName = if (useMigan) "MI-GAN" else "LaMa"
+            val modelSize = if (useMigan) "28 MB" else "103 MB"
+            val ready = if (useMigan) migan!!.modelReady() else lama!!.modelReady()
+            val cancelModel = { if (useMigan) migan!!.cancelCurrentOperation() else lama!!.cancelCurrentOperation() }
+            val downloadModel: ((Int) -> Unit, (Result<File>) -> Unit) -> Unit = { progress, complete ->
+                if (useMigan) migan!!.downloadModel(progress, complete) else lama!!.downloadModel(progress, complete)
             }
-            engine.downloadModel({ value ->
-                runOnUiThread { if (dialog.isShowing) { dialog.progress = value; dialog.setMessage("Downloading and verifying AI model · $value%") } }
-            }) { modelResult ->
-                runOnUiThread {
-                    if (modelResult.isFailure) {
-                        dialog.dismiss()
-                        if (modelResult.exceptionOrNull() is java.util.concurrent.CancellationException) {
-                            announce("AI photo extension cancelled.")
-                        } else {
-                            AlertDialog.Builder(this).setTitle("AI model download failed")
-                                .setMessage(modelResult.exceptionOrNull()?.message ?: "The model could not be downloaded or verified.")
-                                .setPositiveButton("OK", null).show()
-                            announce("AI photo extension could not start.")
+            val extendPhoto: (Bitmap, Float) -> Bitmap = { bitmap, ratio ->
+                if (useMigan) migan!!.extendPhoto(bitmap, ratio) else lama!!.extendPhoto(bitmap, ratio)
+            }
+
+            val startProcessing = {
+                val dialog = ProgressDialog(this).apply {
+                    setProgressStyle(ProgressDialog.STYLE_HORIZONTAL)
+                    max = 100
+                    progress = 0
+                    setTitle("AI Photo Extension · $modelName")
+                    setMessage("Preparing the on-device AI model...")
+                    setCancelable(true)
+                    setCanceledOnTouchOutside(false)
+                    setOnCancelListener { cancelModel() }
+                    show()
+                }
+                downloadModel({ value ->
+                    runOnUiThread {
+                        if (dialog.isShowing) {
+                            dialog.progress = value
+                            dialog.setMessage("Downloading and verifying $modelName · $value%")
                         }
-                    } else {
-                        dialog.progress = 0
-                        dialog.setMessage("Generating extended photo on this device...")
-                        Thread {
-                            var input: Bitmap? = null
-                            var output: Bitmap? = null
-                            val result = runCatching {
-                                val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
-                                contentResolver.openInputStream(sourceUri)?.use { stream -> BitmapFactory.decodeStream(stream, null, bounds) }
-                                var sampleSize = 1
-                                while (maxOf(bounds.outWidth, bounds.outHeight) / sampleSize > 4096) sampleSize *= 2
-                                input = contentResolver.openInputStream(sourceUri)?.use { stream ->
-                                    BitmapFactory.decodeStream(stream, null, BitmapFactory.Options().apply { inSampleSize = sampleSize })
-                                } ?: error("Could not open the selected photo.")
-                                val parts = aspectRatio.split(":")
-                                val targetRatio = if (parts.size == 2) (parts[0].toFloatOrNull() ?: 9f) / (parts[1].toFloatOrNull() ?: 16f) else 9f / 16f
-                                output = engine.extendPhoto(input!!, targetRatio)
-                                val directory = File(filesDir, "ai-extended").apply { mkdirs() }
-                                val file = File(directory, "AI-Extended-${System.currentTimeMillis()}.jpg")
-                                FileOutputStream(file).use { stream ->
-                                    check(output!!.compress(Bitmap.CompressFormat.JPEG, 96, stream)) { "Could not save the generated photo." }
-                                    stream.fd.sync()
-                                }
-                                FileProvider.getUriForFile(this, "$packageName.fileprovider", file)
+                    }
+                }) { modelResult ->
+                    runOnUiThread {
+                        if (modelResult.isFailure) {
+                            dialog.dismiss()
+                            if (modelResult.exceptionOrNull() is java.util.concurrent.CancellationException) {
+                                announce("AI photo extension cancelled.")
+                            } else {
+                                AlertDialog.Builder(this).setTitle("$modelName model download failed")
+                                    .setMessage(modelResult.exceptionOrNull()?.message ?: "The model could not be downloaded or verified.")
+                                    .setPositiveButton("OK", null).show()
+                                announce("AI photo extension could not start.")
                             }
-                            input?.recycle()
-                            output?.recycle()
-                            runOnUiThread {
-                                dialog.dismiss()
-                                result.onSuccess { generatedUri ->
-                                    if (index < previewMediaUris.size && previewMediaUris[index] == sourceUri) {
-                                        previewMediaUris = previewMediaUris.toMutableList().also { it[index] = generatedUri }
-                                        savedMediaOrder = previewMediaUris.map { it.toString() }
-                                        displayPreviewMedia(index, false)
-                                        saveDraft()
-                                        render()
-                                        announce("AI photo extension completed and added to the selected photo clip.")
-                                        Toast.makeText(this, "AI photo extension complete.", Toast.LENGTH_LONG).show()
-                                    } else {
-                                        announce("The selected clip changed. Generated photo was not applied.")
+                        } else {
+                            dialog.progress = 0
+                            dialog.setMessage("Generating extended photo on this device...")
+                            Thread {
+                                var input: Bitmap? = null
+                                var output: Bitmap? = null
+                                val result = runCatching {
+                                    val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+                                    contentResolver.openInputStream(sourceUri)?.use { stream -> BitmapFactory.decodeStream(stream, null, bounds) }
+                                    var sampleSize = 1
+                                    while (maxOf(bounds.outWidth, bounds.outHeight) / sampleSize > 4096) sampleSize *= 2
+                                    input = contentResolver.openInputStream(sourceUri)?.use { stream ->
+                                        BitmapFactory.decodeStream(stream, null, BitmapFactory.Options().apply { inSampleSize = sampleSize })
+                                    } ?: error("Could not open the selected photo.")
+                                    val parts = aspectRatio.split(":")
+                                    val targetRatio = if (parts.size == 2) (parts[0].toFloatOrNull() ?: 9f) / (parts[1].toFloatOrNull() ?: 16f) else 9f / 16f
+                                    output = extendPhoto(input!!, targetRatio)
+                                    val directory = File(filesDir, "ai-extended").apply { mkdirs() }
+                                    val file = File(directory, "AI-Extended-${System.currentTimeMillis()}.jpg")
+                                    FileOutputStream(file).use { stream ->
+                                        check(output!!.compress(Bitmap.CompressFormat.JPEG, 96, stream)) { "Could not save the generated photo." }
+                                        stream.fd.sync()
                                     }
-                                }.onFailure { error ->
-                                    if (error is java.util.concurrent.CancellationException) {
-                                        announce("AI photo extension cancelled.")
-                                    } else {
-                                        AlertDialog.Builder(this).setTitle("AI photo extension failed")
-                                            .setMessage(error.message ?: "An unexpected processing error occurred.")
-                                            .setPositiveButton("OK", null).show()
-                                        announce("AI photo extension failed.")
+                                    FileProvider.getUriForFile(this, "$packageName.fileprovider", file)
+                                }
+                                input?.recycle()
+                                output?.recycle()
+                                runOnUiThread {
+                                    dialog.dismiss()
+                                    result.onSuccess { generatedUri ->
+                                        if (index < previewMediaUris.size && previewMediaUris[index] == sourceUri) {
+                                            previewMediaUris = previewMediaUris.toMutableList().also { it[index] = generatedUri }
+                                            savedMediaOrder = previewMediaUris.map { it.toString() }
+                                            displayPreviewMedia(index, false)
+                                            saveDraft()
+                                            render()
+                                            announce("AI photo extension completed and added to the selected photo clip.")
+                                            Toast.makeText(this, "AI photo extension complete.", Toast.LENGTH_LONG).show()
+                                        } else {
+                                            announce("The selected clip changed. Generated photo was not applied.")
+                                        }
+                                    }.onFailure { error ->
+                                        if (error is java.util.concurrent.CancellationException) {
+                                            announce("AI photo extension cancelled.")
+                                        } else {
+                                            AlertDialog.Builder(this).setTitle("AI photo extension failed")
+                                                .setMessage(error.message ?: "An unexpected processing error occurred.")
+                                                .setPositiveButton("OK", null).show()
+                                            announce("AI photo extension failed.")
+                                        }
                                     }
                                 }
-                            }
-                        }.start()
+                            }.start()
+                        }
                     }
                 }
             }
+
+            if (ready) {
+                startProcessing()
+            } else {
+                AlertDialog.Builder(this)
+                    .setTitle("Download $modelName model · $modelSize")
+                    .setMessage("The free model downloads once. After that, photo extension runs locally on this phone. Your photo is not uploaded.")
+                    .setPositiveButton("Download & Continue") { _, _ -> startProcessing() }
+                    .setNegativeButton("Cancel", null)
+                    .show()
+            }
         }
-        if (engine.modelReady()) {
-            startProcessing()
-        } else {
-            AlertDialog.Builder(this)
-                .setTitle("Download AI model · 103 MB")
-                .setMessage("The free LaMa model will be downloaded once. After that, photo extension runs locally on this phone and does not upload your photo.")
-                .setPositiveButton("Download & Continue") { _, _ -> startProcessing() }
-                .setNegativeButton("Cancel", null)
-                .show()
-        }
+
+        AlertDialog.Builder(this)
+            .setTitle("Choose AI photo engine")
+            .setItems(arrayOf("LaMa · recommended quality", "MI-GAN · faster alternative")) { _, which ->
+                startWithModel(which == 1)
+            }
+            .setNegativeButton("Cancel", null)
+            .show()
     }
 
     private fun advancePreviewMedia() {
@@ -4345,6 +4375,6 @@ class EditorActivity : Activity() {
     private fun clock(ms:Long)=String.format(java.util.Locale.US,"%02d:%02d.%03d",ms/60000,(ms/1000)%60,ms%1000)
     private fun announce(s:String){if(getSharedPreferences("vcs_settings",MODE_PRIVATE).getBoolean("accessibility.announcements",true))root.announceForAccessibility(s)}
     override fun onPause(){if(isVoiceRecording)stopVoiceRecording(false);stopSfxPreview();previewPlaying=false;playbackHandler.removeCallbacks(playbackTicker);videoView?.pause();audioPlayer?.pause();voicePlayer?.pause();playButton?.text="▶";playButton?.contentDescription="Play preview";saveDraft();super.onPause()}
-    override fun onDestroy(){if(isVoiceRecording)stopVoiceRecording(false);releaseClipAudioEffects();videoPlayer=null;runCatching{activeDenoiseTransformer?.cancel()};activeDenoiseTransformer=null;denoiseDialog?.dismiss();denoiseDialog=null;shakeAnimator?.cancel();stopSfxPreview();playbackHandler.removeCallbacks(playbackTicker);exportProgressHandler.removeCallbacks(exportProgressTask);videoView?.stopPlayback();videoView=null;releaseAudioEffects(false);releaseAudioEffects(true);audioPlayer?.release();audioPlayer=null;voicePlayer?.release();voicePlayer=null;runCatching{voiceRecorder?.release()};voiceRecorder=null;speechRecognizer?.destroy();speechRecognizer=null;aiPhotoOutpainter?.close();aiPhotoOutpainter=null;recordingHandler.removeCallbacksAndMessages(null);if(selfieSegmenterLazy.isInitialized())runCatching{selfieSegmenter.close()};backgroundRemovedBitmap?.recycle();super.onDestroy()}
+    override fun onDestroy(){if(isVoiceRecording)stopVoiceRecording(false);releaseClipAudioEffects();videoPlayer=null;runCatching{activeDenoiseTransformer?.cancel()};activeDenoiseTransformer=null;denoiseDialog?.dismiss();denoiseDialog=null;shakeAnimator?.cancel();stopSfxPreview();playbackHandler.removeCallbacks(playbackTicker);exportProgressHandler.removeCallbacks(exportProgressTask);videoView?.stopPlayback();videoView=null;releaseAudioEffects(false);releaseAudioEffects(true);audioPlayer?.release();audioPlayer=null;voicePlayer?.release();voicePlayer=null;runCatching{voiceRecorder?.release()};voiceRecorder=null;speechRecognizer?.destroy();speechRecognizer=null;aiPhotoOutpainter?.close();aiPhotoOutpainter=null;aiMiganPhotoOutpainter?.close();aiMiganPhotoOutpainter=null;recordingHandler.removeCallbacksAndMessages(null);if(selfieSegmenterLazy.isInitialized())runCatching{selfieSegmenter.close()};backgroundRemovedBitmap?.recycle();super.onDestroy()}
     override fun onBackPressed(){if(sheet!=null)closeSheet()else{saveDraft();super.onBackPressed()}}
 }
