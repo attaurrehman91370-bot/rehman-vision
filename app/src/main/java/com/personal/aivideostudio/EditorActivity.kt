@@ -3919,7 +3919,9 @@ class EditorActivity : Activity() {
                 progress = 0
                 setTitle("AI Photo Extension")
                 setMessage("Preparing the on-device AI model...")
-                setCancelable(false)
+                setCancelable(true)
+                setCanceledOnTouchOutside(false)
+                setOnCancelListener { engine.cancelCurrentOperation() }
                 show()
             }
             engine.downloadModel({ value ->
@@ -3928,10 +3930,14 @@ class EditorActivity : Activity() {
                 runOnUiThread {
                     if (modelResult.isFailure) {
                         dialog.dismiss()
-                        AlertDialog.Builder(this).setTitle("AI model download failed")
-                            .setMessage(modelResult.exceptionOrNull()?.message ?: "The model could not be downloaded or verified.")
-                            .setPositiveButton("OK", null).show()
-                        announce("AI photo extension could not start.")
+                        if (modelResult.exceptionOrNull() is java.util.concurrent.CancellationException) {
+                            announce("AI photo extension cancelled.")
+                        } else {
+                            AlertDialog.Builder(this).setTitle("AI model download failed")
+                                .setMessage(modelResult.exceptionOrNull()?.message ?: "The model could not be downloaded or verified.")
+                                .setPositiveButton("OK", null).show()
+                            announce("AI photo extension could not start.")
+                        }
                     } else {
                         dialog.progress = 0
                         dialog.setMessage("Generating extended photo on this device...")
@@ -3974,10 +3980,14 @@ class EditorActivity : Activity() {
                                         announce("The selected clip changed. Generated photo was not applied.")
                                     }
                                 }.onFailure { error ->
-                                    AlertDialog.Builder(this).setTitle("AI photo extension failed")
-                                        .setMessage(error.message ?: "An unexpected processing error occurred.")
-                                        .setPositiveButton("OK", null).show()
-                                    announce("AI photo extension failed.")
+                                    if (error is java.util.concurrent.CancellationException) {
+                                        announce("AI photo extension cancelled.")
+                                    } else {
+                                        AlertDialog.Builder(this).setTitle("AI photo extension failed")
+                                            .setMessage(error.message ?: "An unexpected processing error occurred.")
+                                            .setPositiveButton("OK", null).show()
+                                        announce("AI photo extension failed.")
+                                    }
                                 }
                             }
                         }.start()
