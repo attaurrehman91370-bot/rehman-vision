@@ -198,6 +198,15 @@ class EditorActivity : Activity() {
     private var aspectRatio = "9:16"
     private var exportResolution = "1080p"
     private var filterPreset = "Original"
+    private var previewFilterName: String? = null
+    private var pendingFilterName = "Cinematic Gold"
+    private var animationCategory = "All"
+    private var animationKind = "In"
+    private var pendingAnimationName = ""
+    private var previewAnimationName: String? = null
+    private var soundCategory = "All"
+    private var pendingSoundName = "Soft Whoosh"
+    private var sfxPreviewPlayer: MediaPlayer? = null
     private var fxPreset = "None"
     private var brightness = 0
     private var contrast = 100
@@ -754,7 +763,7 @@ class EditorActivity : Activity() {
             "ratio.canvas_background" -> applyCanvasBackground()
             "speed.speed" -> { playbackSpeed = ((value as? Int ?: 100) / 100f).coerceIn(0.2f,8f); runCatching { videoPlayer?.playbackParams = PlaybackParams().setSpeed(playbackSpeed.coerceIn(0.2f,8f)) } }
             "speed.speed_preset" -> { playbackSpeed = (value as? String)?.removeSuffix("x")?.toFloatOrNull() ?: playbackSpeed;runCatching{videoPlayer?.playbackParams=PlaybackParams().setSpeed(playbackSpeed.coerceIn(0.2f,8f))} }
-            "filter.filter" -> filterPreset = when(value as? String){ "None" -> "Original"; "B&W" -> "Mono"; "Vintage" -> "Sepia"; "Cinematic" -> "Warm"; "Teal & Orange" -> "Cool"; "Vivid" -> "Warm"; else -> value as? String ?: filterPreset }
+            "filter.filter" -> filterPreset = if ((value as? String) == "None") "Original" else value as? String ?: filterPreset
             "fx.video_fx" -> fxPreset = value as? String ?: fxPreset
             "overlay.opacity" -> opacity = (value as? Int ?: opacity).coerceIn(0,100)
             "text.text_size" -> textSizeSp = (value as? Int ?: textSizeSp).coerceIn(8,120)
@@ -1127,7 +1136,7 @@ class EditorActivity : Activity() {
     }
     private fun choiceControl(title:String,key:String,options:List<String>):View{
         val group=LinearLayout(this).apply{orientation=LinearLayout.VERTICAL};group.addView(label(title,12,Color.WHITE),lp(-1,dp(24)));val row=LinearLayout(this).apply{gravity=Gravity.CENTER_VERTICAL}
-        options.forEach{v->row.addView(button(if(toolSettings.optString(key,options.first())==v)"✓ "+v else v,"Choose "+title+" "+v){putSetting(key,v);if(key=="audio.quick_sfx")generateSfx(v);if(key=="fx.transition")previewTransition(v);announce(title+" "+v+" selected");openTool(activeToolName)},LinearLayout.LayoutParams(dp(112),dp(48)))}
+        options.forEach{v->row.addView(button(if(toolSettings.optString(key,options.first())==v)"✓ "+v else v,"Choose "+title+" "+v){putSetting(key,v);if(key=="fx.transition")previewTransition(v);announce(title+" "+v+" selected");openTool(activeToolName)},LinearLayout.LayoutParams(dp(112),dp(48)))}
         group.addView(HorizontalScrollView(this).apply{isHorizontalScrollBarEnabled=false;addView(row)},lp(-1,dp(52)));return group
     }
     private fun toggleControl(title:String,key:String):View{val on=toolSettings.optBoolean(key,false);return button((if(on)"ON " else "OFF ")+title,"Toggle "+title){putSetting(key,!toolSettings.optBoolean(key,false));openTool(activeToolName);announce(title+" toggled")}.apply{minHeight=dp(48)}}
@@ -1147,12 +1156,142 @@ class EditorActivity : Activity() {
         }
         saveDraft();updatePreviewOverlays();announce(tool+" settings reset")
     }
+
+    private fun categoryButtons(panel: LinearLayout, categories: List<String>, selected: String, onSelect: (String) -> Unit) {
+        val row = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
+        categories.forEach { category ->
+            row.addView(button(if (category == selected) "✓ " + category else category, "Filter category " + category) {
+                onSelect(category)
+            }, LinearLayout.LayoutParams(0, dp(44), 1f))
+        }
+        panel.addView(row, lp(-1, dp(48)))
+    }
+
+    private fun addFilterPicker(panel: LinearLayout) {
+        panel.addView(label("50 categorized filters. Select, preview, then apply.", 12, Color.LTGRAY))
+        val categories = listOf("All", "Cinematic", "Film", "Retro", "Monochrome", "Cool", "Warm", "Pastel", "Creative", "Nature", "Clean", "Portrait", "Lifestyle")
+        categoryButtons(panel, categories, toolSettings.optString("filter.category", "All")) { selected ->
+            toolSettings.put("filter.category", selected); openTool("Filter")
+        }
+        val category = toolSettings.optString("filter.category", "All")
+        VcsPresetCatalog.filters.filter { category == "All" || it.category == category }.forEach { preset ->
+            panel.addView(button(if (pendingFilterName == preset.name) "• " + preset.name + " · " + preset.category else preset.name + " · " + preset.category,
+                "Select filter " + preset.name + ", category " + preset.category) {
+                pendingFilterName = preset.name
+                announce(preset.name + " selected. Preview before applying.")
+                openTool("Filter")
+            }, lp(-1, dp(46)))
+        }
+        panel.addView(button("Preview Filter", "Preview " + pendingFilterName + " without applying") {
+            previewFilterName = pendingFilterName
+            updatePreviewOverlays()
+            announce("Previewing " + pendingFilterName + ". Project is unchanged.")
+        }, lp(-1, dp(48)))
+        panel.addView(button("Apply Filter", "Apply " + pendingFilterName + " to the project") {
+            saveSnapshot()
+            filterPreset = pendingFilterName
+            toolSettings.put("filter.filter", pendingFilterName)
+            toolSettings.put("filter.intensity", 100)
+            previewFilterName = null
+            saveDraft(); updatePreviewOverlays()
+            announce(pendingFilterName + " applied to project.")
+            openTool("Filter")
+        }, lp(-1, dp(48)))
+        panel.addView(button("Cancel Preview", "Discard filter preview") {
+            previewFilterName = null; updatePreviewOverlays(); announce("Filter preview cancelled.")
+        }, lp(-1, dp(44)))
+    }
+
+    private fun addAnimationPicker(panel: LinearLayout) {
+        panel.addView(label("150 animations · 50 In, 50 Out, 50 Combo. Preview before applying.", 12, Color.LTGRAY))
+        val kinds = listOf("In", "Out", "Combo")
+        categoryButtons(panel, kinds, animationKind) { selected -> animationKind = selected; openTool("Edit") }
+        val categories = listOf("All", "Documentary", "Islamic", "Nature")
+        categoryButtons(panel, categories, animationCategory) { selected -> animationCategory = selected; openTool("Edit") }
+        VcsPresetCatalog.animations.filter { it.kind == animationKind && (animationCategory == "All" || it.category == animationCategory) }.forEach { preset ->
+            panel.addView(button(if (pendingAnimationName == preset.name) "• " + preset.name else preset.name + " · " + preset.category,
+                "Select " + preset.kind + " animation " + preset.name + ", " + preset.category) {
+                pendingAnimationName = preset.name
+                announce(preset.name + " selected. Preview before applying.")
+                openTool("Edit")
+            }, lp(-1, dp(46)))
+        }
+        panel.addView(button("Preview Animation", "Preview " + pendingAnimationName + " without applying") {
+            previewAnimationName = pendingAnimationName
+            previewAnimationPreset(pendingAnimationName)
+            announce("Previewing " + pendingAnimationName + ". Project is unchanged.")
+        }, lp(-1, dp(48)))
+        panel.addView(button("Apply Animation", "Apply " + pendingAnimationName + " to the selected clip") {
+            val preset = VcsPresetCatalog.animations.firstOrNull { it.name == pendingAnimationName && it.kind == animationKind }
+            if (preset != null) {
+                saveSnapshot()
+                toolSettings.put("edit.animation_" + animationKind.lowercase(), preset.name)
+                previewAnimationName = null
+                saveDraft(); updatePreviewOverlays()
+                announce(preset.name + " applied.")
+                openTool("Edit")
+            }
+        }, lp(-1, dp(48)))
+        panel.addView(button("Cancel Preview", "Discard animation preview") {
+            previewAnimationName = null
+            canvasContainer?.animate()?.cancel()
+            canvasContainer?.apply { alpha=1f;scaleX=1f;scaleY=1f;translationX=0f;translationY=0f;rotation=0f }
+            announce("Animation preview cancelled.")
+        }, lp(-1, dp(44)))
+    }
+
+    private fun previewAnimationPreset(name: String) {
+        val view = canvasContainer ?: return
+        val preset = VcsPresetCatalog.animations.firstOrNull { it.name == name } ?: return
+        val duration = toolSettings.optInt("edit.animation_duration", 500).toLong().coerceIn(100L, 5000L)
+        view.animate().cancel()
+        view.alpha = 1f; view.scaleX = 1f; view.scaleY = 1f
+        view.translationX = 0f; view.translationY = 0f; view.rotation = 0f
+        val amount = preset.intensity
+        when (preset.motion) {
+            "Fade" -> { view.alpha = 0.12f; view.animate().alpha(1f).setDuration(duration).start() }
+            "Slide" -> { view.translationX = dp((90f * amount).toInt()).toFloat(); view.animate().translationX(0f).setDuration(duration).start() }
+            "Rise" -> { view.translationY = dp((70f * amount).toInt()).toFloat(); view.animate().translationY(0f).setDuration(duration).start() }
+            "Rotate" -> { view.rotation = -18f * amount; view.animate().rotation(0f).setDuration(duration).start() }
+            "Ripple" -> { view.scaleX = .72f; view.scaleY = .72f; view.animate().scaleX(1f).scaleY(1f).setDuration(duration).start() }
+            "Glow" -> { view.alpha = .55f; view.animate().alpha(1f).setDuration(duration).start() }
+            else -> { view.scaleX = .68f; view.scaleY = .68f; view.animate().scaleX(1f).scaleY(1f).setDuration(duration).start() }
+        }
+    }
+
+    private fun addSoundEffectPicker(panel: LinearLayout) {
+        panel.addView(label("50 generated sound effects · preview first, then apply to SFX track.", 12, Color.LTGRAY))
+        val categories = listOf("All", "Motion", "UI", "Impact", "Nature", "Ambient")
+        categoryButtons(panel, categories, soundCategory) { selected -> soundCategory = selected; openTool("Audio") }
+        VcsPresetCatalog.sounds.filter { soundCategory == "All" || it.category == soundCategory }.forEach { preset ->
+            panel.addView(button(if (pendingSoundName == preset.name) "• " + preset.name + " · " + preset.category else preset.name + " · " + preset.category,
+                "Select sound effect " + preset.name + ", " + preset.category) {
+                pendingSoundName = preset.name
+                announce(preset.name + " selected. Preview before applying.")
+                openTool("Audio")
+            }, lp(-1, dp(46)))
+        }
+        panel.addView(button("Preview Sound", "Play preview of " + pendingSoundName + " without adding it") {
+            generateSfx(pendingSoundName, false)
+        }, lp(-1, dp(48)))
+        panel.addView(button("Apply Sound Effect", "Add " + pendingSoundName + " to SFX timeline") {
+            generateSfx(pendingSoundName, true)
+        }, lp(-1, dp(48)))
+        panel.addView(button("Stop Preview", "Stop sound preview") { stopSfxPreview() }, lp(-1, dp(44)))
+    }
+
+    private fun stopSfxPreview() {
+        runCatching { sfxPreviewPlayer?.stop() }
+        runCatching { sfxPreviewPlayer?.release() }
+        sfxPreviewPlayer = null
+    }
+
     private fun addProControls(name:String,panel:LinearLayout){
         fun num(t:String,d:Int,lo:Int,hi:Int,u:String,steps:List<Int>){panel.addView(numericStepper(t,settingKey(name,t),d,lo,hi,u,steps))}
         fun pick(t:String,vararg values:String){panel.addView(choiceControl(t,settingKey(name,t),values.toList()))}
         fun toggle(t:String){panel.addView(toggleControl(t,settingKey(name,t)))}
         when(name){
-            "Edit"->{panel.addView(button("Keyframe ◇","Open Step 5 keyframe controls"){openSheet()},lp(-1,dp(48)));pick("Animation In","None","Fade","Slide","Zoom","Pop","Typewriter");pick("Animation Out","None","Fade","Slide","Zoom","Pop");pick("Animation Combo","None","Fade + Zoom","Slide + Fade","Pop + Fade");num("Animation Duration",500,0,5000,"ms",listOf(100,250,500));pick("Transform","None","Rotate 90°","Rotate 180°","Flip H","Flip V","Mirror");toggle("Reverse Clip");panel.addView(button("Move Clip Left","Move clip earlier"){movePreviewClip(currentPreviewIndex,-1)},lp(-1,dp(48)));panel.addView(button("Move Clip Right","Move clip later"){movePreviewClip(currentPreviewIndex,1)},lp(-1,dp(48)));panel.addView(button("Replace Clip","Replace selected timeline clip"){chooseFile("*/*",REQUEST_REPLACE)},lp(-1,dp(48)));panel.addView(button("Duplicate Clip","Duplicate selected clip"){if(previewMediaUris.isNotEmpty()){saveSnapshot();val a=previewMediaUris.toMutableList();a.add(currentPreviewIndex+1,a[currentPreviewIndex]);previewMediaUris=a;savedMediaOrder=a.map{it.toString()};currentPreviewIndex++;saveDraft();render();announce("Clip duplicated.")}},lp(-1,dp(48)));panel.addView(button("Freeze Frame","Create a still image from current video frame"){freezeCurrentFrame()},lp(-1,dp(48)));panel.addView(button("Extract Audio","Extract selected video audio to SFX track"){extractSelectedAudio()},lp(-1,dp(48)));panel.addView(button("Delete Clip","Delete selected timeline clip"){deleteSelectedClip()},lp(-1,dp(48)));pick("Crop","Fit","Fill","Center");panel.addView(button("Center Reframe","Apply a centered crop to the selected aspect ratio"){saveSnapshot();val enabled=!toolSettings.optBoolean("edit.center_reframe",false);toolSettings.put("edit.center_reframe",enabled);saveDraft();updatePreviewOverlays();announce(if(enabled)"Center reframe enabled" else "Center reframe disabled");openTool("Edit")},lp(-1,dp(48)))}
+            "Edit"->{panel.addView(button("Keyframe ◇","Open Step 5 keyframe controls"){openSheet()},lp(-1,dp(48)));addAnimationPicker(panel);num("Animation Duration",500,0,5000,"ms",listOf(100,250,500));pick("Transform","None","Rotate 90°","Rotate 180°","Flip H","Flip V","Mirror");toggle("Reverse Clip");panel.addView(button("Move Clip Left","Move clip earlier"){movePreviewClip(currentPreviewIndex,-1)},lp(-1,dp(48)));panel.addView(button("Move Clip Right","Move clip later"){movePreviewClip(currentPreviewIndex,1)},lp(-1,dp(48)));panel.addView(button("Replace Clip","Replace selected timeline clip"){chooseFile("*/*",REQUEST_REPLACE)},lp(-1,dp(48)));panel.addView(button("Duplicate Clip","Duplicate selected clip"){if(previewMediaUris.isNotEmpty()){saveSnapshot();val a=previewMediaUris.toMutableList();a.add(currentPreviewIndex+1,a[currentPreviewIndex]);previewMediaUris=a;savedMediaOrder=a.map{it.toString()};currentPreviewIndex++;saveDraft();render();announce("Clip duplicated.")}},lp(-1,dp(48)));panel.addView(button("Freeze Frame","Create a still image from current video frame"){freezeCurrentFrame()},lp(-1,dp(48)));panel.addView(button("Extract Audio","Extract selected video audio to SFX track"){extractSelectedAudio()},lp(-1,dp(48)));panel.addView(button("Delete Clip","Delete selected timeline clip"){deleteSelectedClip()},lp(-1,dp(48)));pick("Crop","Fit","Fill","Center");panel.addView(button("Center Reframe","Apply a centered crop to the selected aspect ratio"){saveSnapshot();val enabled=!toolSettings.optBoolean("edit.center_reframe",false);toolSettings.put("edit.center_reframe",enabled);saveDraft();updatePreviewOverlays();announce(if(enabled)"Center reframe enabled" else "Center reframe disabled");openTool("Edit")},lp(-1,dp(48)))}
             "Audio"->{
                 val hasAudio = !audioUri.isNullOrBlank() || !voiceUri.isNullOrBlank()
                 if(hasAudio){
@@ -1169,12 +1308,12 @@ class EditorActivity : Activity() {
                     panel.addView(ProgressBar(this,null,android.R.attr.progressBarStyleHorizontal).also{recordingMeter=it;it.max=32767;it.progress=0},lp(-1,dp(18)))
                     panel.addView(label("Recording voiceover…",11,Color.LTGRAY))
                 }
-                pick("Quick SFX","Whoosh","Pop","Boom","Click","Ambient")
+                addSoundEffectPicker(panel)
             }
             "Text"->{num("Text Size",22,8,120,"sp",listOf(1,5,10));num("Letter Spacing",0,-20,100,"",listOf(1,5,10));num("Line Spacing",100,50,300,"%",listOf(1,5,10));num("Outline",0,0,20,"px",listOf(1,2,5));num("Shadow",0,0,30,"px",listOf(1,2,5));num("Glow",0,0,30,"px",listOf(1,2,5));num("Background Opacity",0,0,100,"%",listOf(1,5,10));num("Corner Radius",0,0,60,"dp",listOf(1,5,10));pick("Font","Noto Sans","Noto Nastaliq Urdu","System");pick("Text Color","White","Yellow","Cyan","Green","Red");pick("Direction","RTL","LTR");pick("Alignment","Start","Center","End");pick("Animation In","None","Fade","Slide","Typewriter","Pop");pick("Animation Out","None","Fade","Slide","Pop");pick("Animation Loop","None","Fade","Pulse");num("Animation Duration",500,100,5000,"ms",listOf(100,250,500));panel.addView(button("Auto Captions (Urdu)","Recognize Urdu speech and add editable captions"){startAutoCaptions()},lp(-1,dp(48)));panel.addView(button("Edit Caption Text","Edit current caption text"){editCaptionText()},lp(-1,dp(48)));panel.addView(button("Export Captions as SRT","Show SRT captions"){saveCaptionsAsSrt()},lp(-1,dp(48)))}
             "Overlay"->{num("Opacity",100,0,100,"%",listOf(1,5,10));num("Mask Feather",0,0,100,"px",listOf(1,5,10));pick("Blend Mode","Normal","Screen","Overlay","Multiply");pick("Mask","None","Circle","Rectangle","Linear");toggle("Remove Background");toggle("Chroma Key");pick("Sticker","None","Star","Heart","Fire","Sparkle")}
             "FX"->{pick("Video FX","None","Neon Glow","Blur","Glitch","Shake","Grain","Light Leak","Fade","Flash","Vignette");pick("Transition","None","Fade","Dissolve","Slide","Zoom","Flash");num("Transition Duration",5,1,30,"×0.1s",listOf(1,2,5))}
-            "Filter"->{pick("Filter","None","Cinematic","Warm","Cool","Vintage","Teal & Orange","B&W","Vivid");num("Intensity",100,0,100,"%",listOf(1,5,10))}
+            "Filter"->{addFilterPicker(panel);num("Intensity",100,0,100,"%",listOf(1,5,10))}
             "Adjust"->{panel.addView(button("Auto Enhance","Apply a conservative enhancement preset to export"){saveSnapshot();val enabled=!toolSettings.optBoolean("adjust.auto_enhance",false);toolSettings.put("adjust.auto_enhance",enabled);if(enabled){toolSettings.put("adjust.brightness",4);toolSettings.put("adjust.contrast",112);toolSettings.put("adjust.saturation",108);brightness=4;contrast=112;saturation=108}else{toolSettings.put("adjust.brightness",0);toolSettings.put("adjust.contrast",100);toolSettings.put("adjust.saturation",100);brightness=0;contrast=100;saturation=100};saveDraft();updatePreviewOverlays();announce(if(enabled)"Auto Enhance enabled for export" else "Auto Enhance disabled");openTool("Adjust")},lp(-1,dp(48)));listOf("Brightness","Contrast","Saturation","Exposure","Temperature","Tint","Highlights","Shadows","Sharpen","Vignette","Fade").forEach{num(it,if(it=="Contrast"||it=="Saturation")100 else 0,-100,200,"",listOf(1,5,10))}}
             "Ratio"->{pick("Aspect Ratio","9:16","16:9","1:1","4:5","4:3","21:9");pick("Canvas Background","Blur Low","Blur Medium","Blur High","Black","White","Navy","Purple","Gray","Green","Gradient 1","Gradient 2","Custom Image");panel.addView(button("Choose Background Image","Choose canvas image"){chooseFile("image/*",REQUEST_CANVAS)},lp(-1,dp(48)))}
             "Speed"->{pick("Speed Preset","0.25x","0.5x","1x","1.5x","2x","4x");num("Speed",100,20,800,"",listOf(10,50,100));pick("Speed Curve","None","Montage","Hero","Jump Cut")}
