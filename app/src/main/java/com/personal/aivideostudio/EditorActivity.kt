@@ -1465,10 +1465,12 @@ class EditorActivity : Activity() {
         }
     }
 
-    private fun transitionFrameDifference(left: Bitmap?, right: Bitmap?): Pair<Float, Float> {
+    private fun transitionFrameDifference(left: Bitmap?, right: Bitmap?, recycleFrames: Boolean = true): Pair<Float, Float> {
         if (left == null || right == null) {
-            left?.recycle()
-            right?.recycle()
+            if (recycleFrames) {
+                left?.recycle()
+                right?.recycle()
+            }
             return 0.35f to 0.35f
         }
         var luminanceDifference = 0f
@@ -1487,8 +1489,10 @@ class EditorActivity : Activity() {
             colorDifference += (kotlin.math.abs(Color.red(a) - Color.red(b)) + kotlin.math.abs(Color.green(a) - Color.green(b)) + kotlin.math.abs(Color.blue(a) - Color.blue(b))) / 765f
             count++
         }
-        left.recycle()
-        right.recycle()
+        if (recycleFrames) {
+            left.recycle()
+            right.recycle()
+        }
         return (luminanceDifference / count) to (colorDifference / count)
     }
 
@@ -1511,20 +1515,17 @@ class EditorActivity : Activity() {
                         Bitmap.createScaledBitmap(decoded, 160, 160, true).also { if (it !== decoded) decoded.recycle() }
                     } else decoded
                 }.getOrNull()
-                if (previous == null) {
+                if (frame != null) {
+                    if (previous == null) {
+                        samples.add(SceneChangeDetector.Sample(timeMs, 0f))
+                    } else {
+                        val difference = transitionFrameDifference(previous, frame, false)
+                        val score = (difference.second * 0.7f + difference.first * 0.3f).coerceIn(0f, 1f)
+                        samples.add(SceneChangeDetector.Sample(timeMs, score))
+                        metricsByTime[timeMs] = difference
+                        if (!previous.isRecycled) previous.recycle()
+                    }
                     previous = frame
-                    samples.add(SceneChangeDetector.Sample(timeMs, 0f))
-                } else if (frame != null) {
-                    val difference = transitionFrameDifference(previous, frame)
-                    val score = (difference.second * 0.7f + difference.first * 0.3f).coerceIn(0f, 1f)
-                    samples.add(SceneChangeDetector.Sample(timeMs, score))
-                    metricsByTime[timeMs] = difference
-                    previous = null
-                }
-                if (previous == null && frame != null) {
-                    // The frame was consumed by the comparison and recycled.
-                } else if (previous == null && frame == null) {
-                    // Keep scanning; a later frame may still decode successfully.
                 }
                 timeMs += stepMs
                 if (timeMs - startMs > 0L && samples.size > 200000) break
@@ -1569,8 +1570,10 @@ class EditorActivity : Activity() {
                 if ((contentResolver.getType(uri) ?: "").startsWith("video/")) {
                     val duration = mediaDurationMs(uri).toLong().coerceAtLeast(1L)
                     val trim = clipTrims[raw]
-                    val startMs = (trim?.startMs?.toLong() ?: 0L).coerceAtLeast(0L)
-                    val endMs = (trim?.endMs?.toLong()?.takeIf { it > startMs } ?: duration).coerceAtMost(duration)
+                    val isFirstVideo = mediaIndex == mediaSnapshot.indexOfFirst { (contentResolver.getType(it) ?: "").startsWith("video/") }
+                    val startMs = (trim?.startMs?.toLong() ?: if (isFirstVideo) trimStartMs.toLong() else 0L).coerceAtLeast(0L)
+                    val selectedEnd = trim?.endMs?.toLong()?.takeIf { it > startMs } ?: if (isFirstVideo) trimEndMs.toLong().takeIf { it > startMs } ?: duration else duration
+                    val endMs = selectedEnd.coerceAtMost(duration)
                     val result = runCatching { scanVideoSceneChanges(uri, startMs, endMs) }.getOrDefault(emptyList<Long>() to emptyMap())
                     val times = result.first
                     sceneCuts.put(raw, JSONArray(times))
