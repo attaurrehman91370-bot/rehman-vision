@@ -1606,7 +1606,6 @@ class EditorActivity : Activity() {
                 }
             }
             runOnUiThread {
-                activeAutoMotion = false
                 progress.dismiss()
                 saveSnapshot()
                 toolSettings.put("edit.auto_scene_cuts", sceneCuts)
@@ -1685,14 +1684,14 @@ class EditorActivity : Activity() {
                 val selectedEnd = trim?.endMs?.toLong()?.takeIf { it > startMs }
                     ?: if (isFirstVideo) trimEndMs.toLong().takeIf { it > startMs } ?: duration else duration
                 val endMs = selectedEnd.coerceAtMost(duration).coerceAtLeast(startMs + 1L)
-                val cuts = if (isVideo) {
-                    val scan = runCatching { scanVideoSceneChanges(uri, startMs, endMs) { local ->
+                val scan = if (isVideo) {
+                    runCatching { scanVideoSceneChanges(uri, startMs, endMs) { local ->
                         val overall = (((mediaIndex + local / 100f) / mediaSnapshot.size) * 88f).toInt().coerceIn(0, 88)
                         runOnUiThread { if (progress.isShowing) { progress.progress = overall; progress.setMessage("Analyzing " + categoryId + " motion · " + overall + "%") } }
                     } }.getOrDefault(emptyList<Long>() to emptyMap())
-                    sceneCuts.put(raw, JSONArray(scan.first))
-                    scan.first
-                } else emptyList()
+                } else emptyList<Long>() to emptyMap()
+                sceneCuts.put(raw, JSONArray(scan.first))
+                val cuts = scan.first
                 val savedSplits = clipSplits[raw] ?: if (isFirstVideo) splitMarkers else emptyList()
                 val splitPoints = (cuts + savedSplits).filter { it > startMs && it < endMs }.distinct().sorted()
                 val boundaries = (listOf(startMs) + splitPoints + listOf(endMs)).distinct().sorted()
@@ -1717,7 +1716,10 @@ class EditorActivity : Activity() {
                 }
             }
             runOnUiThread {
+                progress.progress = 100
+                progress.setMessage("Auto Motion complete · 100%")
                 progress.dismiss()
+                activeAutoMotion = false
                 saveSnapshot()
                 toolSettings.put("edit.auto_scene_cuts", sceneCuts)
                 toolSettings.put("edit.auto_motion_segments", generated)
