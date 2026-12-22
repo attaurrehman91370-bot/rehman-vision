@@ -360,6 +360,7 @@ class EditorActivity : Activity() {
             v.setPadding(dp(8)+b.left, dp(6)+b.top, dp(8)+b.right, dp(6)+b.bottom)
             ins
         }
+        configurePreviewGestures()
         render()
     }
 
@@ -427,7 +428,6 @@ class EditorActivity : Activity() {
             editorFrame.post { if(dock.parent===editorFrame){val h=(editorFrame.height*0.36f).toInt().coerceIn(dp(190),dp(280));dock.layoutParams=FrameLayout.LayoutParams(-1,h,Gravity.BOTTOM)} }
         }
         root.addView(editorFrame,lp(-1,-1))
-        configurePreviewGestures()
         applyTransform()
         applyFadeEffect()
     }
