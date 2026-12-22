@@ -3915,18 +3915,83 @@ class EditorActivity : Activity() {
             return
         }
 
-        fun startWithModel(useMigan: Boolean) {
-            val lama = if (useMigan) null else (aiPhotoOutpainter ?: AiPhotoOutpainter(this).also { aiPhotoOutpainter = it })
-            val migan = if (useMigan) (aiMiganPhotoOutpainter ?: AiMiganPhotoOutpainter(this).also { aiMiganPhotoOutpainter = it }) else null
-            val modelName = if (useMigan) "MI-GAN" else "LaMa"
-            val modelSize = if (useMigan) "28 MB" else "103 MB"
-            val ready = if (useMigan) migan!!.modelReady() else lama!!.modelReady()
-            val cancelModel = { if (useMigan) migan!!.cancelCurrentOperation() else lama!!.cancelCurrentOperation() }
+        fun startWithModel(engine: Int) {
+            val useMigan = engine == 1
+            val useHybrid = engine == 2
+            val lama = if (!useMigan) (aiPhotoOutpainter ?: AiPhotoOutpainter(this).also { aiPhotoOutpainter = it }) else null
+            val migan = if (useMigan || useHybrid) (aiMiganPhotoOutpainter ?: AiMiganPhotoOutpainter(this).also { aiMiganPhotoOutpainter = it }) else null
+            val modelName = when (engine) { 1 -> "MI-GAN"; 2 -> "Hybrid LaMa + MI-GAN"; else -> "LaMa" }
+            val modelSize = when (engine) { 1 -> "28 MB"; 2 -> "131 MB"; else -> "103 MB" }
+            val ready = when (engine) { 1 -> migan!!.modelReady(); 2 -> lama!!.modelReady() && migan!!.modelReady(); else -> lama!!.modelReady() }
+            val cancelModel = {
+                if (!useMigan) lama!!.cancelCurrentOperation()
+                if (useMigan || useHybrid) migan!!.cancelCurrentOperation()
+            }
             val downloadModel: ((Int) -> Unit, (Result<File>) -> Unit) -> Unit = { progress, complete ->
-                if (useMigan) migan!!.downloadModel(progress, complete) else lama!!.downloadModel(progress, complete)
+                when (engine) {
+                    1 -> migan!!.downloadModel(progress, complete)
+                    2 -> lama!!.downloadModel({ value -> progress(value / 2) }) { first ->
+                        if (first.isFailure) complete(Result.failure(first.exceptionOrNull()!!))
+                        else migan!!.downloadModel({ value -> progress(50 + value / 2) }, complete)
+                    }
+                    else -> lama!!.downloadModel(progress, complete)
+                }
             }
             val extendPhoto: (Bitmap, Float) -> Bitmap = { bitmap, ratio ->
-                if (useMigan) migan!!.extendPhoto(bitmap, ratio) else lama!!.extendPhoto(bitmap, ratio)
+                when (engine) {
+                    1 -> migan!!.extendPhoto(bitmap, ratio)
+                    2 -> {
+                        val maxEdge = 2048
+                        val scale = minOf(maxEdge.toFloat() / bitmap.width, maxEdge.toFloat() / bitmap.height, 1f)
+                        val hybridInput = if (scale < 1f) Bitmap.createScaledBitmap(bitmap, (bitmap.width * scale).toInt().coerceAtLeast(1), (bitmap.height * scale).toInt().coerceAtLeast(1), true) else bitmap
+                        var lamaResult: Bitmap? = null
+                        var miganResult: Bitmap? = null
+                        try {
+                            lamaResult = lama!!.extendPhoto(hybridInput, ratio)
+                            miganResult = migan!!.extendPhoto(hybridInput, ratio)
+                            require(lamaResult!!.width == miganResult!!.width && lamaResult!!.height == miganResult!!.height) { "AI engines returned different canvas sizes." }
+                            val width = lamaResult!!.width
+                            val height = lamaResult!!.height
+                            val base = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888)
+                            try {
+                                val baseCanvas = android.graphics.Canvas(base)
+                                baseCanvas.drawColor(Color.BLACK)
+                                val fit = minOf(width.toFloat() / hybridInput.width, height.toFloat() / hybridInput.height)
+                                val drawWidth = (hybridInput.width * fit).toInt().coerceAtLeast(1)
+                                val drawHeight = (hybridInput.height * fit).toInt().coerceAtLeast(1)
+                                val left = (width - drawWidth) / 2
+                                val top = (height - drawHeight) / 2
+                                baseCanvas.drawBitmap(hybridInput, null, android.graphics.Rect(left, top, left + drawWidth, top + drawHeight), android.graphics.Paint(android.graphics.Paint.FILTER_BITMAP_FLAG))
+                                val originalPixels = IntArray(width * height)
+                                val lamaPixels = IntArray(width * height)
+                                val miganPixels = IntArray(width * height)
+                                base.getPixels(originalPixels, 0, width, 0, 0, width, height)
+                                lamaResult!!.getPixels(lamaPixels, 0, width, 0, 0, width, height)
+                                miganResult!!.getPixels(miganPixels, 0, width, 0, 0, width, height)
+                                val fillMask = BooleanArray(width * height)
+                                for (y in 0 until height) {
+                                    val row = y * width
+                                    for (x in 0 until width) fillMask[row + x] = x < left || x >= left + drawWidth || y < top || y >= top + drawHeight
+                                }
+                                val composed = AiOutpaintComposer.blend(
+                                    originalPixels, fillMask,
+                                    listOf(
+                                        AiOutpaintComposer.Candidate(lamaPixels, weight = 0.7f),
+                                        AiOutpaintComposer.Candidate(miganPixels, weight = 0.3f)
+                                    )
+                                )
+                                Bitmap.createBitmap(composed, width, height, Bitmap.Config.ARGB_8888)
+                            } finally {
+                                base.recycle()
+                            }
+                        } finally {
+                            if (lamaResult != null && !lamaResult!!.isRecycled) lamaResult!!.recycle()
+                            if (miganResult != null && !miganResult!!.isRecycled) miganResult!!.recycle()
+                            if (hybridInput !== bitmap && !hybridInput.isRecycled) hybridInput.recycle()
+                        }
+                    }
+                    else -> lama!!.extendPhoto(bitmap, ratio)
+                }
             }
 
             val startProcessing = {
@@ -4039,8 +4104,8 @@ class EditorActivity : Activity() {
 
         AlertDialog.Builder(this)
             .setTitle("Choose AI photo engine")
-            .setItems(arrayOf("LaMa · recommended quality", "MI-GAN · faster alternative")) { _, which ->
-                startWithModel(which == 1)
+            .setItems(arrayOf("LaMa · recommended quality", "MI-GAN · faster alternative", "Hybrid · blend both engines (131 MB)")) { _, which ->
+                startWithModel(which)
             }
             .setNegativeButton("Cancel", null)
             .show()
