@@ -645,32 +645,38 @@ class EditorActivity : Activity() {
             "Audio" -> {
                 val isVoice = audioTargetTrack == "SFX/Voiceover"
                 val selectedUri = if (isVoice) voiceUri else audioUri
-                panel.addView(button(if (isVoice) "Choose SFX / Voiceover" else "Choose Music File",
-                    if (isVoice) "Choose sound effect or voiceover audio" else "Choose background music") {
+                panel.addView(button(if (isVoice) "Choose SFX / Voiceover File" else "Choose Music File",
+                    if (isVoice) "Import sound effect or voiceover audio" else "Import background music") {
                     chooseFile("audio/*", if (isVoice) REQUEST_VOICE else REQUEST_AUDIO)
                 },lp(-1,dp(44)))
+                panel.addView(button(if (isVoice) "Switch to Music Track" else "Switch to SFX / Voiceover Track",
+                    "Switch audio track controls") {
+                    audioTargetTrack = if (isVoice) "Music" else "SFX/Voiceover"
+                    openTool("Audio")
+                },lp(-1,dp(44)))
                 panel.addView(label((if (isVoice) "SFX/Voiceover: " else "Music: ") + (selectedUri?.substringAfterLast('/') ?: "Not selected"),11,Color.LTGRAY))
-                panel.addView(button("Remove This Audio Track","Remove selected music or voiceover track") {
-                    saveSnapshot()
-                    if (isVoice) {
-                        voiceUri=null;voiceStartMs=0L;voicePlayer?.release();voicePlayer=null
-                    } else {
-                        audioUri=null;audioStartMs=0L;audioPlayer?.release();audioPlayer=null
+                if (!selectedUri.isNullOrBlank()) {
+                    panel.addView(button("Remove This Audio Track","Remove selected music or voiceover track") {
+                        saveSnapshot()
+                        if (isVoice) {
+                            voiceUri=null;voiceStartMs=0L;voicePlayer?.release();voicePlayer=null
+                        } else {
+                            audioUri=null;audioStartMs=0L;audioPlayer?.release();audioPlayer=null
+                        }
+                        saveDraft();openTool("Audio")
+                    },lp(-1,dp(42)))
+                    panel.addView(button("Normalize Selected Audio", "Analyze and normalize the selected audio track without changing speed or pitch") {
+                        normalizeAudioTracks(listOf(selectedUri), "Selected audio")
+                    }, lp(-1, dp(46)))
+                    if (!audioUri.isNullOrBlank() || !voiceUri.isNullOrBlank()) {
+                        panel.addView(button("Normalize All Audio Clips", "Normalize every imported music and voiceover clip independently") {
+                            normalizeAudioTracks(listOfNotNull(audioUri, voiceUri).distinct(), "All audio clips")
+                        }, lp(-1, dp(46)))
                     }
-                    saveDraft();openTool("Audio")
-                },lp(-1,dp(42)))
-                panel.addView(button("Normalize Selected Audio", "Analyze and normalize the selected audio track without changing speed or pitch") {
-                    val raw = selectedUri
-                    if (raw.isNullOrBlank()) announce("Choose an audio clip before normalizing.") else normalizeAudioTracks(listOf(raw), "Selected audio")
-                }, lp(-1, dp(46)))
-                panel.addView(button("Normalize All Audio Clips", "Normalize every imported music and voiceover clip independently") {
-                    val all = listOfNotNull(audioUri, voiceUri).distinct()
-                    if (all.isEmpty()) announce("No audio clips are available to normalize.") else normalizeAudioTracks(all, "All audio clips")
-                }, lp(-1, dp(46)))
-                panel.addView(button("Create Denoised Copy for Preview", "Remove background noise from the selected audio and preview the processed copy") {
-                    if (selectedUri.isNullOrBlank()) announce("Choose an audio clip before denoising.")
-                    else denoiseImportedAudioForPreview(selectedUri, isVoice)
-                }, lp(-1, dp(46)))
+                    panel.addView(button("Create Denoised Copy for Preview", "Remove background noise from the selected audio and preview the processed copy") {
+                        denoiseImportedAudioForPreview(selectedUri, isVoice)
+                    }, lp(-1, dp(46)))
+                }
                 val originalForSelected = selectedUri?.let { toolSettings.optString("audio.original_uri." + it.hashCode(), "") }.orEmpty()
                 if (originalForSelected.isNotBlank()) {
                     panel.addView(button("Restore Original Audio", "Restore the untouched source audio file") {
@@ -682,26 +688,29 @@ class EditorActivity : Activity() {
                         announce("Original audio restored.")
                     }, lp(-1, dp(44)))
                 }
-                panel.addView(label("PRO AUDIO TONE & DYNAMICS",11,Color.LTGRAY),lp(-1,dp(28)))
-                listOf("Flat","Voice Clarity","Podcast","Music","Cinematic","Warm Bass").forEach { preset ->
-                    panel.addView(button(if(toolSettings.optString("audio.eq_preset","Flat")==preset) "✓ $preset" else preset,"Apply $preset audio profile") { applyAudioPreset(preset) },lp(-1,dp(42)))
+                if (!selectedUri.isNullOrBlank()) {
+                    panel.addView(label("PRO AUDIO TONE & DYNAMICS",11,Color.LTGRAY),lp(-1,dp(28)))
+                    listOf("Flat","Voice Clarity","Podcast","Music","Cinematic","Warm Bass").forEach { preset ->
+                        panel.addView(button(if(toolSettings.optString("audio.eq_preset","Flat")==preset) "✓ $preset" else preset,"Apply $preset audio profile") { applyAudioPreset(preset) },lp(-1,dp(42)))
+                    }
+                    panel.addView(numericStepper("Bass","audio.eq_bass",0,-12,12," dB",listOf(1,2,3)))
+                    panel.addView(numericStepper("Midrange","audio.eq_mid",0,-12,12," dB",listOf(1,2,3)))
+                    panel.addView(numericStepper("Treble","audio.eq_treble",0,-12,12," dB",listOf(1,2,3)))
+                    panel.addView(numericStepper("Bass Boost","audio.bass_boost",0,0,100,"%",listOf(1,5,10)))
+                    panel.addView(toggleControl("Audio Enhancer","audio.enhancer"),lp(-1,dp(48)))
+                    panel.addView(label("Enhancer uses gentle dynamics control and a soft peak stage.",11,Color.LTGRAY))
+                    panel.addView(toggleControl("Studio Reverb","audio.reverb"),lp(-1,dp(48)))
+                    panel.addView(numericStepper("Echo Amount","audio.echo",0,0,100,"%",listOf(1,5,10)))
+                    panel.addView(numericStepper("Stereo Width","audio.stereo_width",100,0,200,"%",listOf(5,10,20)))
+                    panel.addView(label("Reverb and stereo widening also use supported device effects in preview. Echo, room processing and all spatial settings are rendered into the export.",11,Color.LTGRAY))
+                    panel.addView(toggleControl("Noise Suppression for New Voice Recordings","audio.noise_reduction"),lp(-1,dp(48)))
+                    panel.addView(label("Uses Android microphone noise suppression when the device supports it.",11,Color.LTGRAY))
+                    panel.addView(toggleControl("AI Noise Removal for Imported Audio","audio.noise_removal"),lp(-1,dp(48)))
+                    panel.addView(label("RNNoise neural denoising is applied during export. Create Denoised Copy to process a selected track for live preview. The original source file remains unchanged.",11,Color.LTGRAY))
+                    panel.addView(label("Adaptive loudness target: -18 dBFS RMS, peak ceiling: -1 dBFS. Source audio is not re-encoded; speed and pitch remain unchanged.",11,Color.LTGRAY))
+                    panel.addView(label("Music and SFX/voiceover are separate timeline tracks. Both are mixed into the exported video.",11,Color.LTGRAY))
+    
                 }
-                panel.addView(numericStepper("Bass","audio.eq_bass",0,-12,12," dB",listOf(1,2,3)))
-                panel.addView(numericStepper("Midrange","audio.eq_mid",0,-12,12," dB",listOf(1,2,3)))
-                panel.addView(numericStepper("Treble","audio.eq_treble",0,-12,12," dB",listOf(1,2,3)))
-                panel.addView(numericStepper("Bass Boost","audio.bass_boost",0,0,100,"%",listOf(1,5,10)))
-                panel.addView(toggleControl("Audio Enhancer","audio.enhancer"),lp(-1,dp(48)))
-                panel.addView(label("Enhancer uses gentle dynamics control and a soft peak stage.",11,Color.LTGRAY))
-                panel.addView(toggleControl("Studio Reverb","audio.reverb"),lp(-1,dp(48)))
-                panel.addView(numericStepper("Echo Amount","audio.echo",0,0,100,"%",listOf(1,5,10)))
-                panel.addView(numericStepper("Stereo Width","audio.stereo_width",100,0,200,"%",listOf(5,10,20)))
-                panel.addView(label("Reverb and stereo widening also use supported device effects in preview. Echo, room processing and all spatial settings are rendered into the export.",11,Color.LTGRAY))
-                panel.addView(toggleControl("Noise Suppression for New Voice Recordings","audio.noise_reduction"),lp(-1,dp(48)))
-                panel.addView(label("Uses Android microphone noise suppression when the device supports it.",11,Color.LTGRAY))
-                panel.addView(toggleControl("AI Noise Removal for Imported Audio","audio.noise_removal"),lp(-1,dp(48)))
-                panel.addView(label("RNNoise neural denoising is applied during export. Create Denoised Copy to process a selected track for live preview. The original source file remains unchanged.",11,Color.LTGRAY))
-                panel.addView(label("Adaptive loudness target: -18 dBFS RMS, peak ceiling: -1 dBFS. Source audio is not re-encoded; speed and pitch remain unchanged.",11,Color.LTGRAY))
-                panel.addView(label("Music and SFX/voiceover are separate timeline tracks. Both are mixed into the exported video.",11,Color.LTGRAY))
             }
             "Text" -> {
                 val input=EditText(this).apply { setText(textOverlay);hint="Enter title or caption";setTextColor(Color.WHITE);setHintTextColor(Color.GRAY);minLines=2;contentDescription="Text overlay content" }
