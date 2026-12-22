@@ -2754,6 +2754,9 @@ class EditorActivity : Activity() {
                 val transitionIn=(segmentIndex>0||mediaIndex>0)&&incomingName!="None"
                 val transitionInDuration=(incomingTransition?.optLong("durationMs",legacyTransitionDuration)?:legacyTransitionDuration).coerceIn(100L,3000L)
                 val transitionOutDuration=(outgoingTransition?.optLong("durationMs",legacyTransitionDuration)?:legacyTransitionDuration).coerceIn(100L,3000L)
+                val motionSettings=toolSettings.optJSONObject("edit.auto_motion_segments")?.optJSONObject(sceneTransitionKey(mediaIndex,segmentStart))
+                val motionStyle=motionSettings?.optString("style","Static") ?: "Static"
+                val motionIntensity=motionSettings?.optDouble("intensity",0.55)?.toFloat()?.coerceIn(0f,1f) ?: 0f
                 segmentEffects.add(object : MatrixTransformation {
                     override fun getMatrix(presentationTimeUs: Long): Matrix {
                         val localMs=presentationTimeUs/1000L
@@ -2776,11 +2779,13 @@ class EditorActivity : Activity() {
                         if(incomingName=="Zoom"&&transitionIn&&localMs<transitionInDuration)transitionScale=0.65f+0.35f*(localMs.toFloat()/transitionInDuration).coerceIn(0f,1f)
                         if(outgoingName=="Zoom"&&transitionOut&&localMs>clipDurationMs-transitionOutDuration)transitionScale=0.65f+0.35f*((clipDurationMs-localMs).toFloat()/transitionOutDuration).coerceIn(0f,1f)
                         val transform=toolSettings.optString("edit.transform","None")
+                        val motion=AutoMotionProfile.evaluate(motionStyle,localMs.toFloat()/clipDurationMs.toFloat(),motionIntensity)
                         return Matrix().apply {
                             val reframeScale=if(toolSettings.optBoolean("edit.center_reframe",false))1.12f else 1f
-                            setScale(values.zoom.coerceIn(10,500)/100f*zoomFactor*transitionScale*reframeScale*(if(transform=="Flip H"||transform=="Mirror")-1f else 1f),values.zoom.coerceIn(10,500)/100f*zoomFactor*transitionScale*reframeScale*(if(transform=="Flip V")-1f else 1f))
-                            postRotate(values.rotation.toFloat()+animationRotation)
-                            postTranslate(values.x/100f+slideOffset+shakeOffset,-values.y/100f)
+                            val finalScale=values.zoom.coerceIn(10,500)/100f*zoomFactor*transitionScale*reframeScale*motion.scale
+                            setScale(finalScale*(if(transform=="Flip H"||transform=="Mirror")-1f else 1f),finalScale*(if(transform=="Flip V")-1f else 1f))
+                            postRotate(values.rotation.toFloat()+animationRotation+motion.rotation)
+                            postTranslate(values.x/100f+slideOffset+shakeOffset+motion.x,-values.y/100f+motion.y)
                         }
                     }
                 })
@@ -3219,7 +3224,7 @@ class EditorActivity : Activity() {
     private fun refreshSheet(){ sheet=null; openSheet() }
     private fun closeSheet(){
         val closedTool=activeToolName
-        if (closedTool in setOf("Trim","Clip Duration","Animation","Transform","Reverse","Move Clip","Replace Clip","Duplicate Clip","Freeze Frame","Extract Audio","Delete Clip","Crop","Center Reframe","Speed","Split","Clip Audio","Audio Volume","Audio Fade","Audio Enhance")) {
+        if (closedTool in setOf("Trim","Clip Duration","Animation","Auto Motion","Transform","Reverse","Move Clip","Replace Clip","Duplicate Clip","Freeze Frame","Extract Audio","Delete Clip","Crop","Center Reframe","Speed","Split","Clip Audio","Audio Volume","Audio Fade","Audio Enhance")) {
             val returnTool = when {
                 closedTool == "Split" && splitTargetAudio -> "Audio"
                 closedTool in setOf("Audio Volume","Audio Fade","Audio Enhance") -> "Audio"
