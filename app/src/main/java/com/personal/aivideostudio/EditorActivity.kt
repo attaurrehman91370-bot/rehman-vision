@@ -2400,10 +2400,9 @@ class EditorActivity : Activity() {
             }
             target.addView(imagePreviewView, FrameLayout.LayoutParams(-1, -1))
             currentPreviewSourceStartMs = 0L
-            if (autoplay && previewPlaying) {
-                imagePreviewBaseTime = playhead
-                imagePreviewStartedAt = android.os.SystemClock.elapsedRealtime()
-            }
+            pendingPreviewSeekMs = null
+            imagePreviewBaseTime = playhead
+            imagePreviewStartedAt = android.os.SystemClock.elapsedRealtime()
         } else return false
         if (refreshOverlays) {
             addPreviewOverlays()
@@ -2439,18 +2438,19 @@ class EditorActivity : Activity() {
     }
 
     private fun startPreviewAudio() {
-        audioPlayer?.let {
+        seekAudioPlayersToPlayhead()
+        audioPlayer?.let { player ->
             runCatching {
-                it.setVolume(if (audioMuted) 0f else audioVolume, if (audioMuted) 0f else audioVolume)
-                it.seekTo(playhead.coerceAtLeast(0).toInt())
-                it.start()
+                val gain = if (audioMuted) 0f else (audioVolume * audioNormalizationGain(audioUri)).coerceIn(0f, 1f)
+                player.setVolume(gain, gain)
+                if (!player.isPlaying) player.start()
             }
         }
-        voicePlayer?.let {
+        voicePlayer?.let { player ->
             runCatching {
-                it.setVolume(if (audioMuted) 0f else voiceVolume, if (audioMuted) 0f else voiceVolume)
-                it.seekTo((playhead - currentClipTimelineStartMs).coerceAtLeast(0).toInt())
-                it.start()
+                val gain = if (audioMuted) 0f else (voiceVolume * audioNormalizationGain(voiceUri)).coerceIn(0f, 1f)
+                player.setVolume(gain, gain)
+                if (!player.isPlaying) player.start()
             }
         }
     }
