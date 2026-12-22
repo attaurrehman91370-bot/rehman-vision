@@ -1164,7 +1164,7 @@ class EditorActivity : Activity() {
                 onSelect(category)
             }, LinearLayout.LayoutParams(0, dp(44), 1f))
         }
-        panel.addView(row, lp(-1, dp(48)))
+        panel.addView(HorizontalScrollView(this).apply { isHorizontalScrollBarEnabled = false; addView(row) }, lp(-1, dp(48)))
     }
 
     private fun addFilterPicker(panel: LinearLayout) {
