@@ -615,6 +615,7 @@ class EditorActivity : Activity() {
                     panel.addView(row,lp(-1,dp(62)))
                 }
                 val selectedVideo=previewMediaUris.getOrNull(currentPreviewIndex)
+                if(selectedVideo!=null && contentResolver.getType(selectedVideo)?.startsWith("video/")==true && !hasAudioTrack(selectedVideo)) addDisabledSilenceRemover(panel, "No audio track")
                 if(selectedVideo!=null && contentResolver.getType(selectedVideo)?.startsWith("video/")==true && hasAudioTrack(selectedVideo)){
                     panel.addView(label("ORIGINAL VIDEO AUDIO TOOLS",10,Color.LTGRAY),lp(-1,dp(24)))
                     val clipAudioTools=HorizontalScrollView(this).apply {
@@ -776,6 +777,7 @@ class EditorActivity : Activity() {
                     openTool("Audio")
                 },lp(-1,dp(44)))
                 panel.addView(label((if (isVoice) "SFX/Voiceover: " else "Music: ") + (selectedUri?.substringAfterLast('/') ?: "Not selected"),11,Color.LTGRAY))
+                if (selectedUri.isNullOrBlank()) addDisabledSilenceRemover(panel, "Import audio first")
                 if (!selectedUri.isNullOrBlank()) {
                     panel.addView(button("Remove This Audio Track","Remove selected music or voiceover track") {
                         saveSnapshot()
@@ -947,6 +949,10 @@ class EditorActivity : Activity() {
     private fun silenceKeepKey(rawUri: String) = "audio.silence_remover.keep_ms." + rawUri.hashCode()
     private fun silenceRemovalEnabled(rawUri: String) = toolSettings.optBoolean(silenceEnabledKey(rawUri), false)
     private fun silenceKeepDurationMs(rawUri: String) = toolSettings.optInt(silenceKeepKey(rawUri), 500).coerceIn(100, 3000)
+
+    private fun addDisabledSilenceRemover(panel: LinearLayout, reason: String) {
+        panel.addView(button("Silence Remover · " + reason, "Silence Remover unavailable until audio is imported") { }.apply { isEnabled = false; alpha = 0.45f }, lp(-1, dp(46)))
+    }
 
     private fun addSilenceRemoverControls(panel: LinearLayout, rawUri: String, trackLabel: String) {
         val enabled = silenceRemovalEnabled(rawUri)
@@ -1629,6 +1635,7 @@ class EditorActivity : Activity() {
                 val selectedVideo=previewMediaUris.getOrNull(currentPreviewIndex)
                 if(selectedVideo==null || contentResolver.getType(selectedVideo)?.startsWith("video/")!=true || !hasAudioTrack(selectedVideo)){
                     panel.addView(label("Selected video has no audio track. Audio controls are hidden.",12,Color.LTGRAY))
+                    addDisabledSilenceRemover(panel, "No audio track")
                 }else{
                     panel.addView(label("Original audio · Clip ${currentPreviewIndex+1}",12,Color.LTGRAY))
                     panel.addView(numericStepper("Volume","audio.clip_volume",100,0,200,"%",listOf(1,5,10)))
