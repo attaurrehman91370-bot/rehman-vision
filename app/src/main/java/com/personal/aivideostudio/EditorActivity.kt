@@ -625,12 +625,23 @@ class EditorActivity : Activity() {
             "Edit" -> {
                 panel.addView(label("Choose one editing tool. Each tool opens its own controls.",11,Color.LTGRAY),lp(-1,dp(30)))
                 val editTools = listOf(
-                    "✂\nTrim" to "Trim", "◷\nDuration" to "Clip Duration", "◇\nAnimation" to "Animation", "✂\nSplit" to "Split",
-                    "↻\nTransform" to "Transform", "⇄\nReverse" to "Reverse", "↔\nMove Clip" to "Move Clip",
-                    "▣\nReplace" to "Replace Clip", "▤\nDuplicate" to "Duplicate Clip", "▧\nFreeze" to "Freeze Frame",
-                    "♫\nExtract Audio" to "Extract Audio", "⌫\nDelete" to "Delete Clip", "▦\nCrop" to "Crop",
-                    "⊙\nReframe" to "Center Reframe", "◉\nSpeed" to "Speed", "◇\nKeyframe" to "Keyframe",
-                    "✧\nAuto Transitions" to "Auto Transitions", "◎\nAuto Motion" to "Auto Motion"
+                    "✂\nSplit" to "Split",
+                    "⌫\nDelete & Gap" to "Delete & Gap",
+                    "♫\nVolume & Audio" to "Clip Audio",
+                    "◇\nKeyframe" to "Keyframe",
+                    "▤\nCopy & Duplicate" to "Duplicate Clip",
+                    "✧\nAudio Enhancement" to "Audio",
+                    "✂\nTrim" to "Trim",
+                    "▦\nCrop" to "Crop",
+                    "↻\nRotate & Flip" to "Transform",
+                    "▧\nFreeze & Reverse" to "Freeze & Reverse",
+                    "◉\nVideo Stabilization" to "Video Stabilization",
+                    "◈\nFilter" to "Filter",
+                    "☼\nAdjust" to "Adjust",
+                    "◉\nSpeed" to "Speed",
+                    "◇\nAnimation" to "Animation",
+                    "✦\nAI Background Removal" to "AI Background Removal",
+                    "◎\nAI Scene & Highlights" to "AI Scene & Highlight Detection"
                 )
                 editTools.chunked(3).forEach { group ->
                     val row = LinearLayout(this).apply { orientation=LinearLayout.HORIZONTAL; gravity=Gravity.CENTER_VERTICAL }
