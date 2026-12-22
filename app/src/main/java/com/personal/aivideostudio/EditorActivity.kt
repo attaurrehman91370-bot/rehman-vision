@@ -203,6 +203,7 @@ class EditorActivity : Activity() {
     private var exportResolution = "1080p"
     private var filterPreset = "Original"
     private var previewFilterName: String? = null
+    private var filterScope: String = "all"
     private var pendingFilterName = "Cinematic Gold"
     private var animationCategory = "All"
     private var animationKind = "In"
@@ -584,7 +585,7 @@ class EditorActivity : Activity() {
             gravity = Gravity.CENTER_VERTICAL
             clipChildren = false
             clipToPadding = false
-            listOf("Edit","Audio","Text","Overlay","FX","Ratio").forEach { name ->
+            listOf("Edit","Audio","Text","Overlay","FX","Filter","Ratio").forEach { name ->
                 val item = button(name, "$name tool") {
                     when (name) {
                         "Split" -> { splitTargetAudio = false; openTool("Split") }
@@ -636,7 +637,7 @@ class EditorActivity : Activity() {
                     "↻\nRotate & Flip" to "Transform",
                     "▧\nFreeze & Reverse" to "Freeze & Reverse",
                     "◉\nVideo Stabilization" to "Video Stabilization",
-                    "◈\nFilter" to "Filter",
+                    "◈\nFilter" to "Clip Filter",
                     "☼\nAdjust" to "Adjust",
                     "◉\nSpeed" to "Speed",
                     "◇\nAnimation" to "Animation",
@@ -1891,11 +1892,19 @@ class EditorActivity : Activity() {
         panel.addView(HorizontalScrollView(this).apply { isHorizontalScrollBarEnabled = false; addView(row) }, lp(-1, dp(48)))
     }
 
-    private fun addFilterPicker(panel: LinearLayout) {
-        panel.addView(label("50 categorized filters. Select, preview, then apply.", 12, Color.LTGRAY))
+    private fun addFilterPicker(panel: LinearLayout, clipOnly: Boolean) {
+        val selectedUri = previewMediaUris.getOrNull(currentPreviewIndex)?.toString()
+        val clipKey = selectedUri?.let { "filter.clip." + it.hashCode() }
+        val scopeLabel = if (clipOnly) "Selected clip only" else "All clips in this project"
+        panel.addView(label("50 categorized filters. Scope: $scopeLabel. Preview before applying.", 12, Color.LTGRAY))
+        if (clipOnly && selectedUri == null) {
+            panel.addView(label("Select a video or image clip first.", 12, Color.LTGRAY))
+            return
+        }
         val categories = listOf("All", "Cinematic", "Film", "Retro", "Monochrome", "Cool", "Warm", "Pastel", "Creative", "Nature", "Clean", "Portrait", "Lifestyle")
+        val route = if (clipOnly) "Clip Filter" else "Filter"
         categoryButtons(panel, categories, toolSettings.optString("filter.category", "All")) { selected ->
-            toolSettings.put("filter.category", selected); openTool("Filter")
+            toolSettings.put("filter.category", selected); openTool(route)
         }
         val category = toolSettings.optString("filter.category", "All")
         VcsPresetCatalog.filters.filter { category == "All" || it.category == category }.forEach { preset ->
@@ -1903,32 +1912,38 @@ class EditorActivity : Activity() {
                 "Select filter " + preset.name + ", category " + preset.category) {
                 pendingFilterName = preset.name
                 announce(preset.name + " selected. Preview before applying.")
-                openTool("Filter")
+                openTool(route)
             }, lp(-1, dp(46)))
         }
-        panel.addView(button("Apply Original / Clear Filter", "Remove the applied filter") {
+        panel.addView(button("Apply Original / Clear Filter", "Remove the applied filter from $scopeLabel") {
             saveSnapshot()
-            filterPreset = "Original"
-            toolSettings.put("filter.filter", "None")
+            if (clipOnly && clipKey != null) toolSettings.remove(clipKey) else {
+                filterPreset = "Original"
+                toolSettings.put("filter.filter", "None")
+            }
             previewFilterName = null
             saveDraft(); updatePreviewOverlays()
-            announce("Filter removed.")
-            openTool("Filter")
+            announce(if (clipOnly) "Filter removed from selected clip." else "Filter removed from all clips.")
+            openTool(route)
         }, lp(-1, dp(48)))
-        panel.addView(button("Preview Filter", "Preview " + pendingFilterName + " without applying") {
+        panel.addView(button("Preview Filter", "Preview " + pendingFilterName + " on $scopeLabel without applying") {
             previewFilterName = pendingFilterName
             updatePreviewOverlays()
-            announce("Previewing " + pendingFilterName + ". Project is unchanged.")
+            announce("Previewing " + pendingFilterName + " on $scopeLabel. Project is unchanged.")
         }, lp(-1, dp(48)))
-        panel.addView(button("Apply Filter", "Apply " + pendingFilterName + " to the project") {
+        panel.addView(button("Apply Filter", "Apply " + pendingFilterName + " to $scopeLabel") {
             saveSnapshot()
-            filterPreset = pendingFilterName
-            toolSettings.put("filter.filter", pendingFilterName)
-            toolSettings.put("filter.intensity", 100)
+            if (clipOnly && clipKey != null) {
+                toolSettings.put(clipKey, pendingFilterName)
+            } else {
+                filterPreset = pendingFilterName
+                toolSettings.put("filter.filter", pendingFilterName)
+                toolSettings.put("filter.intensity", 100)
+            }
             previewFilterName = null
             saveDraft(); updatePreviewOverlays()
-            announce(pendingFilterName + " applied to project.")
-            openTool("Filter")
+            announce(pendingFilterName + if (clipOnly) " applied to selected clip." else " applied to all clips.")
+            openTool(route)
         }, lp(-1, dp(48)))
         panel.addView(button("Cancel Preview", "Discard filter preview") {
             previewFilterName = null; updatePreviewOverlays(); announce("Filter preview cancelled.")
@@ -2107,7 +2122,8 @@ class EditorActivity : Activity() {
             "Text"->{num("Text Size",22,8,120,"sp",listOf(1,5,10));num("Letter Spacing",0,-20,100,"",listOf(1,5,10));num("Line Spacing",100,50,300,"%",listOf(1,5,10));num("Outline",0,0,20,"px",listOf(1,2,5));num("Shadow",0,0,30,"px",listOf(1,2,5));num("Glow",0,0,30,"px",listOf(1,2,5));num("Background Opacity",0,0,100,"%",listOf(1,5,10));num("Corner Radius",0,0,60,"dp",listOf(1,5,10));pick("Font","Noto Sans","Noto Nastaliq Urdu","System");pick("Text Color","White","Yellow","Cyan","Green","Red");pick("Direction","RTL","LTR");pick("Alignment","Start","Center","End");pick("Animation In","None","Fade","Slide","Typewriter","Pop");pick("Animation Out","None","Fade","Slide","Pop");pick("Animation Loop","None","Fade","Pulse");num("Animation Duration",500,100,5000,"ms",listOf(100,250,500));panel.addView(button("Auto Captions (Urdu)","Recognize Urdu speech and add editable captions"){startAutoCaptions()},lp(-1,dp(48)));panel.addView(button("Edit Caption Text","Edit current caption text"){editCaptionText()},lp(-1,dp(48)));panel.addView(button("Export Captions as SRT","Show SRT captions"){saveCaptionsAsSrt()},lp(-1,dp(48)))}
             "Overlay"->{num("Opacity",100,0,100,"%",listOf(1,5,10));num("Mask Feather",0,0,100,"px",listOf(1,5,10));pick("Blend Mode","Normal","Screen","Overlay","Multiply");pick("Mask","None","Circle","Rectangle","Linear");toggle("Remove Background");toggle("Chroma Key");pick("Sticker","None","Star","Heart","Fire","Sparkle")}
             "FX"->{pick("Video FX","None","Neon Glow","Blur","Glitch","Shake","Grain","Light Leak","Fade","Flash","Vignette");pick("Transition","None","Fade","Dissolve","Slide","Zoom","Flash");num("Transition Duration",5,1,30,"×0.1s",listOf(1,2,5))}
-            "Filter"->{addFilterPicker(panel)}
+            "Filter"->{filterScope="all";addFilterPicker(panel,false)}
+            "Clip Filter"->{filterScope="clip";addFilterPicker(panel,true)}
             "Adjust"->{panel.addView(button("Auto Enhance","Apply a conservative enhancement preset to export"){saveSnapshot();val enabled=!toolSettings.optBoolean("adjust.auto_enhance",false);toolSettings.put("adjust.auto_enhance",enabled);if(enabled){toolSettings.put("adjust.brightness",4);toolSettings.put("adjust.contrast",112);toolSettings.put("adjust.saturation",108);brightness=4;contrast=112;saturation=108}else{toolSettings.put("adjust.brightness",0);toolSettings.put("adjust.contrast",100);toolSettings.put("adjust.saturation",100);brightness=0;contrast=100;saturation=100};saveDraft();updatePreviewOverlays();announce(if(enabled)"Auto Enhance enabled for export" else "Auto Enhance disabled");openTool("Adjust")},lp(-1,dp(48)));listOf("Brightness","Contrast","Saturation","Exposure","Temperature","Tint","Highlights","Shadows","Sharpen","Vignette","Fade").forEach{num(it,if(it=="Contrast"||it=="Saturation")100 else 0,-100,200,"",listOf(1,5,10))}}
             "Ratio"->{pick("Aspect Ratio","9:16","16:9","1:1","4:5","4:3","21:9");pick("Canvas Background","Blur Low","Blur Medium","Blur High","Black","White","Navy","Purple","Gray","Green","Gradient 1","Gradient 2","Custom Image");panel.addView(button("Choose Background Image","Choose canvas image"){chooseFile("image/*",REQUEST_CANVAS)},lp(-1,dp(48)))}
             "Speed"->{pick("Speed Preset","0.25x","0.5x","1x","1.5x","2x","4x");num("Speed",100,20,800,"",listOf(10,50,100));pick("Speed Curve","None","Montage","Hero","Jump Cut")}
@@ -2459,7 +2475,7 @@ class EditorActivity : Activity() {
         flashOverlay = null
         shakeAnimator?.cancel();shakeAnimator=null
         if(fxPreset=="Shake"&&canvasContainer!=null){shakeAnimator=ObjectAnimator.ofFloat(canvasContainer,View.TRANSLATION_X,-dp(4).toFloat(),dp(4).toFloat()).apply{duration=90;repeatMode=android.animation.ValueAnimator.REVERSE;repeatCount=android.animation.ValueAnimator.INFINITE;start()}}
-        if(Build.VERSION.SDK_INT>=31){val bgBlur=when(toolSettings.optString("ratio.canvas_background","")){"Blur Low"->3f;"Blur Medium"->7f;"Blur High"->12f;else->0f};val radius=if(fxPreset=="Blur")maxOf(7f,bgBlur)else bgBlur;val filterName=previewFilterName?:toolSettings.optString("filter.filter",filterPreset);val filter=VcsPresetCatalog.filters.firstOrNull{it.name==filterName};val contrastFactor=(contrast.coerceIn(0,200)/100f)*(filter?.contrast?:1f);val filterSaturation=1f+(filter?.saturation?:0f)/100f;val effectiveSaturation=(saturation.coerceIn(0,200)/100f*filterSaturation).coerceIn(0f,2f);val effectiveLightness=(brightness+(filter?.lightness?:0f)).coerceIn(-100f,100f);val offset=(1f-contrastFactor)*128f+effectiveLightness*2.55f;val colorMatrix=android.graphics.ColorMatrix().apply{setSaturation(effectiveSaturation);postConcat(android.graphics.ColorMatrix(floatArrayOf(contrastFactor,0f,0f,0f,offset,0f,contrastFactor,0f,0f,offset,0f,0f,contrastFactor,0f,offset,0f,0f,0f,1f,0f)));val tintAlpha=((filter?.tintAlpha?:0).coerceIn(0,255))/255f;if(tintAlpha>0f){val tint=filter?.tintRgb?:Color.BLACK;postConcat(android.graphics.ColorMatrix(floatArrayOf(1f-tintAlpha,0f,0f,0f,Color.red(tint)*tintAlpha,0f,1f-tintAlpha,0f,0f,Color.green(tint)*tintAlpha,0f,0f,1f-tintAlpha,0f,Color.blue(tint)*tintAlpha,0f,0f,0f,1f,0f)))} };val colorEffect=RenderEffect.createColorFilterEffect(android.graphics.ColorMatrixColorFilter(colorMatrix));val blurEffect=if(radius>0f)RenderEffect.createBlurEffect(radius,radius,Shader.TileMode.CLAMP)else null;canvasContainer?.setRenderEffect(if(blurEffect!=null)RenderEffect.createChainEffect(colorEffect,blurEffect)else colorEffect)}
+        if(Build.VERSION.SDK_INT>=31){val bgBlur=when(toolSettings.optString("ratio.canvas_background","")){"Blur Low"->3f;"Blur Medium"->7f;"Blur High"->12f;else->0f};val radius=if(fxPreset=="Blur")maxOf(7f,bgBlur)else bgBlur;val clipFilterName=previewMediaUris.getOrNull(currentPreviewIndex)?.toString()?.let{toolSettings.optString("filter.clip."+it.hashCode(),"")}.orEmpty();val filterName=previewFilterName?:if(clipFilterName.isNotBlank())clipFilterName else toolSettings.optString("filter.filter",filterPreset);val filter=VcsPresetCatalog.filters.firstOrNull{it.name==filterName};val contrastFactor=(contrast.coerceIn(0,200)/100f)*(filter?.contrast?:1f);val filterSaturation=1f+(filter?.saturation?:0f)/100f;val effectiveSaturation=(saturation.coerceIn(0,200)/100f*filterSaturation).coerceIn(0f,2f);val effectiveLightness=(brightness+(filter?.lightness?:0f)).coerceIn(-100f,100f);val offset=(1f-contrastFactor)*128f+effectiveLightness*2.55f;val colorMatrix=android.graphics.ColorMatrix().apply{setSaturation(effectiveSaturation);postConcat(android.graphics.ColorMatrix(floatArrayOf(contrastFactor,0f,0f,0f,offset,0f,contrastFactor,0f,0f,offset,0f,0f,contrastFactor,0f,offset,0f,0f,0f,1f,0f)));val tintAlpha=((filter?.tintAlpha?:0).coerceIn(0,255))/255f;if(tintAlpha>0f){val tint=filter?.tintRgb?:Color.BLACK;postConcat(android.graphics.ColorMatrix(floatArrayOf(1f-tintAlpha,0f,0f,0f,Color.red(tint)*tintAlpha,0f,1f-tintAlpha,0f,0f,Color.green(tint)*tintAlpha,0f,0f,1f-tintAlpha,0f,Color.blue(tint)*tintAlpha,0f,0f,0f,1f,0f)))} };val colorEffect=RenderEffect.createColorFilterEffect(android.graphics.ColorMatrixColorFilter(colorMatrix));val blurEffect=if(radius>0f)RenderEffect.createBlurEffect(radius,radius,Shader.TileMode.CLAMP)else null;canvasContainer?.setRenderEffect(if(blurEffect!=null)RenderEffect.createChainEffect(colorEffect,blurEffect)else colorEffect)}
         overlayUri?.let { raw ->
             val overlayType=contentResolver.getType(Uri.parse(raw))?: ""
             if(overlayType.startsWith("video/")){
@@ -2495,7 +2511,8 @@ class EditorActivity : Activity() {
         val sticker=toolSettings.optString("overlay.sticker","None")
         val emoji=when(sticker){"Star"->"⭐";"Heart"->"❤️";"Fire"->"🔥";"Sparkle"->"✨";else->""}
         if(emoji.isNotEmpty())(canvasContainer?:preview).addView(TextView(this).apply{text=emoji;textSize=34f;contentDescription="Sticker "+sticker},FrameLayout.LayoutParams(dp(64),dp(64),Gravity.TOP or Gravity.START))
-        val activeFilterName = previewFilterName ?: toolSettings.optString("filter.filter", filterPreset)
+        val clipFilterName = previewMediaUris.getOrNull(currentPreviewIndex)?.toString()?.let { toolSettings.optString("filter.clip." + it.hashCode(), "") }.orEmpty()
+        val activeFilterName = previewFilterName ?: if (clipFilterName.isNotBlank()) clipFilterName else toolSettings.optString("filter.filter", filterPreset)
         val activeFilter = VcsPresetCatalog.filters.firstOrNull { it.name == activeFilterName }
         val tintAlpha = ((activeFilter?.tintAlpha ?: 0) * intensity / 100).coerceIn(0, 255)
         val tint = if (activeFilter != null && tintAlpha > 0) Color.argb(tintAlpha, Color.red(activeFilter.tintRgb), Color.green(activeFilter.tintRgb), Color.blue(activeFilter.tintRgb)) else Color.TRANSPARENT
@@ -2929,6 +2946,16 @@ class EditorActivity : Activity() {
                 }
                 videoTotalDurationMs += if (isVideo) ((segmentEnd - segmentStart) / playbackSpeed.coerceIn(0.2f, 8f)).toLong() else ((segmentEnd - segmentStart) / playbackSpeed.coerceIn(0.2f, 8f)).toLong()
                 val segmentEffects = videoEffects.toMutableList()
+                val clipFilterName = toolSettings.optString("filter.clip." + raw.hashCode(), "")
+                val clipFilter = VcsPresetCatalog.filters.firstOrNull { it.name == clipFilterName }
+                if (clipFilter != null) {
+                    val clipStrength = toolSettings.optInt("filter.intensity", 100).coerceIn(0, 100) / 100f
+                    if (clipStrength > 0f) {
+                        segmentEffects.add(HslAdjustment.Builder().adjustSaturation(clipFilter.saturation * clipStrength).adjustLightness(clipFilter.lightness * clipStrength).build())
+                        val clipContrast = ((clipFilter.contrast - 1f) * clipStrength).coerceIn(-0.9f, 0.9f)
+                        if (kotlin.math.abs(clipContrast) > 0.001f) segmentEffects.add(Contrast(clipContrast))
+                    }
+                }
                 val clipAnimationDuration=toolSettings.optInt("edit.animation_duration",500).toLong().coerceAtLeast(100L)
                 val clipDurationMs=(segmentEnd-segmentStart).coerceAtLeast(1L)
                 val animationInName=toolSettings.optString("edit.animation_in","None")
