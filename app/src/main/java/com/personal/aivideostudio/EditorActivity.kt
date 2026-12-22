@@ -1407,7 +1407,7 @@ class EditorActivity : Activity() {
         val transitions = toolSettings.optJSONObject("edit.auto_transitions") ?: JSONObject()
         val existing = transitions.optJSONObject(boundary.toString()) ?: JSONObject()
         existing.put("name", name)
-        existing.put("durationMs", durationMs)
+        existing.put("durationMs", toolSettings.optInt("edit.auto_transition_duration", 500).coerceIn(100, 3000))
         existing.put("source", "manual")
         transitions.put(boundary.toString(), existing)
         toolSettings.put("edit.auto_transitions", transitions)
