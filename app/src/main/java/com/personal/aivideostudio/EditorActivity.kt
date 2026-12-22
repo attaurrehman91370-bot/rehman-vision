@@ -1421,9 +1421,12 @@ class EditorActivity : Activity() {
             toolSettings.remove("edit.clip_duration." + raw.hashCode())
         } else {
             clipTrims.remove(raw)
-            val trim = clipTrimFor(currentPreviewIndex)
-            trimStartMs = trim.startMs
-            trimEndMs = trim.endMs
+            val sourceDuration = mediaDurationMs(uri).coerceAtMost(Int.MAX_VALUE.toLong()).toInt()
+            val firstVideoIndex = previewMediaUris.indexOfFirst { contentResolver.getType(it)?.startsWith("video/") == true }
+            if (currentPreviewIndex == firstVideoIndex) {
+                trimStartMs = 0
+                trimEndMs = sourceDuration
+            }
         }
         currentClipTimelineStartMs = (0 until currentPreviewIndex).sumOf { clipDurationMs(it) }
         playhead = currentClipTimelineStartMs
