@@ -137,7 +137,7 @@ internal class AiPhotoOutpainter(context: Context) {
             imageTensor = OnnxTensor.createTensor(environment, java.nio.FloatBuffer.wrap(imageData), longArrayOf(1, 3, height.toLong(), width.toLong()))
             maskTensor = OnnxTensor.createTensor(environment, java.nio.FloatBuffer.wrap(maskData), longArrayOf(1, 1, height.toLong(), width.toLong()))
             ensureNotCancelled()
-            session.run(mapOf("image" to imageTensor, "mask" to maskTensor)).use { result ->
+            session!!.run(mapOf("image" to imageTensor!!, "mask" to maskTensor!!)).use { result ->
                 ensureNotCancelled()
                 @Suppress("UNCHECKED_CAST")
                 val output = result[0].value as Array<Array<Array<FloatArray>>>
