@@ -845,6 +845,7 @@ class EditorActivity : Activity() {
                     panel.addView(numericStepper("Treble","audio.eq_treble",0,-12,12," dB",listOf(1,2,3)))
                     panel.addView(numericStepper("Bass Boost","audio.bass_boost",0,0,100,"%",listOf(1,5,10)))
                     panel.addView(toggleControl("Audio Enhancer","audio.enhancer"),lp(-1,dp(48)))
+                    panel.addView(label(if (toolSettings.optBoolean("audio.enhancer", false)) "Audio Enhancer · Applied 100%" else "Audio Enhancer · Not applied 0%",11,Color.LTGRAY))
                     panel.addView(label("Realtime enhancement applies immediately. The final rendered audio enhancement is included in the Export progress percentage.",11,Color.LTGRAY))
                     panel.addView(label("Enhancer uses gentle dynamics control and a soft peak stage.",11,Color.LTGRAY))
                     panel.addView(toggleControl("Studio Reverb","audio.reverb"),lp(-1,dp(48)))
@@ -1730,6 +1731,7 @@ class EditorActivity : Activity() {
         Thread {
             val sceneCuts = JSONObject(toolSettings.optJSONObject("edit.auto_scene_cuts")?.toString() ?: "{}")
             var sceneNumber = 0
+            try {
             mediaSnapshot.forEachIndexed { mediaIndex, uri ->
                 val raw = uri.toString()
                 val isVideo = (contentResolver.getType(uri) ?: "").startsWith("video/")
@@ -1770,6 +1772,14 @@ class EditorActivity : Activity() {
                         .put("motionScore", ((metric.first + metric.second) / 2f).toDouble()))
                     sceneNumber++
                 }
+            }
+            } catch (error: Exception) {
+                runOnUiThread {
+                    activeAutoMotion = false
+                    if (progress.isShowing) progress.dismiss()
+                    announce("Auto Motion failed: " + (error.message ?: "scene analysis error"))
+                }
+                return@Thread
             }
             runOnUiThread {
                 progress.progress = 100
