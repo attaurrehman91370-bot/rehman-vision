@@ -65,6 +65,31 @@ internal object AutoMotionProfile {
     fun effectsForCategory(categoryId: String): List<MotionEffect> = effects.filter { it.categoryId == categoryId }
     fun effectById(id: String): MotionEffect? = effects.firstOrNull { it.id == id }
 
+    fun recommendEffect(categoryId: String, sceneDurationMs: Long, luminanceDifference: Float, colorDifference: Float, sceneIndex: Int): MotionEffect {
+        val available = effectsForCategory(categoryId).ifEmpty { effectsForCategory("documentary") }
+        val motionScore = luminanceDifference.coerceIn(0f, 1f) * 0.4f + colorDifference.coerceIn(0f, 1f) * 0.6f
+        val durationClass = when {
+            sceneDurationMs < 1800L -> 2
+            sceneDurationMs < 4000L -> 1
+            sceneDurationMs > 9000L -> 3
+            else -> 0
+        }
+        val motionClass = when {
+            motionScore >= 0.62f -> 2
+            motionScore >= 0.34f -> 1
+            else -> 0
+        }
+        val categoryBias = when (categoryId) {
+            "action" -> 2
+            "cinematic" -> 1
+            "minimal" -> 3
+            else -> 0
+        }
+        val family = (durationClass + motionClass + categoryBias + sceneIndex) % 8
+        val variation = ((sceneDurationMs / 1700L).toInt() + (motionScore * 10f).toInt() + sceneIndex) % 5
+        return available[family * 5 + variation]
+    }
+
     fun evaluate(style: String, progress: Float, intensity: Float): Transform {
         val effect = effectById(style)
         if (effect != null) return evaluateEffect(effect, progress, intensity)
