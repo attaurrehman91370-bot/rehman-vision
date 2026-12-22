@@ -1082,14 +1082,25 @@ class EditorActivity : Activity() {
         if(player==null)return
         val selected=previewMediaUris.getOrNull(currentPreviewIndex) ?: return
         if(!(contentResolver.getType(selected)?: "").startsWith("video/") || !hasAudioTrack(selected))return
-        val requestedGain=toolSettings.optInt("audio.clip_volume",100)/100f*audioNormalizationGain(selected.toString())
-        val boostDb=((requestedGain-1f).coerceAtLeast(0f)*1800f).toInt() + if(toolSettings.optBoolean("audio.enhancer",false)) 1200 else 0
-        if(boostDb>0)runCatching{
-            val enhancer=LoudnessEnhancer(player.audioSessionId)
-            enhancer.setTargetGain(boostDb.coerceIn(0,3000))
-            enhancer.enabled=true
-            clipAudioEffects.add(enhancer)
+        val session=runCatching{player.audioSessionId}.getOrDefault(0)
+        if(session<=0)return
+        runCatching{
+            val eq=Equalizer(0,session)
+            val range=eq.bandLevelRange
+            for(band in 0 until eq.numberOfBands.toInt()){
+                val hz=eq.getCenterFreq(band.toShort())/1000
+                val db=when{hz<300->toolSettings.optInt("audio.eq_bass",0);hz<3500->toolSettings.optInt("audio.eq_mid",0);else->toolSettings.optInt("audio.eq_treble",0)}
+                eq.setBandLevel(band.toShort(),(db*100).coerceIn(range[0].toInt(),range[1].toInt()).toShort())
+            }
+            eq.enabled=true;clipAudioEffects.add(eq)
         }
+        runCatching{val bass=BassBoost(0,session);bass.setStrength((toolSettings.optInt("audio.bass_boost",0)*10).coerceIn(0,1000).toShort());bass.enabled=true;clipAudioEffects.add(bass)}
+        val requestedGain=toolSettings.optInt("audio.clip_volume",100)/100f*audioNormalizationGain(selected.toString())
+        val boostDb=((requestedGain-1f).coerceAtLeast(0f)*1800f).toInt()+if(toolSettings.optBoolean("audio.enhancer",false))1200 else 0
+        if(boostDb>0)runCatching{val enhancer=LoudnessEnhancer(session);enhancer.setTargetGain(boostDb.coerceIn(0,3000));enhancer.enabled=true;clipAudioEffects.add(enhancer)}
+        if(toolSettings.optBoolean("audio.reverb",false))runCatching{val reverb=PresetReverb(0,session);reverb.preset=PresetReverb.PRESET_LARGEHALL;reverb.enabled=true;clipAudioEffects.add(reverb)}
+        val width=toolSettings.optInt("audio.stereo_width",100)
+        if(width>100)runCatching{val virtualizer=Virtualizer(0,session);virtualizer.setStrength(((width-100)*10).coerceIn(0,1000).toShort());virtualizer.enabled=true;clipAudioEffects.add(virtualizer)}
     }
     private fun syncAudioPlayer(player: MediaPlayer?, startOffsetMs: Long, isVoice: Boolean) {
         if (player == null) return
