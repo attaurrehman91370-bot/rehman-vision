@@ -128,10 +128,14 @@ internal class AiPhotoOutpainter(context: Context) {
             setInterOpNumThreads(1)
             setOptimizationLevel(OrtSession.SessionOptions.OptLevel.ALL_OPT)
         }
-        val session = environment.createSession(modelFile.absolutePath, options)
-        val imageTensor = OnnxTensor.createTensor(environment, java.nio.FloatBuffer.wrap(imageData), longArrayOf(1, 3, height.toLong(), width.toLong()))
-        val maskTensor = OnnxTensor.createTensor(environment, java.nio.FloatBuffer.wrap(maskData), longArrayOf(1, 1, height.toLong(), width.toLong()))
+        var session: OrtSession? = null
+        var imageTensor: OnnxTensor? = null
+        var maskTensor: OnnxTensor? = null
         try {
+            ensureNotCancelled()
+            session = environment.createSession(modelFile.absolutePath, options)
+            imageTensor = OnnxTensor.createTensor(environment, java.nio.FloatBuffer.wrap(imageData), longArrayOf(1, 3, height.toLong(), width.toLong()))
+            maskTensor = OnnxTensor.createTensor(environment, java.nio.FloatBuffer.wrap(maskData), longArrayOf(1, 1, height.toLong(), width.toLong()))
             ensureNotCancelled()
             session.run(mapOf("image" to imageTensor, "mask" to maskTensor)).use { result ->
                 ensureNotCancelled()
@@ -169,23 +173,27 @@ internal class AiPhotoOutpainter(context: Context) {
                 return finalBitmap
             }
         } finally {
-            imageTensor.close()
-            maskTensor.close()
-            session.close()
+            imageTensor?.close()
+            maskTensor?.close()
+            session?.close()
             options.close()
             canvasBitmap.recycle()
         }
     }
 
-    fun close() { executor.shutdown() }
+    fun close() { executor.shutdownNow() }
 
     private fun sha256(file: File): String {
         val digest = MessageDigest.getInstance("SHA-256")
         file.inputStream().use { input ->
             val buffer = ByteArray(1024 * 1024)
             var count: Int
-            while (input.read(buffer).also { count = it } > 0) digest.update(buffer, 0, count)
+            while (input.read(buffer).also { count = it } > 0) {
+                ensureNotCancelled()
+                digest.update(buffer, 0, count)
+            }
         }
+        ensureNotCancelled()
         return digest.digest().joinToString("") { "%02x".format(it) }
     }
 }
