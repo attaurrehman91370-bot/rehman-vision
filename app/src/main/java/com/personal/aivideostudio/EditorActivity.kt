@@ -1162,7 +1162,7 @@ class EditorActivity : Activity() {
         categories.forEach { category ->
             row.addView(button(if (category == selected) "✓ " + category else category, "Filter category " + category) {
                 onSelect(category)
-            }, LinearLayout.LayoutParams(0, dp(44), 1f))
+            }, LinearLayout.LayoutParams(dp(104), dp(44)))
         }
         panel.addView(HorizontalScrollView(this).apply { isHorizontalScrollBarEnabled = false; addView(row) }, lp(-1, dp(48)))
     }
@@ -1182,6 +1182,15 @@ class EditorActivity : Activity() {
                 openTool("Filter")
             }, lp(-1, dp(46)))
         }
+        panel.addView(button("Apply Original / Clear Filter", "Remove the applied filter") {
+            saveSnapshot()
+            filterPreset = "Original"
+            toolSettings.put("filter.filter", "None")
+            previewFilterName = null
+            saveDraft(); updatePreviewOverlays()
+            announce("Filter removed.")
+            openTool("Filter")
+        }, lp(-1, dp(48)))
         panel.addView(button("Preview Filter", "Preview " + pendingFilterName + " without applying") {
             previewFilterName = pendingFilterName
             updatePreviewOverlays()
