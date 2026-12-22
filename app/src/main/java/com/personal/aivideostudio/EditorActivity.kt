@@ -684,7 +684,12 @@ class EditorActivity : Activity() {
                                     "Audio Volume", "Mute Audio" -> openTool("Audio Volume")
                                     "Audio Fade In / Fade Out" -> openTool("Audio Fade")
                                     "Audio Enhancer", "AI Noise Removal", "Noise Reduction", "Bass Boost" -> openTool("Audio Enhance")
-                                    "Split Audio" -> { splitTargetAudio=true; openTool("Split") }
+                                    "Split Audio" -> {
+                                        if (audioUri.isNullOrBlank() && !voiceUri.isNullOrBlank()) audioTargetTrack="SFX/Voiceover"
+                                        else if (!audioUri.isNullOrBlank()) audioTargetTrack="Music"
+                                        splitTargetAudio=true
+                                        openTool("Split")
+                                    }
                                     "Delete Audio" -> openTool("Audio")
                                     "Extract Audio from Video" -> {
                                         val video=previewMediaUris.getOrNull(currentPreviewIndex)
@@ -883,7 +888,6 @@ class EditorActivity : Activity() {
                     openTool("Audio")
                 },lp(-1,dp(44)))
                 panel.addView(label((if (isVoice) "SFX/Voiceover: " else "Music: ") + (selectedUri?.substringAfterLast('/') ?: "Not selected"),11,Color.LTGRAY))
-                if (selectedUri.isNullOrBlank()) addDisabledSilenceRemover(panel, "Import audio first")
                 if (!selectedUri.isNullOrBlank()) {
                     panel.addView(button("Delete Audio","Delete the selected music or voiceover audio track") {
                         saveSnapshot()
