@@ -3056,6 +3056,9 @@ class EditorActivity : Activity() {
                 clipTrims[key] = ClipTrim(start, end)
             }
         }
+        // Importing media must only load the first clip; playback starts only after Play is pressed.
+        previewPlaying = false
+        playbackHandler.removeCallbacks(playbackTicker)
         currentPreviewIndex = currentPreviewIndex.coerceIn(0, previewMediaUris.lastIndex)
         return displayPreviewMedia(currentPreviewIndex, false, false)
     }
@@ -3094,6 +3097,11 @@ class EditorActivity : Activity() {
                 if (autoplay && previewPlaying) {
                     playerView.start()
                     startPreviewAudio()
+                } else {
+                    // VideoView can retain a prior target state when reused. Force imported clips to stay paused.
+                    playerView.pause()
+                    playButton?.text = "▶"
+                    playButton?.contentDescription = "Play preview"
                 }
             }
             playerView.setOnCompletionListener { advancePreviewMedia() }
