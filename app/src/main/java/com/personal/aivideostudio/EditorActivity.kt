@@ -654,6 +654,51 @@ class EditorActivity : Activity() {
                     repeat(3-group.size) { row.addView(View(this),LinearLayout.LayoutParams(0,dp(58),1f)) }
                     panel.addView(row,lp(-1,dp(62)))
                 }
+                panel.addView(label("AUDIO TOOLS",12,Color.WHITE),lp(-1,dp(30)))
+                val importRow = LinearLayout(this).apply { orientation=LinearLayout.HORIZONTAL }
+                importRow.addView(button("Import Music","Import background music to the Music track") {
+                    audioTargetTrack="Music"; chooseFile("audio/*",REQUEST_AUDIO)
+                },LinearLayout.LayoutParams(0,dp(48),1f).apply { setMargins(dp(2),0,dp(2),0) })
+                importRow.addView(button("Import Sound Effects","Import an audio effect to the SFX / Voiceover track") {
+                    audioTargetTrack="SFX/Voiceover"; chooseFile("audio/*",REQUEST_VOICE)
+                },LinearLayout.LayoutParams(0,dp(48),1f).apply { setMargins(dp(2),0,dp(2),0) })
+                importRow.addView(button("Import Voiceover","Import voiceover audio to the SFX / Voiceover track") {
+                    audioTargetTrack="SFX/Voiceover"; chooseFile("audio/*",REQUEST_VOICE)
+                },LinearLayout.LayoutParams(0,dp(48),1f).apply { setMargins(dp(2),0,dp(2),0) })
+                panel.addView(importRow,lp(-1,dp(52)))
+                val hasImportedAudio = !audioUri.isNullOrBlank() || !voiceUri.isNullOrBlank()
+                if (hasImportedAudio) {
+                    val audioTools = listOf(
+                        "Studio Reverb", "Echo", "Stereo Width",
+                        "Audio Presets (Voice Clarity, Podcast, Music, Cinematic, Warm Bass)",
+                        "Silence Remover", "AI Noise Removal", "Noise Reduction", "Bass Boost",
+                        "Equalizer (EQ)", "Audio Enhancer", "Audio Normalizer", "Auto Ducking",
+                        "Audio Pitch", "Mute Audio", "Split Audio", "Audio Fade In / Fade Out",
+                        "Audio Volume", "Extract Audio from Video", "Delete Audio"
+                    )
+                    audioTools.chunked(3).forEach { group ->
+                        val row = LinearLayout(this).apply { orientation=LinearLayout.HORIZONTAL }
+                        group.forEach { tool ->
+                            row.addView(button(tool,"Open $tool controls") {
+                                when (tool) {
+                                    "Audio Volume", "Mute Audio" -> openTool("Audio Volume")
+                                    "Audio Fade In / Fade Out" -> openTool("Audio Fade")
+                                    "Audio Enhancer", "AI Noise Removal", "Noise Reduction", "Bass Boost" -> openTool("Audio Enhance")
+                                    "Split Audio" -> { splitTargetAudio=true; openTool("Split") }
+                                    "Delete Audio" -> openTool("Audio")
+                                    "Extract Audio from Video" -> {
+                                        val video=previewMediaUris.getOrNull(currentPreviewIndex)
+                                        if(video!=null && hasAudioTrack(video)) extractSelectedAudio()
+                                        else announce("Selected video has no original audio track.")
+                                    }
+                                    else -> openTool("Audio")
+                                }
+                            }.apply { textSize=10f; maxLines=2 },LinearLayout.LayoutParams(0,dp(52),1f).apply { setMargins(dp(2),dp(2),dp(2),dp(2)) })
+                        }
+                        repeat(3-group.size) { row.addView(View(this),LinearLayout.LayoutParams(0,dp(52),1f)) }
+                        panel.addView(row,lp(-1,dp(56)))
+                    }
+                }
                 val selectedVideo=previewMediaUris.getOrNull(currentPreviewIndex)
                 addOriginalVideoAudioTools(panel, selectedVideo)
                 if (selectedVideo != null && (contentResolver.getType(selectedVideo) ?: "").startsWith("video/")) {
@@ -823,9 +868,14 @@ class EditorActivity : Activity() {
             "Audio" -> {
                 val isVoice = audioTargetTrack == "SFX/Voiceover"
                 val selectedUri = if (isVoice) voiceUri else audioUri
-                panel.addView(button(if (isVoice) "Choose SFX / Voiceover File" else "Choose Music File",
-                    if (isVoice) "Import sound effect or voiceover audio" else "Import background music") {
-                    chooseFile("audio/*", if (isVoice) REQUEST_VOICE else REQUEST_AUDIO)
+                panel.addView(button("Import Music","Import background music to the Music track") {
+                    audioTargetTrack="Music"; chooseFile("audio/*",REQUEST_AUDIO)
+                },lp(-1,dp(44)))
+                panel.addView(button("Import Sound Effects","Import an audio effect to the SFX / Voiceover track") {
+                    audioTargetTrack="SFX/Voiceover"; chooseFile("audio/*",REQUEST_VOICE)
+                },lp(-1,dp(44)))
+                panel.addView(button("Import Voiceover","Import voiceover audio to the SFX / Voiceover track") {
+                    audioTargetTrack="SFX/Voiceover"; chooseFile("audio/*",REQUEST_VOICE)
                 },lp(-1,dp(44)))
                 panel.addView(button(if (isVoice) "Switch to Music Track" else "Switch to SFX / Voiceover Track",
                     "Switch audio track controls") {
@@ -835,7 +885,7 @@ class EditorActivity : Activity() {
                 panel.addView(label((if (isVoice) "SFX/Voiceover: " else "Music: ") + (selectedUri?.substringAfterLast('/') ?: "Not selected"),11,Color.LTGRAY))
                 if (selectedUri.isNullOrBlank()) addDisabledSilenceRemover(panel, "Import audio first")
                 if (!selectedUri.isNullOrBlank()) {
-                    panel.addView(button("Remove This Audio Track","Remove selected music or voiceover track") {
+                    panel.addView(button("Delete Audio","Delete the selected music or voiceover audio track") {
                         saveSnapshot()
                         clipSplits.remove("audio:" + selectedUri)
                         if (isVoice) {
