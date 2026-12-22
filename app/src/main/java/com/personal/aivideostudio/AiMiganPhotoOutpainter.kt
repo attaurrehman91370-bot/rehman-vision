@@ -134,6 +134,7 @@ internal class AiMiganPhotoOutpainter(context: Context) {
         var session: OrtSession? = null
         var imageTensor: OnnxTensor? = null
         var maskTensor: OnnxTensor? = null
+        var generated: Bitmap? = null
         try {
             session = environment.createSession(modelFile.absolutePath, options)
             val imageBuffer = java.nio.ByteBuffer.allocateDirect(imageBytes.size).apply { order(java.nio.ByteOrder.nativeOrder()); put(imageBytes); rewind() }
@@ -157,8 +158,8 @@ internal class AiMiganPhotoOutpainter(context: Context) {
                         generatedPixels[i] = Color.rgb(red, green, blue)
                     }
                 }
-                val generated = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888)
-                generated.setPixels(generatedPixels, 0, width, 0, 0, width, height)
+                var generated: Bitmap? = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888)
+                generated!!.setPixels(generatedPixels, 0, width, 0, 0, width, height)
                 val sourceRatio = source.width.toFloat() / source.height
                 var finalWidth = if (sourceRatio > targetRatio) source.width else (source.height * targetRatio).toInt().coerceAtLeast(1)
                 var finalHeight = if (sourceRatio > targetRatio) (source.width / targetRatio).toInt().coerceAtLeast(1) else source.height
@@ -167,14 +168,15 @@ internal class AiMiganPhotoOutpainter(context: Context) {
                 finalHeight = (finalHeight * finalScale).toInt().coerceAtLeast(8)
                 val finalBitmap = Bitmap.createBitmap(finalWidth, finalHeight, Bitmap.Config.ARGB_8888)
                 val finalCanvas = Canvas(finalBitmap)
-                finalCanvas.drawBitmap(generated, null, android.graphics.Rect(0, 0, finalWidth, finalHeight), Paint(Paint.FILTER_BITMAP_FLAG))
+                finalCanvas.drawBitmap(generated!!, null, android.graphics.Rect(0, 0, finalWidth, finalHeight), Paint(Paint.FILTER_BITMAP_FLAG))
                 val sourceScale = minOf(finalWidth.toFloat() / source.width, finalHeight.toFloat() / source.height)
                 val sourceW = (source.width * sourceScale).toInt().coerceAtLeast(1)
                 val sourceH = (source.height * sourceScale).toInt().coerceAtLeast(1)
                 val sourceLeft = (finalWidth - sourceW) / 2
                 val sourceTop = (finalHeight - sourceH) / 2
                 finalCanvas.drawBitmap(source, null, android.graphics.Rect(sourceLeft, sourceTop, sourceLeft + sourceW, sourceTop + sourceH), Paint(Paint.FILTER_BITMAP_FLAG))
-                generated.recycle()
+                generated?.recycle()
+                generated = null
                 return finalBitmap
             }
         } finally {
@@ -182,6 +184,7 @@ internal class AiMiganPhotoOutpainter(context: Context) {
             maskTensor?.close()
             session?.close()
             options.close()
+            generated?.recycle()
             inputBitmap.recycle()
         }
     }
