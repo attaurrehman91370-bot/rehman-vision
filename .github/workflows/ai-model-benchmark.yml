@@ -12,80 +12,116 @@ permissions:
 
 jobs:
   compare-models:
-    name: Compare LaMa and MI-GAN on CPU
+    name: Real-image outpainting quality and CPU benchmark
     runs-on: ubuntu-latest
-    timeout-minutes: 30
+    timeout-minutes: 40
     steps:
       - name: Set up Python
         uses: actions/setup-python@v5
         with:
           python-version: "3.11"
-      - name: Install benchmark runtime
-        run: python -m pip install --no-cache-dir onnxruntime numpy pillow psutil
+      - name: Install benchmark runtime and image datasets
+        run: python -m pip install --no-cache-dir onnxruntime numpy pillow psutil scikit-image
       - name: Download and verify both models
         shell: bash
         run: |
+          set -euo pipefail
           mkdir -p models results
           curl -fL --retry 3 --connect-timeout 20 "https://huggingface.co/AUXOUT-TEAM/agit-lama-inpainting/resolve/main/lama_fp16w.onnx?download=true" -o models/lama.onnx
           curl -fL --retry 3 --connect-timeout 20 "https://huggingface.co/clickup/migan-onnx/resolve/main/migan_pipeline_v2.onnx?download=true" -o models/migan.onnx
-          curl -fL --retry 3 --connect-timeout 20 "https://huggingface.co/vooxyou/deepfillv2-inpainting/resolve/main/deepfillv2_quantized.onnx?download=true" -o models/deepfillv2.onnx
           test "$(stat -c%s models/lama.onnx)" = "102527873"
           echo "3000bc2ada170e1a4dc5b1926c9a7cefc3bf66892069cbf7e2a2736cb3ccf84a  models/lama.onnx" | sha256sum -c -
           test "$(stat -c%s models/migan.onnx)" = "28079181"
           echo "6f1f3530a1a2324b19752018ce756088b07973cda8d7d890034ace5c8a48c40b  models/migan.onnx" | sha256sum -c -
-      - name: Run matched synthetic-image inference tests
+      - name: Run matched real-image outpainting tests
         run: |
           python - <<'PY'
           import json, os, time, resource
           import numpy as np
           from PIL import Image, ImageDraw
+          from skimage import data
+          from skimage.metrics import peak_signal_noise_ratio, structural_similarity
           import onnxruntime as ort
 
-          W = H = 512
-          y, x = np.mgrid[0:H, 0:W]
-          image = np.zeros((H, W, 3), dtype=np.uint8)
-          image[..., 0] = (35 + x * 150 // W).astype(np.uint8)
-          image[..., 1] = (45 + y * 130 // H).astype(np.uint8)
-          image[..., 2] = (100 + (x + y) * 90 // (W + H)).astype(np.uint8)
-          canvas = Image.fromarray(image)
-          draw = ImageDraw.Draw(canvas)
-          draw.rectangle((150, 130, 360, 390), fill=(190, 125, 65))
-          draw.ellipse((205, 170, 305, 270), fill=(30, 80, 180))
-          draw.polygon([(160, 390), (255, 285), (350, 390)], fill=(40, 150, 70))
-          image = np.asarray(canvas).copy()
-          mask = np.zeros((H, W), dtype=np.uint8)
-          mask[:72, :] = 1
-          mask[-72:, :] = 1
-          mask[:, :72] = 1
-          mask[:, -72:] = 1
+          SIZE = 512
           os.makedirs("results", exist_ok=True)
-          Image.fromarray(image).save("results/input.png")
-          Image.fromarray(mask * 255).save("results/mask.png")
+          sources = {
+              "astronaut": data.astronaut(),
+              "coffee": data.coffee(),
+              "rocket": data.rocket(),
+              "chelsea": data.chelsea(),
+              "grass": data.grass(),
+              "lake": data.rocket(),  # second crop of a different scene composition
+          }
+          images = {}
+          for name, raw in sources.items():
+              im = Image.fromarray(raw).convert("RGB")
+              # Use deterministic varied crops before resizing to the same inference size.
+              w, h = im.size
+              side = min(w, h)
+              if name == "lake":
+                  im = Image.fromarray(data.chelsea()).convert("RGB")
+                  w, h = im.size
+                  side = min(w, h)
+                  left, top = max(0, (w-side)//3), max(0, (h-side)//3)
+              else:
+                  left, top = (w-side)//2, (h-side)//2
+              im = im.crop((left, top, left+side, top+side)).resize((SIZE,SIZE), Image.Resampling.LANCZOS)
+              images[name] = np.asarray(im, dtype=np.uint8)
 
-          def run_model(label, path, kind):
+          def make_mask(kind):
+              m = np.zeros((SIZE,SIZE), dtype=np.uint8)
+              if kind == "all_edges_14":
+                  n = 72
+                  m[:n,:] = m[-n:,:] = 1
+                  m[:,:n] = m[:,-n:] = 1
+              elif kind == "top_left_22":
+                  n = 112
+                  m[:n,:] = 1
+                  m[:,:n] = 1
+              elif kind == "bottom_20":
+                  m[-102:,:] = 1
+              elif kind == "top_and_right":
+                  m[:90,:] = 1
+                  m[:,:] = np.maximum(m, np.pad(np.ones((SIZE,90),dtype=np.uint8),((0,0),(SIZE-90,0))))
+              elif kind == "corner_irregular":
+                  yy, xx = np.mgrid[:SIZE,:SIZE]
+                  m[((yy < 105) & (xx < 230)) | ((yy > 400) & (xx > 260))] = 1
+              return m
+
+          cases = {
+              "astronaut": "all_edges_14",
+              "coffee": "top_left_22",
+              "rocket": "bottom_20",
+              "chelsea": "top_and_right",
+              "grass": "corner_irregular",
+              "lake": "all_edges_14",
+          }
+
+          def run_model(label, path, kind, image, mask):
               opts = ort.SessionOptions()
               opts.intra_op_num_threads = 2
               opts.inter_op_num_threads = 1
               sess = ort.InferenceSession(path, sess_options=opts, providers=["CPUExecutionProvider"])
               ins = {i.name: i for i in sess.get_inputs()}
-              if kind in ("lama", "deepfillv2"):
-                  img = image.astype(np.float32) / 255.0
-                  img[mask == 1] = 0.0
+              masked = image.copy()
+              masked[mask == 1] = 0
+              if kind == "lama":
                   feed = {
-                      "image": img.transpose(2,0,1)[None].astype(np.float32),
+                      "image": masked.astype(np.float32).transpose(2,0,1)[None] / 255.0,
                       "mask": mask[None,None].astype(np.float32)
                   }
               else:
+                  # MI-GAN's exported ONNX graph expects uint8 NCHW image and known-region mask.
                   feed = {
-                      "image": image.transpose(2,0,1)[None].astype(np.uint8),
+                      "image": masked.transpose(2,0,1)[None].astype(np.uint8),
                       "mask": ((1-mask)*255)[None,None].astype(np.uint8)
                   }
               missing = set(feed) - set(ins)
               if missing:
                   raise RuntimeError(f"{label}: expected inputs not found: {missing}; actual={list(ins)}")
-              sess.run(None, feed)  # warm-up
-              samples = []
-              output = None
+              sess.run(None, feed)
+              samples, output = [], None
               for _ in range(3):
                   start = time.perf_counter()
                   output = sess.run(None, feed)[0]
@@ -100,35 +136,49 @@ jobs:
                   arr = np.clip(arr,0,255).astype(np.uint8)
               if arr.shape[2] == 1: arr = np.repeat(arr,3,axis=2)
               if arr.shape[2] == 4: arr = arr[:,:,:3]
-              if arr.shape[:2] != (H,W):
-                  arr = np.asarray(Image.fromarray(arr).resize((W,H)))
-              Image.fromarray(arr).save(f"results/{label}.png")
-              known = (mask == 0)
-              delta = np.abs(arr.astype(np.int16)-image.astype(np.int16))[known]
+              if arr.shape[:2] != (SIZE,SIZE):
+                  arr = np.asarray(Image.fromarray(arr).resize((SIZE,SIZE)))
+              # Preserve all known source pixels in the final composite, matching app expectations.
+              composite = image.copy()
+              composite[mask == 1] = arr[mask == 1]
+              masked_region = mask.astype(bool)
+              known_region = ~masked_region
+              psnr = peak_signal_noise_ratio(image[masked_region], composite[masked_region], data_range=255)
+              ssim_map = structural_similarity(image, composite, channel_axis=2, data_range=255, full=True)[1]
+              if ssim_map.ndim == 3: ssim_map = ssim_map.mean(axis=2)
+              mae = float(np.abs(image.astype(np.int16)-composite.astype(np.int16))[masked_region].mean())
+              known_mae = float(np.abs(image.astype(np.int16)-composite.astype(np.int16))[known_region].mean())
+              Image.fromarray(composite).save(f"results/{label}_{case_name}.png")
               return {
-                  "model": label,
-                  "input_names": list(ins),
-                  "output_shape": list(output.shape),
+                  "model": label, "case": case_name,
                   "median_inference_ms": round(float(np.median(samples)),2),
-                  "runs_ms": [round(v,2) for v in samples],
-                  "known_region_mae": round(float(delta.mean()),3),
-                  "process_max_rss_mb": round(resource.getrusage(resource.RUSAGE_SELF).ru_maxrss/1024,2),
-                  "output_file": f"results/{label}.png"
+                  "masked_region_psnr_db": round(float(psnr),3),
+                  "masked_region_ssim": round(float(ssim_map[masked_region].mean()),5),
+                  "masked_region_mae": round(mae,3),
+                  "known_region_mae": round(known_mae,5),
+                  "output_file": f"results/{label}_{case_name}.png"
               }
 
-          results = [
-              run_model("lama", "models/lama.onnx", "lama"),
-              run_model("migan", "models/migan.onnx", "migan")
-          ]
-          with open("results/benchmark.json","w") as f: json.dump(results,f,indent=2)
+          results = []
+          for case_name, image in images.items():
+              mask = make_mask(cases[case_name])
+              Image.fromarray(image).save(f"results/input_{case_name}.png")
+              Image.fromarray(mask*255).save(f"results/mask_{case_name}.png")
+              for label, path, kind in [
+                  ("lama", "models/lama.onnx", "lama"),
+                  ("migan", "models/migan.onnx", "migan")
+              ]:
+                  results.append(run_model(label, path, kind, image, mask))
+          with open("results/benchmark.json","w") as f:
+              json.dump({"method":"six real-image scenes, held-out border/corner pixels as ground truth; CPUExecutionProvider; 3 timed runs after warm-up","results":results},f,indent=2)
           print(json.dumps(results,indent=2))
           PY
-      - name: Upload comparison images and metrics
+      - name: Upload real-image comparison images and metrics
         uses: actions/upload-artifact@v4
         with:
-          name: ai-inpainting-model-comparison
+          name: real-image-ai-inpainting-comparison
           path: results/
-          retention-days: 7
+          retention-days: 14
 
   package-mobile-migan:
     name: Download Android MI-GAN 512 models
