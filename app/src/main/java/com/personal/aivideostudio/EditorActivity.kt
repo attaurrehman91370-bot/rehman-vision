@@ -439,7 +439,7 @@ class EditorActivity : Activity() {
         val hasTextAnimation = listOf("text.animation_in", "text.animation_out", "text.animation_loop")
             .any { toolSettings.optString(it, "None") != "None" }
         val activeTrackIndices = when (activeToolName) {
-            "Audio" -> buildList { if (!audioUri.isNullOrBlank()) add(4); if (!voiceUri.isNullOrBlank()) add(5) }
+            "Audio","Audio Volume","Audio Fade","Audio Enhance" -> buildList { if (!audioUri.isNullOrBlank()) add(4); if (!voiceUri.isNullOrBlank()) add(5) }
             "Split" -> if (splitTargetAudio) if (audioTargetTrack == "SFX/Voiceover") { if (!voiceUri.isNullOrBlank()) listOf(5) else emptyList() } else { if (!audioUri.isNullOrBlank()) listOf(4) else emptyList() } else if (previewMediaUris.isNotEmpty()) listOf(0) else emptyList()
             "Text" -> if (textOverlay.isNotBlank() || (toolSettings.optJSONArray("text.captions")?.length() ?: 0) > 0) listOf(2) else emptyList()
             "Overlay" -> if (!overlayUri.isNullOrBlank()) listOf(1) else emptyList()
@@ -2752,8 +2752,13 @@ class EditorActivity : Activity() {
     private fun refreshSheet(){ sheet=null; openSheet() }
     private fun closeSheet(){
         val closedTool=activeToolName
-        if (closedTool in setOf("Trim","Clip Duration","Animation","Transform","Reverse","Move Clip","Replace Clip","Duplicate Clip","Freeze Frame","Extract Audio","Delete Clip","Crop","Center Reframe","Speed","Split","Clip Audio")) {
-            openTool("Edit"); announce(closedTool + " controls closed."); return
+        if (closedTool in setOf("Trim","Clip Duration","Animation","Transform","Reverse","Move Clip","Replace Clip","Duplicate Clip","Freeze Frame","Extract Audio","Delete Clip","Crop","Center Reframe","Speed","Split","Clip Audio","Audio Volume","Audio Fade","Audio Enhance")) {
+            val returnTool = when {
+                closedTool == "Split" && splitTargetAudio -> "Audio"
+                closedTool in setOf("Audio Volume","Audio Fade","Audio Enhance") -> "Audio"
+                else -> "Edit"
+            }
+            openTool(returnTool); announce(closedTool + " controls closed."); return
         }
         sheet?.let{(it.parent as? ViewGroup)?.removeView(it)};sheet=null;activeToolName="Edit";render()
         findButtonByText(sheetTriggerLabel)?.requestFocus()
