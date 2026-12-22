@@ -1357,7 +1357,7 @@ class EditorActivity : Activity() {
             "Audio Volume"->{if(audioTargetTrack=="SFX/Voiceover")voiceVolume=1f else audioVolume=1f;audioMuted=false;applyTrackVolumes()}
             "Audio Fade"->{toolSettings.remove("audio.fade_in");toolSettings.remove("audio.fade_out");applyAudioEnvelope()}
             "Audio Enhance"->{listOf("audio.enhancer","audio.noise_reduction","audio.bass_boost").forEach{toolSettings.remove(it)};audioPlayer?.let{applyRealtimeAudioEffects(it,false)};voicePlayer?.let{applyRealtimeAudioEffects(it,true)};applyClipAudioEffects(videoPlayer)}
-            "Clip Audio"->{toolSettings.remove("audio.clip_volume");previewMediaUris.getOrNull(currentPreviewIndex)?.let{toolSettings.remove("audio.normalizer.gain."+it.toString().hashCode())};applyAudioEnvelope();applyClipAudioEffects(videoPlayer)}
+            "Clip Audio"->{listOf("audio.clip_volume","audio.fade_in","audio.fade_out","audio.enhancer","audio.noise_reduction","audio.bass_boost").forEach{toolSettings.remove(it)};previewMediaUris.getOrNull(currentPreviewIndex)?.let{toolSettings.remove("audio.normalizer.gain."+it.toString().hashCode())};applyAudioEnvelope();applyClipAudioEffects(videoPlayer)}
             "Text"->{textSizeSp=22;toolSettings.remove("text.captions");toolSettings.remove("text.srt")}
             "Overlay"->opacity=100
             "FX"->fxPreset="None"
