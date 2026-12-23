@@ -1094,11 +1094,12 @@ class EditorActivity : Activity() {
         updatePreviewOverlays()
     }
     private fun previewTransition(name:String, durationOverrideMs:Long?=null){
+        val effectiveName = AutoTransitionSuggestion.normalize(name)
         val view=canvasContainer?:return
         val duration=(durationOverrideMs ?: toolSettings.optInt("fx.transition_duration",5)*100L).coerceIn(100L,3000L)
         view.animate().cancel();view.alpha=1f;view.translationX=0f;view.scaleX=1f;view.scaleY=1f
-        when(name){
-            "Fade","Dissolve"->{view.alpha=0f;view.animate().alpha(1f).setDuration(duration).start()}
+        when(effectiveName){
+            "Fade"->{view.alpha=0f;view.animate().alpha(1f).setDuration(duration).start()}
             "Slide"->{view.translationX=dp(80).toFloat();view.animate().translationX(0f).setDuration(duration).start()}
             "Zoom"->{view.scaleX=.7f;view.scaleY=.7f;view.animate().scaleX(1f).scaleY(1f).setDuration(duration).start()}
             "Flash"->{flashOverlay?.alpha=1f;flashOverlay?.animate()?.alpha(0f)?.setDuration(duration)?.start()}
@@ -1596,10 +1597,10 @@ class EditorActivity : Activity() {
         previewMediaUris.forEachIndexed { mediaIndex, _ ->
             if (mediaIndex < previewMediaUris.lastIndex) {
                 val key = mediaIndex.toString()
-                val current = transitions.optJSONObject(key)?.optString("name", "None") ?: "None"
+                val current = AutoTransitionSuggestion.normalize(transitions.optJSONObject(key)?.optString("name", "Fade"))
                 panel.addView(label("Clip ${mediaIndex + 1} → Clip ${mediaIndex + 2} · $current", 12, Color.WHITE), lp(-1, dp(28)))
                 val choices = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
-                listOf("None", "Fade", "Dissolve", "Slide", "Zoom", "Flash").forEach { choice ->
+                listOf("Fade", "Slide", "Zoom", "Flash").forEach { choice ->
                     choices.addView(button(if (current == choice) "✓ $choice" else choice, "Set transition between clip ${mediaIndex + 1} and ${mediaIndex + 2} to $choice") {
                         setAutoTransitionForBoundary(key, "Clip ${mediaIndex + 1} to ${mediaIndex + 2}", choice)
                     }, LinearLayout.LayoutParams(dp(104), dp(44)).apply { setMargins(dp(2), 0, dp(2), 0) })
@@ -1616,13 +1617,14 @@ class EditorActivity : Activity() {
         val transitions = toolSettings.optJSONObject("edit.auto_transitions") ?: JSONObject()
         saveSnapshot()
         val existing = transitions.optJSONObject(boundaryKey) ?: JSONObject()
-        existing.put("name", name)
+        val normalizedName = AutoTransitionSuggestion.normalize(name)
+        existing.put("name", normalizedName)
         existing.put("durationMs", toolSettings.optInt("edit.auto_transition_duration", 500).coerceIn(100, 3000))
         existing.put("source", "manual")
         transitions.put(boundaryKey, existing)
         toolSettings.put("edit.auto_transitions", transitions)
         saveDraft()
-        announce("Transition at $description set to $name. Other transitions were kept.")
+        announce("Transition at $description set to $normalizedName. Other transitions were kept.")
         openTool("Auto Transitions")
     }
 
@@ -3312,10 +3314,14 @@ class EditorActivity : Activity() {
                 val outgoingKey=if(segmentIndex<boundaries.size-2)segmentTransitionKey(mediaIndex,segmentEnd) else mediaIndex.toString()
                 val incomingTransition=transitionMap.optJSONObject(incomingKey)
                 val outgoingTransition=transitionMap.optJSONObject(outgoingKey)
-                val outgoingName=outgoingTransition?.optString("name","None") ?: if(segmentIndex==boundaries.size-2&&transitionClip==mediaIndex) legacyTransitionName else "None"
-                val incomingName=incomingTransition?.optString("name","None") ?: if(segmentIndex==0&&transitionClip+1==mediaIndex) legacyTransitionName else "None"
-                val transitionOut=(segmentIndex<boundaries.size-2||mediaIndex<mediaSources.lastIndex)&&outgoingName!="None"
-                val transitionIn=(segmentIndex>0||mediaIndex>0)&&incomingName!="None"
+                val hasOutgoingBoundary = segmentIndex == boundaries.size - 2 && mediaIndex < mediaSources.lastIndex
+                val hasIncomingBoundary = segmentIndex == 0 && mediaIndex > 0
+                val outgoingRawName=outgoingTransition?.optString("name","Fade") ?: if(hasOutgoingBoundary && transitionClip==mediaIndex) legacyTransitionName else if(hasOutgoingBoundary) "Fade" else "None"
+                val incomingRawName=incomingTransition?.optString("name","Fade") ?: if(hasIncomingBoundary && transitionClip+1==mediaIndex) legacyTransitionName else if(hasIncomingBoundary) legacyTransitionName else "Fade"
+                val outgoingName=if(outgoingTransition!=null || hasOutgoingBoundary) AutoTransitionSuggestion.normalize(outgoingRawName) else "None"
+                val incomingName=if(incomingTransition!=null || hasIncomingBoundary) AutoTransitionSuggestion.normalize(incomingRawName) else "None"
+                val transitionOut=outgoingName!="None"
+                val transitionIn=incomingName!="None"
                 val transitionInDuration=(incomingTransition?.optLong("durationMs",legacyTransitionDuration)?:legacyTransitionDuration).coerceIn(100L,3000L)
                 val transitionOutDuration=(outgoingTransition?.optLong("durationMs",legacyTransitionDuration)?:legacyTransitionDuration).coerceIn(100L,3000L)
                 val motionSettings=toolSettings.optJSONObject("edit.auto_motion_segments")?.optJSONObject(segmentTransitionKey(mediaIndex,clipStart))
@@ -4199,10 +4205,8 @@ class EditorActivity : Activity() {
         currentPreviewIndex = next
         displayPreviewMedia(currentPreviewIndex, true)
         val transition = toolSettings.optJSONObject("edit.auto_transitions")?.optJSONObject((next - 1).toString())
-        val transitionName = transition?.optString("name", "None") ?: "None"
-        if (transitionName != "None") {
-            previewTransition(transitionName, transition?.optLong("durationMs", 500L) ?: 500L)
-        }
+        val transitionName = AutoTransitionSuggestion.normalize(transition?.optString("name", "Fade"))
+        previewTransition(transitionName, transition?.optLong("durationMs", 500L) ?: 500L)
     }
 
     private fun startPreviewAudio() {
