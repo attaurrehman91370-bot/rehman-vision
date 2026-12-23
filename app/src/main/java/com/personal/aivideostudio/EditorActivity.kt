@@ -214,6 +214,7 @@ class EditorActivity : Activity() {
     private var sfxPreviewPlayer: MediaPlayer? = null
     private var animationPreviewAnimator: android.animation.AnimatorSet? = null
     private var fxPreset = "None"
+    private var fxMode = "Effects"
     private var brightness = 0
     private var contrast = 100
     private var saturation = 100
@@ -643,7 +644,6 @@ class EditorActivity : Activity() {
                     "◇\nAnimation" to "Animation",
                     "⇄\nAuto Transition" to "Auto Transitions",
                     "✦\nAI Background Removal" to "Overlay",
-                    "◎\nAI Scene & Highlights" to "Auto Motion"
                 )
                 editTools.chunked(3).forEach { group ->
                     val row = LinearLayout(this).apply { orientation=LinearLayout.HORIZONTAL; gravity=Gravity.CENTER_VERTICAL }
@@ -2033,6 +2033,7 @@ class EditorActivity : Activity() {
     }
 
     private fun addAnimationPicker(panel: LinearLayout) {
+        panel.addView(button("Auto Motion", "Open Auto Motion from the Animation section") { fxMode = "Auto Motion"; openTool("FX") }, lp(-1, dp(44)))
         panel.addView(label("250 animations · 84 In, 83 Out, 83 Combo. Preview before applying.", 12, Color.LTGRAY))
         val kinds = listOf("In", "Out", "Combo")
         categoryButtons(panel, kinds, animationKind) { selected -> animationKind = selected; openTool("Animation") }
@@ -2203,7 +2204,19 @@ class EditorActivity : Activity() {
             }
             "Text"->{num("Text Size",22,8,120,"sp",listOf(1,5,10));num("Letter Spacing",0,-20,100,"",listOf(1,5,10));num("Line Spacing",100,50,300,"%",listOf(1,5,10));num("Outline",0,0,20,"px",listOf(1,2,5));num("Shadow",0,0,30,"px",listOf(1,2,5));num("Glow",0,0,30,"px",listOf(1,2,5));num("Background Opacity",0,0,100,"%",listOf(1,5,10));num("Corner Radius",0,0,60,"dp",listOf(1,5,10));pick("Font","Noto Sans","Noto Nastaliq Urdu","System");pick("Text Color","White","Yellow","Cyan","Green","Red");pick("Direction","RTL","LTR");pick("Alignment","Start","Center","End");pick("Animation In","None","Fade","Slide","Typewriter","Pop");pick("Animation Out","None","Fade","Slide","Pop");pick("Animation Loop","None","Fade","Pulse");num("Animation Duration",500,100,5000,"ms",listOf(100,250,500));panel.addView(button("Auto Captions (Urdu)","Recognize Urdu speech and add editable captions"){startAutoCaptions()},lp(-1,dp(48)));panel.addView(button("Edit Caption Text","Edit current caption text"){editCaptionText()},lp(-1,dp(48)));panel.addView(button("Export Captions as SRT","Show SRT captions"){saveCaptionsAsSrt()},lp(-1,dp(48)))}
             "Overlay"->{num("Opacity",100,0,100,"%",listOf(1,5,10));num("Mask Feather",0,0,100,"px",listOf(1,5,10));pick("Blend Mode","Normal","Screen","Overlay","Multiply");pick("Mask","None","Circle","Rectangle","Linear");toggle("Remove Background");toggle("Chroma Key");pick("Sticker","None","Star","Heart","Fire","Sparkle")}
-            "FX"->{pick("Video FX","None","Neon Glow","Blur","Glitch","Shake","Grain","Light Leak","Fade","Flash","Vignette");pick("Transition","None","Fade","Dissolve","Slide","Zoom","Flash");num("Transition Duration",5,1,30,"×0.1s",listOf(1,2,5))}
+            "FX"->{
+                val modeRow = LinearLayout(this).apply { orientation=LinearLayout.HORIZONTAL; gravity=Gravity.CENTER_VERTICAL }
+                modeRow.addView(button(if (fxMode == "Auto Motion") "✓ Auto Motion" else "Auto Motion", "Open Auto Motion controls") { fxMode = "Auto Motion"; openTool("FX") }, LinearLayout.LayoutParams(0, dp(48), 1f).apply { setMargins(dp(2), 0, dp(3), 0) })
+                modeRow.addView(button(if (fxMode == "Effects") "✓ Effects" else "Effects", "Open video effects controls") { fxMode = "Effects"; openTool("FX") }, LinearLayout.LayoutParams(0, dp(48), 1f).apply { setMargins(dp(3), 0, dp(2), 0) })
+                panel.addView(modeRow, lp(-1, dp(52)))
+                if (fxMode == "Auto Motion") {
+                    addAutoMotionControls(panel)
+                } else {
+                    pick("Video FX","None","Neon Glow","Blur","Glitch","Shake","Grain","Light Leak","Fade","Flash","Vignette")
+                    pick("Transition","None","Fade","Dissolve","Slide","Zoom","Flash")
+                    num("Transition Duration",5,1,30,"×0.1s",listOf(1,2,5))
+                }
+            }
             "Filter"->{filterScope="all";addFilterPicker(panel,false)}
             "Clip Filter"->{filterScope="clip";addFilterPicker(panel,true)}
             "Adjust"->{panel.addView(button("Auto Enhance","Apply a conservative enhancement preset to export"){saveSnapshot();val enabled=!toolSettings.optBoolean("adjust.auto_enhance",false);toolSettings.put("adjust.auto_enhance",enabled);if(enabled){toolSettings.put("adjust.brightness",4);toolSettings.put("adjust.contrast",112);toolSettings.put("adjust.saturation",108);brightness=4;contrast=112;saturation=108}else{toolSettings.put("adjust.brightness",0);toolSettings.put("adjust.contrast",100);toolSettings.put("adjust.saturation",100);brightness=0;contrast=100;saturation=100};saveDraft();updatePreviewOverlays();announce(if(enabled)"Auto Enhance enabled for export" else "Auto Enhance disabled");openTool("Adjust")},lp(-1,dp(48)));listOf("Brightness","Contrast","Saturation","Exposure","Temperature","Tint","Highlights","Shadows","Sharpen","Vignette","Fade").forEach{num(it,if(it=="Contrast"||it=="Saturation")100 else 0,-100,200,"",listOf(1,5,10))}}
