@@ -1406,7 +1406,11 @@ class EditorActivity : Activity() {
         val selected=previewMediaUris.getOrNull(currentPreviewIndex)
         val player=videoPlayer
         if(selected!=null && player!=null && (resolvedMediaMimeType(selected)?: "").startsWith("video/") && hasAudioTrack(selected)){
-            val continuousPlayer = splitPreviewAudioPlayer?.takeIf { splitPreviewAudioUri == selected.toString() }
+            val continuousPlayer = splitPreviewAudioPlayer?.takeIf {
+                SplitPreviewAudioPolicy.canReuseSourcePlayer(
+                    splitPreviewAudioUri, splitPreviewAudioClipIndex, selected.toString(), currentPreviewIndex
+                )
+            }
             val position = if (continuousPlayer != null) {
                 runCatching { continuousPlayer.currentPosition.toLong() }.getOrDefault(splitPreviewAudioSourceStartMs)
             } else {
@@ -1531,6 +1535,11 @@ class EditorActivity : Activity() {
 
     private fun syncSplitPreviewAudioToVideo(sourcePositionMs: Long) {
         val player = splitPreviewAudioPlayer ?: return
+        if (!SplitPreviewAudioPolicy.canReuseSourcePlayer(
+                splitPreviewAudioUri, splitPreviewAudioClipIndex,
+                previewMediaUris.getOrNull(currentPreviewIndex)?.toString().orEmpty(), currentPreviewIndex
+            )
+        ) return
         if (!splitPreviewAudioPrepared) return
         runCatching {
             applyPreviewPlaybackSpeed(player, sourcePositionMs)
