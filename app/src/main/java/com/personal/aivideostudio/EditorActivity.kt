@@ -222,6 +222,8 @@ class EditorActivity : Activity() {
     private var activeDenoiseTransformer: Transformer? = null
     private var activeAutoMotion = false
     private var activeAutoTransitions = false
+    private var autoReframeThread: Thread? = null
+    private var autoReframeDialog: ProgressDialog? = null
     private var normalizationDialog: ProgressDialog? = null
     private val denoiseProgressHandler = Handler(Looper.getMainLooper())
     private val denoiseProgressTask = object : Runnable {
@@ -2205,7 +2207,7 @@ class EditorActivity : Activity() {
             "Filter"->{filterScope="all";addFilterPicker(panel,false)}
             "Clip Filter"->{filterScope="clip";addFilterPicker(panel,true)}
             "Adjust"->{panel.addView(button("Auto Enhance","Apply a conservative enhancement preset to export"){saveSnapshot();val enabled=!toolSettings.optBoolean("adjust.auto_enhance",false);toolSettings.put("adjust.auto_enhance",enabled);if(enabled){toolSettings.put("adjust.brightness",4);toolSettings.put("adjust.contrast",112);toolSettings.put("adjust.saturation",108);brightness=4;contrast=112;saturation=108}else{toolSettings.put("adjust.brightness",0);toolSettings.put("adjust.contrast",100);toolSettings.put("adjust.saturation",100);brightness=0;contrast=100;saturation=100};saveDraft();updatePreviewOverlays();announce(if(enabled)"Auto Enhance enabled for export" else "Auto Enhance disabled");openTool("Adjust")},lp(-1,dp(48)));listOf("Brightness","Contrast","Saturation","Exposure","Temperature","Tint","Highlights","Shadows","Sharpen","Vignette","Fade").forEach{num(it,if(it=="Contrast"||it=="Saturation")100 else 0,-100,200,"",listOf(1,5,10))}}
-            "Ratio"->{panel.addView(button(if(toolSettings.optBoolean("ratio.auto_reframe_all",false)) "✓ Auto Reframe · All Clips" else "Auto Reframe · All Clips","Fit every imported clip inside the selected aspect ratio without cropping or stretching") { saveSnapshot(); toolSettings.put("ratio.auto_reframe_all",true); toolSettings.put("edit.crop","Fit"); toolSettings.put("edit.center_reframe",false); toolSettings.put("ratio.canvas_background","Smart Extend"); scale=100; xPos=0; yPos=0; rotation=0; frames.clear(); applyTransform(); saveDraft(); announce("Auto Reframe applied to all project clips. Full image is preserved."); openTool("Ratio") },lp(-1,dp(48)));panel.addView(button("Reset Auto Reframe","Turn off automatic full-frame fitting") { saveSnapshot(); toolSettings.put("ratio.auto_reframe_all",false); saveDraft(); announce("Auto Reframe disabled."); openTool("Ratio") },lp(-1,dp(42)));pick("Aspect Ratio","9:16","16:9","1:1","4:5","4:3","21:9");pick("Canvas Background","Smart Extend","Blur Low","Blur Medium","Blur High","Black","White","Navy","Purple","Gray","Green","Gradient 1","Gradient 2","Custom Image");panel.addView(button("Choose Background Image","Choose canvas image"){chooseFile("image/*",REQUEST_CANVAS)},lp(-1,dp(48)))}
+            "Ratio"->{panel.addView(button(if(toolSettings.optBoolean("ratio.auto_reframe_all",false)) "✓ Auto Reframe · Detect & Track" else "Auto Reframe · Detect & Track","Detect people in every clip and keep the subject centered while reframing to the selected aspect ratio") { runAutoReframe() },lp(-1,dp(48)));panel.addView(button("Reset Auto Reframe","Turn off subject tracking and restore normal framing") { saveSnapshot(); toolSettings.put("ratio.auto_reframe_all",false); previewMediaUris.forEach { toolSettings.remove(autoReframeTrackKey(it.toString())) }; applyTransform(); saveDraft(); announce("Auto Reframe disabled."); openTool("Ratio") },lp(-1,dp(42)));pick("Aspect Ratio","9:16","16:9","1:1","4:5","4:3","21:9");pick("Canvas Background","Smart Extend","Blur Low","Blur Medium","Blur High","Black","White","Navy","Purple","Gray","Green","Gradient 1","Gradient 2","Custom Image");panel.addView(label("Auto Reframe tracks people. If no person is detected, it uses a centered crop.",11,Color.LTGRAY));panel.addView(button("Choose Background Image","Choose canvas image"){chooseFile("image/*",REQUEST_CANVAS)},lp(-1,dp(48)))}
             "Speed"->{pick("Speed Preset","0.25x","0.5x","1x","1.5x","2x","4x");num("Speed",100,20,800,"",listOf(10,50,100));pick("Speed Curve","None","Montage","Hero","Jump Cut")}
             "Audio Volume"->{panel.addView(numericStepper("Volume","audio.volume",100,0,200,"%",listOf(1,5,10)));panel.addView(toggleControl("Mute","audio.mute"),lp(-1,dp(46)))}
             "Audio Fade"->{
@@ -3068,6 +3070,9 @@ class EditorActivity : Activity() {
             val defaultEnd = if (isFirstVideo) firstClipEnd else duration.coerceAtLeast(1L)
             val clipEnd = (savedTrim?.endMs?.takeIf { it > 0 }?.toLong() ?: defaultEnd).coerceIn(clipStart + 1L, duration.coerceAtLeast(clipStart + 1L))
             val clipTimelineOffset = sequenceOffsetMs
+            val autoReframeTrack = if (toolSettings.optBoolean("ratio.auto_reframe_all", false)) readAutoReframeTrack(raw) else null
+            val autoReframeSourceRatio = autoReframeTrack?.first ?: ratio
+            val autoReframePoints = autoReframeTrack?.second.orEmpty()
             val clipSplitPoints = clipSplits[raw] ?: if (raw == sourceVideo) splitMarkers else emptyList()
             val detectedScenePoints = if (isVideo) { val cuts = toolSettings.optJSONObject("edit.auto_scene_cuts")?.optJSONArray(raw); if (cuts == null) emptyList() else (0 until cuts.length()).map { cuts.optLong(it) } } else emptyList()
             val splitPoints = if (isVideo) (clipSplitPoints + detectedScenePoints).filter { it > clipStart && it < clipEnd }.distinct().sorted() else emptyList()
@@ -3156,10 +3161,12 @@ class EditorActivity : Activity() {
                         val motion=AutoMotionProfile.evaluate(motionStyle,localMs.toFloat()/clipDurationMs.toFloat(),motionIntensity)
                         return Matrix().apply {
                             val reframeScale=if(toolSettings.optBoolean("edit.center_reframe",false))1.12f else 1f
-                            val finalScale=values.zoom.coerceIn(10,500)/100f*zoomFactor*transitionScale*reframeScale*motion.scale
+                            val subjectPoint = if (toolSettings.optBoolean("ratio.auto_reframe_all", false)) AutoReframeTracker.at(autoReframePoints, segmentStart + localMs) else null
+                            val autoCrop = if (toolSettings.optBoolean("ratio.auto_reframe_all", false)) AutoReframeTracker.crop(subjectPoint?.x ?: 0.5f, subjectPoint?.y ?: 0.5f, autoReframeSourceRatio, ratio) else null
+                            val finalScale=values.zoom.coerceIn(10,500)/100f*zoomFactor*transitionScale*reframeScale*motion.scale*(autoCrop?.scale ?: 1f)
                             setScale(finalScale*(if(transform=="Flip H"||transform=="Mirror")-1f else 1f),finalScale*(if(transform=="Flip V")-1f else 1f))
                             postRotate(values.rotation.toFloat()+animationRotation+motion.rotation)
-                            postTranslate(values.x/100f+slideOffset+shakeOffset+motion.x,-values.y/100f+motion.y)
+                            postTranslate(values.x/100f+slideOffset+shakeOffset+motion.x+(autoCrop?.translateX ?: 0f),-values.y/100f+motion.y+(autoCrop?.translateY ?: 0f))
                         }
                     }
                 })
@@ -4055,25 +4062,122 @@ class EditorActivity : Activity() {
         val target: View = imagePreviewView ?: videoView ?: return
         val transform = toolSettings.optString("edit.transform", "None")
         val reframeScale = if (toolSettings.optBoolean("edit.center_reframe", false)) 1.12f else 1f
-        val autoFit = toolSettings.optBoolean("ratio.auto_reframe_all", false)
-        if (autoFit) {
-            toolSettings.put("edit.crop", "Fit")
-            target.scaleX = 1f * (if (transform == "Flip H" || transform == "Mirror") -1f else 1f)
-            target.scaleY = 1f * (if (transform == "Flip V") -1f else 1f)
+        val autoReframe = toolSettings.optBoolean("ratio.auto_reframe_all", false)
+        val track = if (autoReframe) readAutoReframeTrack(previewMediaUris.getOrNull(currentPreviewIndex)?.toString().orEmpty()) else null
+        val sourceTime = videoView?.currentPosition?.toLong() ?: currentPreviewSourceStartMs
+        val subject = track?.second?.let { AutoReframeTracker.at(it, sourceTime) }
+        val parts = aspectRatio.split(":")
+        val targetRatio = if (parts.size == 2) (parts[0].toFloatOrNull() ?: 9f) / (parts[1].toFloatOrNull() ?: 16f) else 9f / 16f
+        val crop = if (autoReframe && track != null) AutoReframeTracker.crop(subject?.x ?: 0.5f, subject?.y ?: 0.5f, track.first, targetRatio) else null
+        if (autoReframe) {
+            toolSettings.put("edit.crop", "Fill")
+            val fillScale = crop?.scale ?: 1f
+            val viewWidth = target.width.coerceAtLeast(1).toFloat()
+            val viewHeight = target.height.coerceAtLeast(1).toFloat()
+            val viewScale = if (imagePreviewView != null) 1f else fillScale
+            target.scaleX = viewScale * (if (transform == "Flip H" || transform == "Mirror") -1f else 1f)
+            target.scaleY = viewScale * (if (transform == "Flip V") -1f else 1f)
+            target.translationX = dp(xPos).toFloat() + (crop?.translateX ?: 0f) * viewWidth / 2f
+            target.translationY = dp(yPos).toFloat() + (crop?.translateY ?: 0f) * viewHeight / 2f
         } else {
             target.scaleX = scale / 100f * reframeScale * (if (transform == "Flip H" || transform == "Mirror") -1f else 1f)
             target.scaleY = scale / 100f * reframeScale * (if (transform == "Flip V") -1f else 1f)
+            target.translationX = dp(xPos).toFloat()
+            target.translationY = dp(yPos).toFloat()
         }
         target.rotation = rotation.toFloat()
         target.alpha = opacity / 100f
-        target.translationX = dp(xPos).toFloat()
-        target.translationY = dp(yPos).toFloat()
-        imagePreviewView?.scaleType = when (toolSettings.optString("edit.crop", "Fit")) {
-            "Fill" -> ImageView.ScaleType.CENTER_CROP
-            "Center" -> ImageView.ScaleType.CENTER
+        imagePreviewView?.scaleType = when {
+            autoReframe -> ImageView.ScaleType.CENTER_CROP
+            toolSettings.optString("edit.crop", "Fit") == "Fill" -> ImageView.ScaleType.CENTER_CROP
+            toolSettings.optString("edit.crop", "Fit") == "Center" -> ImageView.ScaleType.CENTER
             else -> ImageView.ScaleType.FIT_CENTER
         }
     }
+    private fun autoReframeTrackKey(raw: String) = "ratio.auto_reframe.track." + raw.hashCode()
+
+    private fun readAutoReframeTrack(raw: String): Pair<Float, List<AutoReframeTracker.Point>>? {
+        if (raw.isBlank()) return null
+        val data = toolSettings.optJSONObject(autoReframeTrackKey(raw)) ?: return null
+        val sourceRatio = data.optDouble("sourceRatio", 0.0).toFloat()
+        if (!sourceRatio.isFinite() || sourceRatio <= 0f) return null
+        val array = data.optJSONArray("points") ?: JSONArray()
+        val points = (0 until array.length()).mapNotNull { index ->
+            val point = array.optJSONObject(index) ?: return@mapNotNull null
+            AutoReframeTracker.Point(point.optLong("timeMs", 0L), point.optDouble("x", 0.5).toFloat().coerceIn(0f, 1f), point.optDouble("y", 0.5).toFloat().coerceIn(0f, 1f))
+        }.sortedBy { it.timeMs }
+        return sourceRatio to points
+    }
+
+    private fun runAutoReframe() {
+        if (autoReframeThread != null) { announce("Auto Reframe analysis is already running."); return }
+        if (previewMediaUris.isEmpty()) { announce("Import clips before running Auto Reframe."); return }
+        val clips = previewMediaUris.toList()
+        val dialog = ProgressDialog(this).apply {
+            setTitle("Auto Reframe · Subject Tracking")
+            setMessage("Preparing person detection...")
+            setProgressStyle(ProgressDialog.STYLE_HORIZONTAL)
+            max = 100
+            progress = 0
+            setCancelable(true)
+            setCanceledOnTouchOutside(false)
+            setOnCancelListener { autoReframeThread?.interrupt() }
+            show()
+        }
+        autoReframeDialog = dialog
+        autoReframeThread = Thread {
+            val results = mutableListOf<Pair<String, AutoReframeAnalyzer.Result>>()
+            var failure: Throwable? = null
+            try {
+                clips.forEachIndexed { index, uri ->
+                    check(!Thread.currentThread().isInterrupted) { "Auto Reframe cancelled." }
+                    val duration = mediaDurationMs(uri)
+                    val trim = clipTrimFor(index, duration)
+                    val analysis = AutoReframeAnalyzer.analyze(this, uri, selfieSegmenter, trim.startMs.toLong(), trim.endMs.toLong()) { local ->
+                        val overall = ((index * 100 + local) / clips.size).coerceIn(0, 100)
+                        runOnUiThread {
+                            if (dialog.isShowing) {
+                                dialog.progress = overall
+                                dialog.setMessage("Analyzing clip ${index + 1} of ${clips.size} · $overall%")
+                            }
+                        }
+                    }
+                    results.add(uri.toString() to analysis)
+                }
+            } catch (error: Throwable) { failure = error }
+            runOnUiThread {
+                autoReframeThread = null
+                dialog.dismiss()
+                autoReframeDialog = null
+                if (isFinishing || isDestroyed) return@runOnUiThread
+                if (failure != null) {
+                    val error = failure!!
+                    if (error is InterruptedException || error is java.util.concurrent.CancellationException) announce("Auto Reframe analysis cancelled.")
+                    else {
+                        AlertDialog.Builder(this).setTitle("Auto Reframe failed").setMessage(error.message ?: "Person detection could not finish.").setPositiveButton("OK", null).show()
+                        announce("Auto Reframe could not finish.")
+                    }
+                    return@runOnUiThread
+                }
+                saveSnapshot()
+                results.forEach { (raw, analysis) ->
+                    val points = JSONArray()
+                    analysis.points.forEach { point -> points.put(JSONObject().put("timeMs", point.timeMs).put("x", point.x).put("y", point.y)) }
+                    toolSettings.put(autoReframeTrackKey(raw), JSONObject().put("sourceRatio", analysis.sourceRatio).put("detectedSubject", analysis.detectedSubject).put("points", points))
+                }
+                toolSettings.put("ratio.auto_reframe_all", true)
+                toolSettings.put("edit.crop", "Fill")
+                toolSettings.put("edit.center_reframe", false)
+                scale = 100; xPos = 0; yPos = 0; rotation = 0; frames.clear()
+                applyTransform()
+                saveDraft()
+                val detected = results.count { it.second.detectedSubject }
+                announce("Auto Reframe completed. People detected in $detected of ${results.size} clips.")
+                openTool("Ratio")
+            }
+        }.also { it.name = "VCS-Auto-Reframe"; it.start() }
+    }
+
     private fun createHistorySnapshot(name:String) {
         val history=toolSettings.optJSONArray("pro.history") ?: JSONArray()
         val snapshot=projectJson()
@@ -4241,6 +4345,6 @@ class EditorActivity : Activity() {
     private fun clock(ms:Long)=String.format(java.util.Locale.US,"%02d:%02d.%03d",ms/60000,(ms/1000)%60,ms%1000)
     private fun announce(s:String){if(getSharedPreferences("vcs_settings",MODE_PRIVATE).getBoolean("accessibility.announcements",true))root.announceForAccessibility(s)}
     override fun onPause(){if(isVoiceRecording)stopVoiceRecording(false);stopSfxPreview();previewPlaying=false;playbackHandler.removeCallbacks(playbackTicker);videoView?.pause();audioPlayer?.pause();voicePlayer?.pause();playButton?.text="▶";playButton?.contentDescription="Play preview";saveDraft();super.onPause()}
-    override fun onDestroy(){ if(isVoiceRecording)stopVoiceRecording(false);releaseClipAudioEffects();videoPlayer=null;runCatching{activeDenoiseTransformer?.cancel()};activeDenoiseTransformer=null;denoiseDialog?.dismiss();denoiseDialog=null;shakeAnimator?.cancel();stopSfxPreview();playbackHandler.removeCallbacks(playbackTicker);exportProgressHandler.removeCallbacks(exportProgressTask);videoView?.stopPlayback();videoView=null;releaseAudioEffects(false);releaseAudioEffects(true);audioPlayer?.release();audioPlayer=null;voicePlayer?.release();voicePlayer=null;runCatching{voiceRecorder?.release()};voiceRecorder=null;speechRecognizer?.destroy();speechRecognizer=null;recordingHandler.removeCallbacksAndMessages(null);if(selfieSegmenterLazy.isInitialized())runCatching{selfieSegmenter.close()};backgroundRemovedBitmap?.recycle();super.onDestroy()}
+    override fun onDestroy(){ autoReframeThread?.interrupt();autoReframeThread=null;autoReframeDialog?.setOnCancelListener(null);autoReframeDialog?.dismiss();autoReframeDialog=null;if(isVoiceRecording)stopVoiceRecording(false);releaseClipAudioEffects();videoPlayer=null;runCatching{activeDenoiseTransformer?.cancel()};activeDenoiseTransformer=null;denoiseDialog?.dismiss();denoiseDialog=null;shakeAnimator?.cancel();stopSfxPreview();playbackHandler.removeCallbacks(playbackTicker);exportProgressHandler.removeCallbacks(exportProgressTask);videoView?.stopPlayback();videoView=null;releaseAudioEffects(false);releaseAudioEffects(true);audioPlayer?.release();audioPlayer=null;voicePlayer?.release();voicePlayer=null;runCatching{voiceRecorder?.release()};voiceRecorder=null;speechRecognizer?.destroy();speechRecognizer=null;recordingHandler.removeCallbacksAndMessages(null);if(selfieSegmenterLazy.isInitialized())runCatching{selfieSegmenter.close()};backgroundRemovedBitmap?.recycle();super.onDestroy()}
     override fun onBackPressed(){if(sheet!=null)closeSheet()else{saveDraft();super.onBackPressed()}}
 }
