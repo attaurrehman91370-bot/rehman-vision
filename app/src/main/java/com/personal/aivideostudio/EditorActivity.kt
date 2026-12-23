@@ -39,6 +39,10 @@ import java.nio.ByteOrder
 import com.google.mlkit.vision.common.InputImage
 import com.google.mlkit.vision.segmentation.Segmentation
 import com.google.mlkit.vision.segmentation.selfie.SelfieSegmenterOptions
+import com.google.mlkit.vision.label.ImageLabeler
+import com.google.mlkit.vision.label.ImageLabeling
+import com.google.mlkit.vision.label.defaults.ImageLabelerOptions
+import com.google.android.gms.tasks.Tasks
 import com.personal.aivideostudio.data.ProjectStore
 import android.graphics.Matrix
 import android.graphics.RadialGradient
@@ -1811,17 +1815,23 @@ class EditorActivity : Activity() {
     }
 
     private fun addAutoMotionControls(panel: LinearLayout) {
-        panel.addView(label("Select a category. Auto Motion scans the full project, detects every scene, then automatically chooses and applies a suitable effect from that category to each scene.", 12, Color.LTGRAY), lp(-1, dp(66)))
-        val categoryId = toolSettings.optString("edit.auto_motion_category", "documentary")
-        val category = AutoMotionProfile.categories.firstOrNull { it.id == categoryId } ?: AutoMotionProfile.categories.first()
+        panel.addView(label("Smart mode analyzes each image or video scene and chooses from all six categories. You can also lock one category manually.", 12, Color.LTGRAY), lp(-1, dp(66)))
+        val categoryId = toolSettings.optString("edit.auto_motion_category", "auto")
+        val smartMode = categoryId == "auto"
+        panel.addView(button(if (smartMode) "✓ Smart · All Categories" else "Smart · All Categories", "Automatically choose the most suitable category for every image and scene") {
+            putSetting("edit.auto_motion_category", "auto")
+            announce("Smart mode will choose from all categories based on image content.")
+            fxMode = "Auto Motion"; openTool("FX")
+        }, lp(-1, dp(48)))
         AutoMotionProfile.categories.forEach { item ->
-            panel.addView(button(if (item.id == category.id) "✓  " + item.title else item.title, "Select " + item.title + " category. Effects are chosen automatically for every scene.") {
+            panel.addView(button(if (item.id == categoryId) "✓  " + item.title else item.title, "Lock Auto Motion to " + item.title + " category") {
                 putSetting("edit.auto_motion_category", item.id)
-                announce(item.title + " selected. Press Start Auto Motion to process the full video.")
+                announce(item.title + " selected. Press Start Auto Motion to process the project.")
                 fxMode = "Auto Motion"; openTool("FX")
             }, lp(-1, dp(46)))
         }
-        panel.addView(label("SELECTED CATEGORY: " + category.title.uppercase() + " · 40 EFFECTS · AUTOMATIC SCENE-BY-SCENE SELECTION", 11, Color.WHITE), lp(-1, dp(48)))
+        val categoryLabel = if (smartMode) "SMART · ALL SIX CATEGORIES" else AutoMotionProfile.categories.firstOrNull { it.id == categoryId }?.title?.uppercase() ?: "DOCUMENTARY"
+        panel.addView(label("SELECTED MODE: $categoryLabel · 150 MOTION PRESETS PER CATEGORY", 11, Color.WHITE), lp(-1, dp(48)))
         panel.addView(button("START AUTO MOTION", "Analyze the full video and automatically select and apply a category-matched motion to every scene") {
             analyzeAndApplyAutoMotion(false)
         }, lp(-1, dp(54)))
@@ -1842,6 +1852,38 @@ class EditorActivity : Activity() {
         }, lp(-1, dp(44)))
     }
 
+    private fun autoMotionImageLabels(
+        labeler: ImageLabeler,
+        uri: Uri,
+        isVideo: Boolean,
+        timestampMs: Long
+    ): List<AutoMotionVisualClassifier.Label> {
+        val bitmap = if (isVideo) {
+            val retriever = MediaMetadataRetriever()
+            try {
+                retriever.setDataSource(this, uri)
+                retriever.getFrameAtTime(timestampMs.coerceAtLeast(0L) * 1000L, MediaMetadataRetriever.OPTION_CLOSEST_SYNC)
+            } finally {
+                retriever.release()
+            }
+        } else {
+            val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+            contentResolver.openInputStream(uri)?.use { BitmapFactory.decodeStream(it, null, bounds) }
+            if (bounds.outWidth <= 0 || bounds.outHeight <= 0) null else {
+                var sample = 1
+                while (maxOf(bounds.outWidth, bounds.outHeight) / sample > 640) sample *= 2
+                val options = BitmapFactory.Options().apply { inSampleSize = sample }
+                contentResolver.openInputStream(uri)?.use { BitmapFactory.decodeStream(it, null, options) }
+            }
+        } ?: return emptyList()
+        return try {
+            val labels = Tasks.await(labeler.process(InputImage.fromBitmap(bitmap, 0)))
+            labels.map { AutoMotionVisualClassifier.Label(it.text, it.confidence) }
+        } finally {
+            bitmap.recycle()
+        }
+    }
+
     private fun analyzeAndApplyAutoMotion(regenerate: Boolean) {
         if (previewMediaUris.isEmpty()) {
             announce("Import video or images before applying Auto Motion.")
@@ -1849,7 +1891,7 @@ class EditorActivity : Activity() {
         }
         val mediaSnapshot = previewMediaUris.toList()
         val durationSnapshot = toolSettings.optInt("edit.auto_motion_intensity", 55).coerceIn(10, 100) / 100f
-        val categoryId = toolSettings.optString("edit.auto_motion_category", "documentary")
+        val categoryId = toolSettings.optString("edit.auto_motion_category", "auto")
         val previous = runCatching { JSONObject(toolSettings.optJSONObject("edit.auto_motion_segments")?.toString() ?: "{}") }.getOrDefault(JSONObject())
         val generated = JSONObject()
         if (activeAutoMotion) { announce("Auto Motion is already running."); return }
@@ -1865,7 +1907,9 @@ class EditorActivity : Activity() {
         }
         Thread {
             val sceneCuts = JSONObject(toolSettings.optJSONObject("edit.auto_scene_cuts")?.toString() ?: "{}")
+            val visualLabeler = if (categoryId == "auto") runCatching { ImageLabeling.getClient(ImageLabelerOptions.DEFAULT_OPTIONS) }.getOrNull() else null
             var sceneNumber = 0
+            var autoCategoryCounts = mutableMapOf<String, Int>()
             try {
             mediaSnapshot.forEachIndexed { mediaIndex, uri ->
                 val raw = uri.toString()
@@ -1894,11 +1938,19 @@ class EditorActivity : Activity() {
                     val key = sceneTransitionKey(mediaIndex, segmentStart)
                     val metric = scan.second[segmentStart] ?: (0.20f to 0.20f)
                     val sceneDuration = (segmentEnd - segmentStart).coerceAtLeast(1L)
-                    val effect = AutoMotionProfile.recommendEffect(categoryId, sceneDuration, metric.first, metric.second, sceneNumber + if (regenerate) 11 else 0)
+                    val sceneLabels = if (visualLabeler != null) runCatching {
+                        autoMotionImageLabels(visualLabeler, uri, isVideo, segmentStart + sceneDuration / 2L)
+                    }.getOrDefault(emptyList()) else emptyList()
+                    val visualMatch = if (categoryId == "auto") AutoMotionVisualClassifier.recommend(sceneLabels) else AutoMotionVisualClassifier.Match(categoryId, 0f, emptyList())
+                    val selectedCategory = if (categoryId == "auto") visualMatch.categoryId else categoryId
+                    autoCategoryCounts[selectedCategory] = (autoCategoryCounts[selectedCategory] ?: 0) + 1
+                    val effect = AutoMotionProfile.recommendEffect(selectedCategory, sceneDuration, metric.first, metric.second, sceneNumber + if (regenerate) 11 else 0)
                     generated.put(key, JSONObject()
                         .put("style", effect.id)
                         .put("effectName", effect.name)
-                        .put("category", categoryId)
+                        .put("category", selectedCategory)
+                        .put("visualConfidence", visualMatch.confidence.toDouble())
+                        .put("visualEvidence", JSONArray(visualMatch.evidence))
                         .put("target", "Full Video")
                         .put("intensity", durationSnapshot)
                         .put("source", "auto")
@@ -1915,6 +1967,8 @@ class EditorActivity : Activity() {
                     announce("Auto Motion failed: " + (error.message ?: "scene analysis error"))
                 }
                 return@Thread
+            } finally {
+                runCatching { visualLabeler?.close() }
             }
             runOnUiThread {
                 progress.progress = 100
@@ -1925,7 +1979,8 @@ class EditorActivity : Activity() {
                 toolSettings.put("edit.auto_scene_cuts", sceneCuts)
                 toolSettings.put("edit.auto_motion_segments", generated)
                 saveDraft()
-                announce(categoryId + " Auto Motion automatically applied to " + sceneNumber + " scenes across the full project.")
+                val categorySummary = autoCategoryCounts.entries.sortedByDescending { it.value }.joinToString { (name, count) -> "$name: $count" }
+                announce((if (categoryId == "auto") "Smart Auto Motion" else categoryId) + " applied to " + sceneNumber + " scenes. " + categorySummary)
                 fxMode = "Auto Motion"; openTool("FX")
             }
         }.start()
