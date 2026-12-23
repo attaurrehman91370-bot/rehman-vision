@@ -108,6 +108,25 @@ class TransitionTimelinePlannerTest {
         assertEquals(listOf(0L, 700L, 3_000L), plan.clipTimelineStartsMs)
     }
 
+
+    @Test fun oneHundredClipsKeepCumulativeTimingAndAdjacentWindowsValid() {
+        val clips = List(100) { TransitionTimelinePlanner.ClipTiming(1_000L) }
+        val requests = List(99) { TransitionTimelinePlanner.TransitionRequest("Dissolve", 100L) }
+
+        val plan = TransitionTimelinePlanner.plan(clips, requests)
+
+        assertEquals(90_100L, plan.totalDurationMs)
+        assertEquals(100, plan.mainSegments.size)
+        assertEquals(99, plan.overlaySegments.size)
+        assertEquals(99, plan.transitions.size)
+        assertEquals(900L, plan.clipTimelineStartsMs[1])
+        assertEquals(89_100L, plan.clipTimelineStartsMs.last())
+        assertTrue(plan.transitions.zipWithNext().all { (left, right) ->
+            left.endMs <= right.startMs
+        })
+        assertEquals(plan.totalDurationMs, plan.mainSegments.last().timelineEndMs)
+    }
+
     @Test(expected = IllegalArgumentException::class)
     fun rejectsZeroOrNegativeClipDuration() {
         TransitionTimelinePlanner.plan(
