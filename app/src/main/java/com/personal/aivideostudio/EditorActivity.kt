@@ -195,6 +195,8 @@ class EditorActivity : Activity() {
     private var previewOverlapPlayer: MediaPlayer? = null
     private var previewOverlapImageView: ImageView? = null
     private var previewOverlapNextIndex = -1
+    private var previewOverlapIsSplit = false
+    private var previewOverlapSplitSourceMs = 0L
     private var previewOverlapDurationMs = 0L
     private var previewOverlapStartElapsedMs = 0L
     private var previewOverlapName = "Fade"
@@ -4252,6 +4254,8 @@ class EditorActivity : Activity() {
         previewOverlapPlayer = null
         previewOverlapImageView = null
         previewOverlapNextIndex = -1
+        previewOverlapIsSplit = false
+        previewOverlapSplitSourceMs = 0L
         previewOverlapDurationMs = 0L
         videoView?.alpha = 1f
         target.removeAllViews()
@@ -4337,11 +4341,16 @@ class EditorActivity : Activity() {
      * the safe hard-cut preview rather than showing a broken partial overlay.
      */
     private fun updatePreviewOverlap(sourcePositionMs: Long, clipElapsedMs: Long) {
-        if (Build.VERSION.SDK_INT < 34 || currentPreviewIndex !in 0 until previewMediaUris.lastIndex) return
-        if (previewOverlapNextIndex == currentPreviewIndex + 1 && (previewOverlapVideoView != null || previewOverlapImageView != null)) {
+        if (Build.VERSION.SDK_INT < 34 || currentPreviewIndex !in previewMediaUris.indices) return
+        if (previewOverlapNextIndex >= 0 && (previewOverlapVideoView != null || previewOverlapImageView != null)) {
             val transitionDuration = previewOverlapDurationMs.coerceAtLeast(1L)
-            val transitionStartElapsed = (clipDurationMs(currentPreviewIndex) - transitionDuration).coerceAtLeast(0L)
-            val progress = ((clipElapsedMs - transitionStartElapsed).toFloat() / transitionDuration).coerceIn(0f, 1f)
+            val progress = if (previewOverlapIsSplit) {
+                val sourceSpanMs = (previewOverlapDurationMs * playbackSpeed.coerceIn(0.2f, 8f)).toLong().coerceAtLeast(1L)
+                ((sourcePositionMs - previewOverlapSplitSourceMs).toFloat() / sourceSpanMs).coerceIn(0f, 1f)
+            } else {
+                val transitionStartElapsed = (clipDurationMs(currentPreviewIndex) - transitionDuration).coerceAtLeast(0L)
+                ((clipElapsedMs - transitionStartElapsed).toFloat() / transitionDuration).coerceIn(0f, 1f)
+            }
             val incoming: View = previewOverlapVideoView ?: previewOverlapImageView ?: return
             val outgoing: View? = videoView ?: imagePreviewView
             when (previewOverlapName) {
@@ -4370,6 +4379,29 @@ class EditorActivity : Activity() {
             return
         }
         if (previewOverlapVideoView != null || previewOverlapImageView != null || previewOverlapNextIndex >= 0) return
+        val currentUri = previewMediaUris[currentPreviewIndex]
+        val currentRaw = currentUri.toString()
+        val nextSplit = if ((resolvedMediaMimeType(currentUri) ?: "").startsWith("video/")) {
+            clipSplits[currentRaw].orEmpty().filter {
+                it.toLong() > sourcePositionMs && it.toLong() < currentPreviewSourceEndMs
+            }.minOrNull()
+        } else null
+        if (nextSplit != null) {
+            val splitSourceMs = nextSplit.toLong()
+            val transition = toolSettings.optJSONObject("edit.auto_transitions")
+                ?.optJSONObject(segmentTransitionKey(currentPreviewIndex, splitSourceMs))
+            val requested = (transition?.optLong("durationMs", 250L) ?: 250L).coerceIn(50L, 3000L)
+            val speed = playbackSpeed.coerceIn(0.2f, 8f)
+            val leftDuration = ((splitSourceMs - currentPreviewSourceStartMs) / speed).toLong().coerceAtLeast(0L)
+            val rightDuration = ((currentPreviewSourceEndMs - splitSourceMs) / speed).toLong().coerceAtLeast(0L)
+            val overlap = minOf(requested, leftDuration / 2L, rightDuration / 2L)
+            val overlapSourceMs = (overlap * speed).toLong().coerceAtLeast(1L)
+            if (overlap > 0L && sourcePositionMs >= splitSourceMs - overlapSourceMs) {
+                startPreviewSplitOverlap(currentUri, splitSourceMs, overlap, transition?.optString("name", "Fade") ?: "Fade")
+            }
+            return
+        }
+        if (currentPreviewIndex >= previewMediaUris.lastIndex) return
         val next = currentPreviewIndex + 1
         val transition = toolSettings.optJSONObject("edit.auto_transitions")?.optJSONObject(currentPreviewIndex.toString())
         val duration = (transition?.optLong("durationMs", 250L) ?: 250L).coerceIn(50L, 3000L)
@@ -4432,12 +4464,85 @@ class EditorActivity : Activity() {
         if (sourcePositionMs < 0L) previewOverlapStartElapsedMs = 0L
     }
 
+    private fun startPreviewSplitOverlap(uri: Uri, splitSourceMs: Long, overlapMs: Long, transitionName: String) {
+        val target = canvasContainer ?: preview
+        val incoming = VideoView(this).apply {
+            alpha = 0f
+            setOnPreparedListener { player ->
+                previewOverlapPlayer = player
+                player.isLooping = false
+                player.setVolume(0f, 0f)
+                runCatching { player.playbackParams = PlaybackParams().setSpeed(playbackSpeed.coerceIn(0.2f, 8f)) }
+                seekTo(splitSourceMs.toInt().coerceIn(0, (player.duration - 1).coerceAtLeast(0)))
+                start()
+            }
+            setOnErrorListener { _, _, _ ->
+                previewOverlapVideoView?.stopPlayback()
+                previewOverlapVideoView = null
+                previewOverlapPlayer = null
+                previewOverlapNextIndex = -1
+                previewOverlapIsSplit = false
+                videoView?.alpha = 1f
+                true
+            }
+            contentDescription = "Incoming split transition preview at split point"
+        }
+        previewOverlapNextIndex = currentPreviewIndex
+        previewOverlapIsSplit = true
+        previewOverlapSplitSourceMs = splitSourceMs
+        previewOverlapDurationMs = overlapMs
+        previewOverlapName = AutoTransitionSuggestion.normalize(transitionName)
+        previewOverlapVideoView = incoming
+        target.addView(incoming, 1, FrameLayout.LayoutParams(-1, -1, Gravity.CENTER))
+        incoming.setVideoURI(uri)
+    }
+
     private fun promotePreviewOverlap(next: Int) {
         val incomingVideo = previewOverlapVideoView
         val incomingImage = previewOverlapImageView
         val incoming: View = incomingVideo ?: incomingImage ?: return
         if (next !in previewMediaUris.indices || previewOverlapNextIndex != next) return
         val target = canvasContainer ?: preview
+        if (previewOverlapIsSplit) {
+            val oldSourceStart = currentPreviewSourceStartMs
+            val speed = playbackSpeed.coerceIn(0.2f, 8f)
+            val splitTimelineStart = currentClipTimelineStartMs + ((previewOverlapSplitSourceMs - oldSourceStart) / speed).toLong()
+            currentClipTimelineStartMs = (splitTimelineStart - previewOverlapDurationMs).coerceAtLeast(0L)
+            val oldVideo = videoView
+            oldVideo?.setOnCompletionListener(null)
+            oldVideo?.stopPlayback()
+            oldVideo?.let { (it.parent as? ViewGroup)?.removeView(it) }
+            (incoming.parent as? ViewGroup)?.removeView(incoming)
+            incoming.alpha = 1f
+            incoming.translationX = 0f
+            incoming.scaleX = 1f
+            incoming.scaleY = 1f
+            videoView = incomingVideo
+            imagePreviewView = null
+            videoPlayer = previewOverlapPlayer
+            currentPreviewSourceStartMs = previewOverlapSplitSourceMs
+            if (incomingVideo != null) {
+                releaseClipAudioEffects()
+                previewOverlapPlayer?.setVolume(if (audioMuted) 0f else 1f, if (audioMuted) 0f else 1f)
+                previewOverlapPlayer?.let { applyClipAudioEffects(it) }
+            }
+            previewOverlapVideoView = null
+            previewOverlapPlayer = null
+            previewOverlapNextIndex = -1
+            previewOverlapIsSplit = false
+            previewOverlapSplitSourceMs = 0L
+            val completedOverlap = previewOverlapDurationMs
+            previewOverlapDurationMs = 0L
+            playhead = currentClipTimelineStartMs + completedOverlap
+            seekAudioPlayersToPlayhead()
+            target.addView(incoming, 1, FrameLayout.LayoutParams(-1, -1, Gravity.CENTER))
+            if (previewPlaying && incomingVideo != null && !incomingVideo.isPlaying) incomingVideo.start()
+            if (previewPlaying) {
+                playbackHandler.removeCallbacks(playbackTicker)
+                playbackHandler.post(playbackTicker)
+            }
+            return
+        }
         val oldVideo = videoView
         oldVideo?.setOnCompletionListener(null)
         oldVideo?.stopPlayback()
@@ -4475,6 +4580,8 @@ class EditorActivity : Activity() {
         previewOverlapImageView = null
         previewOverlapPlayer = null
         previewOverlapNextIndex = -1
+        previewOverlapIsSplit = false
+        previewOverlapSplitSourceMs = 0L
         previewOverlapDurationMs = 0L
         if (flashOverlay != null) flashOverlay?.alpha = 0f
         timeLabel?.text = clock(playhead)
