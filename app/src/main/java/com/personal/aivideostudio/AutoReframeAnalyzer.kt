@@ -5,6 +5,7 @@ import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.media.MediaMetadataRetriever
 import android.net.Uri
+import android.os.Build
 import com.google.android.gms.tasks.Tasks
 import com.google.mlkit.vision.common.InputImage
 import com.google.mlkit.vision.segmentation.Segmenter
@@ -58,8 +59,7 @@ internal object AutoReframeAnalyzer {
         val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
         context.contentResolver.openInputStream(uri)?.use { BitmapFactory.decodeStream(it, null, bounds) }
         require(bounds.outWidth > 0 && bounds.outHeight > 0) { "Could not read image dimensions." }
-        var sample = 1
-        while (maxOf(bounds.outWidth, bounds.outHeight) / sample > 1280) sample *= 2
+        val sample = BitmapDecodeSizing.inSampleSize(bounds.outWidth, bounds.outHeight, MAX_ANALYSIS_EDGE)
         val bitmap = context.contentResolver.openInputStream(uri)?.use {
             BitmapFactory.decodeStream(it, null, BitmapFactory.Options().apply { inSampleSize = sample })
         } ?: error("Could not decode the selected image.")
@@ -107,7 +107,7 @@ internal object AutoReframeAnalyzer {
             for (index in 0 until count) {
                 check(!Thread.currentThread().isInterrupted) { "Auto Reframe cancelled." }
                 val timeMs = from + (span * index / (count - 1))
-                val frame = retriever.getFrameAtTime(timeMs * 1000L, MediaMetadataRetriever.OPTION_CLOSEST)
+                val frame = frameAtTime(retriever, timeMs, width, height)
                 if (frame != null) {
                     try {
                         val detected = try {
@@ -130,6 +130,28 @@ internal object AutoReframeAnalyzer {
         } finally {
             retriever.release()
         }
+    }
+
+    private fun frameAtTime(
+        retriever: MediaMetadataRetriever,
+        timeMs: Long,
+        width: Int,
+        height: Int
+    ): Bitmap? {
+        val timeUs = timeMs * 1_000L
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O_MR1) {
+            val scale = minOf(1f, MAX_ANALYSIS_EDGE.toFloat() / maxOf(width, height))
+            val targetWidth = (width * scale).toInt().coerceAtLeast(1)
+            val targetHeight = (height * scale).toInt().coerceAtLeast(1)
+            return retriever.getScaledFrameAtTime(
+                timeUs,
+                MediaMetadataRetriever.OPTION_CLOSEST,
+                targetWidth,
+                targetHeight
+            )
+        }
+        // API 26 has no scaled-frame API; this compatibility path may decode at source size.
+        return retriever.getFrameAtTime(timeUs, MediaMetadataRetriever.OPTION_CLOSEST)
     }
 
     private fun detectCenter(
@@ -164,4 +186,6 @@ internal object AutoReframeAnalyzer {
         return (weightedX / total / width).toFloat().coerceIn(0f, 1f) to
             (weightedY / total / height).toFloat().coerceIn(0f, 1f)
     }
+
+    private const val MAX_ANALYSIS_EDGE = 1280
 }
