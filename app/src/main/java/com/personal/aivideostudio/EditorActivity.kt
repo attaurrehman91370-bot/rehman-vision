@@ -1742,7 +1742,7 @@ class EditorActivity : Activity() {
                             null
                         }
                         val metric = transitionFrameDifference(left, right)
-                        val suggestion = metric?.let { suggestTransition(it.first, it.second, 0) } ?: "None"
+                        val suggestion = metric?.let { suggestTransition(it.first, it.second, 0) } ?: "Fade"
                         val result = JSONObject()
                             .put("name", suggestion)
                             .put("durationMs", durationMs)
