@@ -72,7 +72,7 @@ internal object TransitionVideoCompositionFactory {
 internal class TransitionVideoCompositorSettings(
     private val windows: List<TransitionTimelinePlanner.TransitionWindow>
 ) : VideoCompositorSettings {
-    override fun getOutputSize(inputSizes: MutableList<Size>): Size {
+    override fun getOutputSize(inputSizes: List<Size>): Size {
         require(inputSizes.isNotEmpty()) { "The compositor needs at least one video input." }
         return inputSizes.first()
     }
