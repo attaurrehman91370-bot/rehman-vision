@@ -3569,6 +3569,8 @@ class EditorActivity : Activity() {
                 TransitionTimelinePlanner.TransitionRequest(it.transitionName, it.transitionDurationMs)
             }
         )
+        // All downstream audio and overlay lanes must end with the overlapped video timeline.
+        videoTotalDurationMs = transitionPlan.totalDurationMs
         val transitionVideoLanes = TransitionVideoCompositionFactory.build(transitionVideoSources, transitionPlan)
         val sequences = transitionVideoLanes.sequences.toMutableList()
         transitionPlan.mainSegments.forEach { planned ->
