@@ -1632,7 +1632,8 @@ class EditorActivity : Activity() {
         if (type.startsWith("image/")) {
             val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
             contentResolver.openInputStream(uri)?.use { BitmapFactory.decodeStream(it, null, bounds) }
-            val sample = maxOf(1, maxOf(bounds.outWidth, bounds.outHeight) / 512)
+            if (bounds.outWidth <= 0 || bounds.outHeight <= 0) return null
+            val sample = BitmapDecodeSizing.inSampleSize(bounds.outWidth, bounds.outHeight, 512)
             val options = BitmapFactory.Options().apply { inSampleSize = sample }
             return contentResolver.openInputStream(uri)?.use { BitmapFactory.decodeStream(it, null, options) }
         }
@@ -1645,7 +1646,21 @@ class EditorActivity : Activity() {
         val retriever = MediaMetadataRetriever()
         return try {
             retriever.setDataSource(this, uri)
-            retriever.getFrameAtTime(frameMs * 1000L, MediaMetadataRetriever.OPTION_CLOSEST)
+            val sourceWidth = retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_VIDEO_WIDTH)
+                ?.toIntOrNull()?.takeIf { it > 0 } ?: 512
+            val sourceHeight = retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_VIDEO_HEIGHT)
+                ?.toIntOrNull()?.takeIf { it > 0 } ?: 512
+            val rotation = retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_VIDEO_ROTATION)
+                ?.toIntOrNull() ?: 0
+            val width = if (rotation == 90 || rotation == 270) sourceHeight else sourceWidth
+            val height = if (rotation == 90 || rotation == 270) sourceWidth else sourceHeight
+            val scale = minOf(1f, 512f / maxOf(width, height).toFloat())
+            retriever.getScaledFrameAtTime(
+                frameMs * 1000L,
+                MediaMetadataRetriever.OPTION_CLOSEST,
+                (width * scale).toInt().coerceAtLeast(1),
+                (height * scale).toInt().coerceAtLeast(1)
+            )
         } finally {
             runCatching { retriever.release() }
         }
