@@ -1758,7 +1758,7 @@ class EditorActivity : Activity() {
         }.start()
     }
 
-    private fun addVideoEffectsControls(    private fun addVideoEffectsControls(panel: LinearLayout) {
+    private fun addVideoEffectsControls(panel: LinearLayout) {
         val categoryId = toolSettings.optString("fx.effect_category", "cinematic")
         val selectedCategory = VcsEffectCatalog.categories.firstOrNull { it.id == categoryId }
             ?: VcsEffectCatalog.categories.first()
@@ -2053,7 +2053,7 @@ class EditorActivity : Activity() {
         }.start()
     }
 
-    private fun resetToolSettings(    private fun resetToolSettings(tool:String){
+    private fun resetToolSettings(tool:String){
         saveSnapshot();val prefix=tool.lowercase().replace(" ","_")+".";toolSettings.keys().asSequence().filter{it.startsWith(prefix)}.toList().forEach{toolSettings.remove(it)}
         when(tool){
             "Edit"->{scale=100;xPos=0;yPos=0;rotation=0;opacity=100;trimStartMs=0;trimEndMs=0;previewMediaUris.getOrNull(currentPreviewIndex)?.toString()?.let{clipTrims.remove(it)};toolSettings.remove("edit.transform");toolSettings.remove("edit.center_reframe")}
