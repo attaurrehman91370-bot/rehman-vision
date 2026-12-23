@@ -41,7 +41,7 @@ internal object TransitionVideoCompositionFactory {
             plan.overlaySegments.forEach { segment ->
                 require(segment.timelineStartMs >= cursorMs) { "Transition overlay windows must be ordered." }
                 val gapMs = segment.timelineStartMs - cursorMs
-                if (gapMs > 0L) overlayBuilder.addGap(gapMs * 1_000L)
+                if (gapMs > 0L) overlayBuilder.addGap(TransitionTimelinePlanner.millisecondsToMicroseconds(gapMs))
                 overlayBuilder.addItem(videoOnlyItem(clipUris[segment.clipIndex], segment.sourceStartMs, segment.sourceEndMs))
                 cursorMs = segment.timelineEndMs
             }
