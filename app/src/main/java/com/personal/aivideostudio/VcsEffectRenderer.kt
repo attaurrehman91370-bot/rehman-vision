@@ -11,6 +11,12 @@ import androidx.media3.effect.RgbFilter
  * renderer are included in the catalog; no name-only aliases are exposed.
  */
 internal object VcsEffectRenderer {
+    fun effectivePresetId(projectId: String?, clipId: String?, previewId: String? = null): String {
+        return listOf(previewId, clipId, projectId)
+            .firstOrNull { !it.isNullOrBlank() && VcsEffectCatalog.find(it) != null }
+            .orEmpty()
+    }
+
     fun effectsFor(preset: VcsEffectCatalog.Preset): List<Effect> {
         val amount = preset.intensity.coerceIn(0.12f, 0.95f)
         val secondary = preset.secondary.coerceIn(-0.7f, 0.7f)
