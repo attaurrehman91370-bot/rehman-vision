@@ -3160,10 +3160,6 @@ class EditorActivity : Activity() {
             if (kotlin.math.abs(contrastAmount) > 0.001f) videoEffects.add(Contrast(contrastAmount))
         }
         if (fxPreset == "Blur") videoEffects.add(GaussianBlur(12f))
-        val selectedEffectId = toolSettings.optString("fx.effect_id", "")
-        VcsEffectCatalog.find(selectedEffectId)?.let { selectedEffect ->
-            videoEffects.addAll(VcsEffectRenderer.effectsFor(selectedEffect))
-        }
         if (contrast != 100 || saturation != 100 || brightness != 0) {
             videoEffects.add(HslAdjustment.Builder()
                 .adjustSaturation((saturation - 100).coerceIn(-100, 100).toFloat())
@@ -3338,7 +3334,8 @@ class EditorActivity : Activity() {
                 videoTotalDurationMs += if (isVideo) ((segmentEnd - segmentStart) / playbackSpeed.coerceIn(0.2f, 8f)).toLong() else ((segmentEnd - segmentStart) / playbackSpeed.coerceIn(0.2f, 8f)).toLong()
                 val segmentEffects = videoEffects.toMutableList()
                 val clipEffectId = toolSettings.optString("fx.effect.clip." + raw.hashCode(), "")
-                VcsEffectCatalog.find(clipEffectId)?.let { clipEffect ->
+                val effectiveEffectId = clipEffectId.ifBlank { toolSettings.optString("fx.effect_id", "") }
+                VcsEffectCatalog.find(effectiveEffectId)?.let { clipEffect ->
                     segmentEffects.addAll(VcsEffectRenderer.effectsFor(clipEffect))
                 }
                 val clipFilterName = toolSettings.optString("filter.clip." + raw.hashCode(), "")
