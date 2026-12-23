@@ -3481,10 +3481,12 @@ class EditorActivity : Activity() {
                         val outAlpha=if(fadeOut)((clipDurationMs-localMs).toFloat()/clipAnimationDuration).coerceIn(0f,1f)else 1f
                         val animationAlpha=minOf(inAlpha,outAlpha)
                         val baseAlpha=1f-values.opacity.coerceIn(0,100)/100f
-                        val transitionInAlpha=if(transitionIn&&localMs<transitionInDuration)(1f-localMs.toFloat()/transitionInDuration).coerceIn(0f,1f)else 0f
-                        val transitionOutAlpha=if(transitionOut&&localMs>clipDurationMs-transitionOutDuration)(1f-(clipDurationMs-localMs).toFloat()/transitionOutDuration).coerceIn(0f,1f)else 0f
-                        val transitionAlpha=maxOf(transitionInAlpha,transitionOutAlpha)
-                        val overlayAlpha=maxOf(baseAlpha,1f-animationAlpha,transitionAlpha)
+                        val flashInAlpha=if(transitionIn&&incomingName=="Flash"&&localMs<transitionInDuration)(1f-localMs.toFloat()/transitionInDuration).coerceIn(0f,1f)else 0f
+                        val flashOutAlpha=if(transitionOut&&outgoingName=="Flash"&&localMs>clipDurationMs-transitionOutDuration)(1f-(clipDurationMs-localMs).toFloat()/transitionOutDuration).coerceIn(0f,1f)else 0f
+                        val transitionFlashAlpha=maxOf(flashInAlpha,flashOutAlpha)
+                        // Fade, Slide, and Zoom are handled by the two-input compositor.
+                        // Only Flash adds a timed full-frame bitmap overlay here.
+                        val overlayAlpha=maxOf(baseAlpha,1f-animationAlpha,transitionFlashAlpha)
                         return StaticOverlaySettings.Builder().setAlphaScale(overlayAlpha).build()
                     }
                 })))
