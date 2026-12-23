@@ -218,6 +218,7 @@ class EditorActivity : Activity() {
     private var sfxPreviewPlayer: MediaPlayer? = null
     private var animationPreviewAnimator: android.animation.AnimatorSet? = null
     private var fxPreset = "None"
+    private var previewEffectId: String? = null
     private var fxMode = "Effects"
     private var brightness = 0
     private var contrast = 100
@@ -1869,19 +1870,43 @@ class EditorActivity : Activity() {
         panel.addView(label("${selectedCategory.title.uppercase()} · ${allPresets.size} EFFECTS · PAGE ${page + 1}/10", 11, Color.WHITE))
         visiblePresets.forEach { preset ->
             val selected = toolSettings.optString("fx.effect_id", "") == preset.id
+            val pending = previewEffectId == preset.id
             panel.addView(button(
-                (if (selected) "✓  " else "") + preset.name,
-                "Preview selection and apply ${preset.name} on export"
+                (if (selected) "✓ APPLIED · " else if (pending) "• PREVIEW · " else "") + preset.name,
+                "Select ${preset.name} for preview"
             ) {
-                saveSnapshot()
-                toolSettings.put("fx.effect_id", preset.id)
+                previewEffectId = preset.id
                 toolSettings.put("fx.effect_category", selectedCategory.id)
-                saveDraft()
                 updatePreviewOverlays()
-                announce("${preset.name} selected. It will be applied by the video export renderer.")
+                announce("Previewing ${preset.name}. Project settings are unchanged.")
                 openTool("FX")
             }, lp(-1, dp(42)))
         }
+        panel.addView(button("Preview Selected Effect", "Preview selected effect without applying it") {
+            val id = previewEffectId ?: toolSettings.optString("fx.effect_id", "")
+            if (VcsEffectCatalog.find(id) == null) {
+                announce("Select an effect first.")
+            } else {
+                previewEffectId = id
+                updatePreviewOverlays()
+                announce("Effect preview active. Project is unchanged.")
+            }
+        }, lp(-1, dp(44)))
+        panel.addView(button("Apply Selected Effect", "Save the previewed effect to the project and export") {
+            val id = previewEffectId
+            if (id.isNullOrBlank() || VcsEffectCatalog.find(id) == null) {
+                announce("Preview an effect before applying it.")
+            } else {
+                saveSnapshot()
+                toolSettings.put("fx.effect_id", id)
+                toolSettings.put("fx.effect_category", selectedCategory.id)
+                previewEffectId = null
+                saveDraft()
+                updatePreviewOverlays()
+                announce("Effect applied to the project and export.")
+                openTool("FX")
+            }
+        }, lp(-1, dp(44)))
         val pageRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
         pageRow.addView(button("Previous", "Previous effects page") {
             toolSettings.put("fx.effect_page", (page - 1).coerceAtLeast(0))
@@ -1897,12 +1922,19 @@ class EditorActivity : Activity() {
         panel.addView(button("Reset Applied Effect", "Remove the selected catalog effect") {
             saveSnapshot()
             toolSettings.remove("fx.effect_id")
+            previewEffectId = null
             saveDraft()
             updatePreviewOverlays()
-            announce("Catalog effect removed from export.")
+            announce("Catalog effect removed from project and export.")
             openTool("FX")
         }, lp(-1, dp(44)))
-        panel.addView(label("Effect is saved to the project and rendered during export. Live video-preview rendering is not yet connected.", 11, Color.LTGRAY))
+        panel.addView(button("Cancel Effect Preview", "Discard the temporary effect preview") {
+            previewEffectId = null
+            updatePreviewOverlays()
+            announce("Effect preview cancelled.")
+            openTool("FX")
+        }, lp(-1, dp(42)))
+        panel.addView(label(if (Build.VERSION.SDK_INT >= 31) "Preview uses Android GPU render effects. Export uses Media3 render effects." else "Live effect preview requires Android 12 or newer. Export rendering remains available.", 11, Color.LTGRAY))
     }
 
     private fun addAutoMotionControls(panel: LinearLayout) {
@@ -2794,7 +2826,7 @@ class EditorActivity : Activity() {
         flashOverlay = null
         shakeAnimator?.cancel();shakeAnimator=null
         if(fxPreset=="Shake"&&canvasContainer!=null){shakeAnimator=ObjectAnimator.ofFloat(canvasContainer,View.TRANSLATION_X,-dp(4).toFloat(),dp(4).toFloat()).apply{duration=90;repeatMode=android.animation.ValueAnimator.REVERSE;repeatCount=android.animation.ValueAnimator.INFINITE;start()}}
-        if(Build.VERSION.SDK_INT>=31){val bgBlur=when(toolSettings.optString("ratio.canvas_background","")){"Blur Low"->3f;"Blur Medium"->7f;"Blur High"->12f;"Smart Extend"->18f;else->0f};val radius=if(fxPreset=="Blur")maxOf(7f,bgBlur)else bgBlur;val clipFilterName=previewMediaUris.getOrNull(currentPreviewIndex)?.toString()?.let{toolSettings.optString("filter.clip."+it.hashCode(),"")}.orEmpty();val filterName=previewFilterName?:if(filterScope=="clip"&&clipFilterName.isNotBlank())clipFilterName else toolSettings.optString("filter.filter",filterPreset);val filter=VcsPresetCatalog.filters.firstOrNull{it.name==filterName};val contrastFactor=(contrast.coerceIn(0,200)/100f)*(filter?.contrast?:1f);val filterSaturation=1f+(filter?.saturation?:0f)/100f;val effectiveSaturation=(saturation.coerceIn(0,200)/100f*filterSaturation).coerceIn(0f,2f);val effectiveLightness=(brightness+(filter?.lightness?:0f)).coerceIn(-100f,100f);val offset=(1f-contrastFactor)*128f+effectiveLightness*2.55f;val colorMatrix=android.graphics.ColorMatrix().apply{setSaturation(effectiveSaturation);postConcat(android.graphics.ColorMatrix(floatArrayOf(contrastFactor,0f,0f,0f,offset,0f,contrastFactor,0f,0f,offset,0f,0f,contrastFactor,0f,offset,0f,0f,0f,1f,0f)));val tintAlpha=((filter?.tintAlpha?:0).coerceIn(0,255))/255f;if(tintAlpha>0f){val tint=filter?.tintRgb?:Color.BLACK;postConcat(android.graphics.ColorMatrix(floatArrayOf(1f-tintAlpha,0f,0f,0f,Color.red(tint)*tintAlpha,0f,1f-tintAlpha,0f,0f,Color.green(tint)*tintAlpha,0f,0f,1f-tintAlpha,0f,Color.blue(tint)*tintAlpha,0f,0f,0f,1f,0f)))} };val colorEffect=RenderEffect.createColorFilterEffect(android.graphics.ColorMatrixColorFilter(colorMatrix));val blurEffect=if(radius>0f)RenderEffect.createBlurEffect(radius,radius,Shader.TileMode.CLAMP)else null;canvasContainer?.setRenderEffect(if(blurEffect!=null)RenderEffect.createChainEffect(colorEffect,blurEffect)else colorEffect)}
+        if(Build.VERSION.SDK_INT>=31){val bgBlur=when(toolSettings.optString("ratio.canvas_background","")){"Blur Low"->3f;"Blur Medium"->7f;"Blur High"->12f;"Smart Extend"->18f;else->0f};val effectBlur=if(activeEffect?.family==VcsEffectCatalog.Family.SOFT_BLUR)1.5f+activeEffect.intensity.coerceIn(0.12f,0.95f)*18f else 0f;val radius=maxOf(bgBlur,if(fxPreset=="Blur")7f else 0f,effectBlur);val clipFilterName=previewMediaUris.getOrNull(currentPreviewIndex)?.toString()?.let{toolSettings.optString("filter.clip."+it.hashCode(),"")}.orEmpty();val filterName=previewFilterName?:if(filterScope=="clip"&&clipFilterName.isNotBlank())clipFilterName else toolSettings.optString("filter.filter",filterPreset);val filter=VcsPresetCatalog.filters.firstOrNull{it.name==filterName};val activeEffect=VcsEffectCatalog.find(previewEffectId ?: toolSettings.optString("fx.effect_id",""));val effectContrast=if(activeEffect?.family==VcsEffectCatalog.Family.CONTRAST)1f+activeEffect.intensity.coerceIn(0.12f,0.95f)*0.85f else if(activeEffect?.family==VcsEffectCatalog.Family.COLOR_GRADE)1f+activeEffect.intensity.coerceIn(0.12f,0.95f)*0.45f else 1f;val contrastFactor=(contrast.coerceIn(0,200)/100f)*(filter?.contrast?:1f)*effectContrast;val filterSaturation=1f+(filter?.saturation?:0f)/100f;val effectSaturation=when(activeEffect?.family){VcsEffectCatalog.Family.MONOCHROME->0f;VcsEffectCatalog.Family.COLOR_GRADE->(1f+(activeEffect.secondary.coerceIn(-0.7f,0.7f)*0.55f+activeEffect.intensity*0.18f)).coerceIn(0f,2f);else->1f};val effectiveSaturation=(saturation.coerceIn(0,200)/100f*filterSaturation*effectSaturation).coerceIn(0f,2f);val effectLightness=if(activeEffect?.family==VcsEffectCatalog.Family.COLOR_GRADE)activeEffect.secondary.coerceIn(-0.7f,0.7f)*14f else 0f;val effectiveLightness=(brightness+(filter?.lightness?:0f)+effectLightness).coerceIn(-100f,100f);val offset=(1f-contrastFactor)*128f+effectiveLightness*2.55f;val colorMatrix=android.graphics.ColorMatrix().apply{setSaturation(effectiveSaturation);postConcat(android.graphics.ColorMatrix(floatArrayOf(contrastFactor,0f,0f,0f,offset,0f,contrastFactor,0f,0f,offset,0f,0f,contrastFactor,0f,offset,0f,0f,0f,1f,0f)));val tintAlpha=((filter?.tintAlpha?:0).coerceIn(0,255))/255f;if(tintAlpha>0f){val tint=filter?.tintRgb?:Color.BLACK;postConcat(android.graphics.ColorMatrix(floatArrayOf(1f-tintAlpha,0f,0f,0f,Color.red(tint)*tintAlpha,0f,1f-tintAlpha,0f,0f,Color.green(tint)*tintAlpha,0f,0f,1f-tintAlpha,0f,Color.blue(tint)*tintAlpha,0f,0f,0f,1f,0f)))} };val colorEffect=RenderEffect.createColorFilterEffect(android.graphics.ColorMatrixColorFilter(colorMatrix));val blurEffect=if(radius>0f)RenderEffect.createBlurEffect(radius,radius,Shader.TileMode.CLAMP)else null;canvasContainer?.setRenderEffect(if(blurEffect!=null)RenderEffect.createChainEffect(colorEffect,blurEffect)else colorEffect)}
         overlayUri?.let { raw ->
             val overlayType=resolvedMediaMimeType(Uri.parse(raw))?: ""
             if(overlayType.startsWith("video/")){
