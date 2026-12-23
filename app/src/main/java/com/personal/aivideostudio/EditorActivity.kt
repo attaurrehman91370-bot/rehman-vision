@@ -3030,6 +3030,10 @@ class EditorActivity : Activity() {
         val target = canvasContainer ?: preview
         target.removeAllViews()
         overlayVideoView?.stopPlayback();overlayVideoView=null
+        previewOverlapImageView=null
+        previewOverlapPlayer=null
+        previewOverlapNextIndex=-1
+        previewOverlapDurationMs=0L
         videoView?.let { (it.parent as? ViewGroup)?.removeView(it);target.addView(it,FrameLayout.LayoutParams(-1,-1,Gravity.CENTER)) }
         if (videoView == null) imagePreviewView?.let { target.addView(it, FrameLayout.LayoutParams(-1, -1)) }
         addPreviewOverlays()
@@ -4472,6 +4476,7 @@ class EditorActivity : Activity() {
         if (flashOverlay != null) flashOverlay?.alpha = 0f
         timeLabel?.text = clock(playhead)
         timelineScrubber?.progress = playhead.coerceAtMost(Int.MAX_VALUE.toLong()).toInt()
+        seekAudioPlayersToPlayhead()
         target.addView(incoming, FrameLayout.LayoutParams(-1, -1, Gravity.CENTER))
         if (incomingVideo != null && previewPlaying && !incomingVideo.isPlaying) incomingVideo.start()
     }
