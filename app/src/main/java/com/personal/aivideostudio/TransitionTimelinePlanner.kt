@@ -9,11 +9,7 @@ package com.personal.aivideostudio
  * independently before this planner can be used in production.
  */
 internal object TransitionTimelinePlanner {
-    data class ClipTiming(
-        val durationMs: Long,
-        /** False for internal pieces created by manually splitting one imported clip. */
-        val transitionFromPrevious: Boolean = true
-    )
+    data class ClipTiming(val durationMs: Long)
 
     data class TransitionRequest(
         val name: String,
@@ -75,9 +71,6 @@ internal object TransitionTimelinePlanner {
 
         val untransitionableBoundaries = ArrayList<Int>()
         val overlaps = List((clips.size - 1).coerceAtLeast(0)) { boundary ->
-            if (!clips[boundary + 1].transitionFromPrevious) {
-                return@List 0L
-            }
             val requested = requests.getOrNull(boundary)?.durationMs
                 ?.takeIf { it > 0L }
                 ?: DEFAULT_AUTO_TRANSITION_DURATION_MS
