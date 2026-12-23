@@ -170,6 +170,21 @@ class TransitionTimelinePlannerTest {
         assertEquals(plan.totalDurationMs, plan.mainSegments.last().timelineEndMs)
     }
 
+    @Test fun convertsMillisecondsToMedia3MicrosecondsSafely() {
+        assertEquals(1_500_000L, TransitionTimelinePlanner.millisecondsToMicroseconds(1_500L))
+        assertEquals(0L, TransitionTimelinePlanner.millisecondsToMicroseconds(0L))
+    }
+
+    @Test(expected = IllegalArgumentException::class)
+    fun rejectsNegativeMedia3TimelineTime() {
+        TransitionTimelinePlanner.millisecondsToMicroseconds(-1L)
+    }
+
+    @Test(expected = IllegalArgumentException::class)
+    fun rejectsMedia3MicrosecondConversionOverflow() {
+        TransitionTimelinePlanner.millisecondsToMicroseconds(Long.MAX_VALUE / 1_000L + 1L)
+    }
+
     @Test(expected = IllegalArgumentException::class)
     fun rejectsTimelineDurationOverflowInsteadOfWrappingNegative() {
         TransitionTimelinePlanner.plan(
