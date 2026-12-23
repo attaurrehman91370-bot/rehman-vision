@@ -1478,10 +1478,11 @@ class EditorActivity : Activity() {
             }
             player.setOnErrorListener { failed, _, _ ->
                 if (splitPreviewAudioPlayer === failed) {
+                    val failedUri = splitPreviewAudioUri
                     releaseSplitPreviewAudio()
-                    if (!audioMuted) {
+                    if (!audioMuted && previewMediaUris.getOrNull(currentPreviewIndex)?.toString() == failedUri) {
                         runCatching { videoPlayer?.setVolume(1f, 1f) }
-                        runCatching { previewOverlapPlayer?.setVolume(1f, 1f) }
+                        runCatching { previewOverlapPlayer?.setVolume(0f, 0f) }
                     }
                     announce("Continuous split-video audio preview could not be started.")
                 }
