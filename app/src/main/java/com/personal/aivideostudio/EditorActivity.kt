@@ -1469,7 +1469,11 @@ class EditorActivity : Activity() {
                 if (splitPreviewAudioPlayer !== prepared) return@setOnPreparedListener
                 splitPreviewAudioPrepared = true
                 runCatching { prepared.playbackParams = PlaybackParams().setSpeed(playbackSpeed.coerceIn(0.2f, 8f)) }
-                val seek = splitPreviewAudioPendingSeekMs.coerceIn(0L, (prepared.duration - 1).coerceAtLeast(0).toLong())
+                val liveVideoPosition = if (videoView?.isPlaying == true) {
+                    runCatching { videoView?.currentPosition?.toLong() }.getOrNull()
+                } else null
+                val seek = (liveVideoPosition ?: splitPreviewAudioPendingSeekMs)
+                    .coerceIn(0L, (prepared.duration - 1).coerceAtLeast(0).toLong())
                 runCatching { prepared.seekTo(seek.toInt()) }
                 applyClipAudioEffects(prepared)
                 val gain = if (audioMuted) 0f else (toolSettings.optInt("audio.clip_volume", 100) / 100f * audioNormalizationGain(uri.toString())).coerceIn(0f, 1f)
