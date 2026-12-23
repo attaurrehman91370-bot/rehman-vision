@@ -115,6 +115,105 @@ internal object AudioTimelinePlanner {
         return plan(mapped, videoPlan.totalDurationMs)
     }
 
+
+    /**
+     * One exported video segment belonging to an imported source clip.
+     * Consecutive ranges from the same source are coalesced into one continuous
+     * audio lane so transition overlaps never replay the same embedded samples.
+     */
+    data class SplitSourceSegmentRequest(
+        val sourceGroupId: Int,
+        val sourceStartMs: Long,
+        val sourceEndMs: Long,
+        val timelineStartMs: Long,
+        val outputDurationMs: Long,
+        val playbackSpeed: Float = 1f,
+        val speedCurve: String = "None",
+        val hasAudio: Boolean = true,
+        val muted: Boolean = false
+    )
+
+    data class ContinuousSourceAudioLane(
+        val sourceGroupId: Int,
+        val firstSegmentIndex: Int,
+        val lastSegmentIndex: Int,
+        val sourceStartMs: Long,
+        val sourceEndMs: Long,
+        val timelineStartMs: Long,
+        val outputDurationMs: Long,
+        val playbackSpeed: Float,
+        val speedCurve: String
+    ) {
+        val timelineEndMs: Long get() = timelineStartMs + outputDurationMs
+    }
+
+    /**
+     * Coalesces adjacent split ranges from the same imported video into a single
+     * source read. Timeline starts of later split segments are intentionally not
+     * used: transition overlap belongs to the video compositor, not the source
+     * audio, and must not duplicate or skip embedded audio samples.
+     */
+    fun groupContiguousSourceSegments(
+        requests: List<SplitSourceSegmentRequest>
+    ): List<ContinuousSourceAudioLane> {
+        val lanes = ArrayList<ContinuousSourceAudioLane>()
+        var index = 0
+        while (index < requests.size) {
+            val first = requests[index]
+            require(first.sourceGroupId >= 0) { "Source group ID cannot be negative." }
+            require(first.sourceStartMs >= 0L && first.sourceEndMs > first.sourceStartMs) {
+                "Source audio range is invalid."
+            }
+            require(first.timelineStartMs >= 0L && first.outputDurationMs > 0L) {
+                "Source audio timeline range is invalid."
+            }
+            require(first.playbackSpeed.isFinite() && first.playbackSpeed > 0f) {
+                "Source audio playback speed must be finite and positive."
+            }
+            if (!first.hasAudio || first.muted) {
+                index++
+                continue
+            }
+
+            var lastIndex = index
+            var sourceEnd = first.sourceEndMs
+            var outputDuration = first.outputDurationMs
+            while (lastIndex + 1 < requests.size) {
+                val next = requests[lastIndex + 1]
+                if (!next.hasAudio || next.muted ||
+                    next.sourceGroupId != first.sourceGroupId ||
+                    next.sourceStartMs != sourceEnd ||
+                    next.playbackSpeed.toBits() != first.playbackSpeed.toBits() ||
+                    next.speedCurve != first.speedCurve
+                ) break
+                require(next.sourceEndMs > next.sourceStartMs) { "Source audio range is invalid." }
+                require(next.outputDurationMs > 0L) { "Source audio output duration must be positive." }
+                require(outputDuration <= Long.MAX_VALUE - next.outputDurationMs) {
+                    "Combined source audio duration exceeds the supported range."
+                }
+                sourceEnd = next.sourceEndMs
+                outputDuration += next.outputDurationMs
+                lastIndex++
+            }
+
+            lanes.add(
+                ContinuousSourceAudioLane(
+                    sourceGroupId = first.sourceGroupId,
+                    firstSegmentIndex = index,
+                    lastSegmentIndex = lastIndex,
+                    sourceStartMs = first.sourceStartMs,
+                    sourceEndMs = sourceEnd,
+                    timelineStartMs = first.timelineStartMs,
+                    outputDurationMs = outputDuration,
+                    playbackSpeed = first.playbackSpeed,
+                    speedCurve = first.speedCurve
+                )
+            )
+            index = lastIndex + 1
+        }
+        return lanes
+    }
+
     private fun checkedAdd(left: Long, right: Long): Long {
         require(left >= 0L && right >= 0L && left <= Long.MAX_VALUE - right) {
             "The combined audio timeline duration exceeds the supported time range."
