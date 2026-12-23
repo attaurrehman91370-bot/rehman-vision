@@ -86,6 +86,13 @@ internal object TransitionSpeedTimeline {
         require(requestedOutputDurationMs > 0L) { "Output duration must be positive." }
         val available = outputDurationMs(lowerSourceBoundMs, boundarySourceMs, baseSpeed, curve)
         if (available <= requestedOutputDurationMs) return boundarySourceMs - lowerSourceBoundMs
+        if (curve == "None" || curve.isBlank()) {
+            // Invert constant-speed timing directly. Binary-searching a truncated
+            // output duration can over-extend the source span by one millisecond.
+            val speed = baseSpeed.coerceIn(0.2f, 8f).toDouble()
+            val exactSpan = (requestedOutputDurationMs.toDouble() * speed).roundToLong()
+            return exactSpan.coerceIn(1L, boundarySourceMs - lowerSourceBoundMs)
+        }
         var low = lowerSourceBoundMs
         var high = boundarySourceMs
         while (low < high) {
