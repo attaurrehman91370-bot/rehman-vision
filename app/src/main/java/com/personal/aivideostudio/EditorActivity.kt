@@ -3389,8 +3389,8 @@ class EditorActivity : Activity() {
                 val incomingName=if(incomingTransition!=null || hasIncomingBoundary || hasIncomingSegmentBoundary) AutoTransitionSuggestion.normalize(incomingRawName) else "None"
                 val transitionOut=outgoingName!="None"
                 val transitionIn=incomingName!="None"
-                val transitionInDuration=toolSettings.optInt("edit.auto_transition_duration.$incomingKey",incomingTransition?.optLong("durationMs",autoTransitionDefaultDuration)?:autoTransitionDefaultDuration).toLong().coerceIn(50L,3000L)
-                val transitionOutDuration=toolSettings.optInt("edit.auto_transition_duration.$outgoingKey",outgoingTransition?.optLong("durationMs",autoTransitionDefaultDuration)?:autoTransitionDefaultDuration).toLong().coerceIn(50L,3000L)
+                val transitionInDuration=toolSettings.optLong("edit.auto_transition_duration.$incomingKey",incomingTransition?.optLong("durationMs",autoTransitionDefaultDuration)?:autoTransitionDefaultDuration).coerceIn(50L,3000L)
+                val transitionOutDuration=toolSettings.optLong("edit.auto_transition_duration.$outgoingKey",outgoingTransition?.optLong("durationMs",autoTransitionDefaultDuration)?:autoTransitionDefaultDuration).coerceIn(50L,3000L)
                 val motionSettings=toolSettings.optJSONObject("edit.auto_motion_segments")?.optJSONObject(segmentTransitionKey(mediaIndex,clipStart))
                 val motionStyle=motionSettings?.optString("style","Static") ?: "Static"
                 val motionIntensity=motionSettings?.optDouble("intensity",0.55)?.toFloat()?.coerceIn(0f,1f) ?: 0f
