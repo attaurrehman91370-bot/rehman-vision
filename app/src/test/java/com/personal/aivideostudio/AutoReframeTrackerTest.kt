@@ -24,13 +24,13 @@ class AutoReframeTrackerTest {
     @Test fun cropKeepsSubjectInsideHorizontalCropBounds() {
         val crop = AutoReframeTracker.crop(0.98f, 0.5f, 16f / 9f, 9f / 16f)
         assertEquals(16f / 9f / (9f / 16f), crop.scale, 0.0001f)
-        assertEquals(-crop.scale * 0.875f, crop.translateX, 0.0001f)
+        assertEquals(-(crop.scale - 1f), crop.translateX, 0.0001f)
         assertEquals(0f, crop.translateY, 0.0001f)
     }
 
     @Test fun tallSourceOnlyMovesVerticalCrop() {
         val crop = AutoReframeTracker.crop(0.5f, 0.95f, 9f / 16f, 16f / 9f)
         assertEquals(0f, crop.translateX, 0.0001f)
-        assertEquals(-crop.scale * 0.875f, crop.translateY, 0.0001f)
+        assertEquals(-(crop.scale - 1f), crop.translateY, 0.0001f)
     }
 }
