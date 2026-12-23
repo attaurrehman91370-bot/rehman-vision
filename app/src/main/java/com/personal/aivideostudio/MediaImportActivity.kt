@@ -182,10 +182,12 @@ class MediaImportActivity : ComponentActivity() {
                     MediaStore.Video.VideoColumns.DURATION,
                     MediaStore.Files.FileColumns.MEDIA_TYPE
                 )
-                val selection = "${MediaStore.Files.FileColumns.MEDIA_TYPE}=? OR ${MediaStore.Files.FileColumns.MEDIA_TYPE}=?"
+                val selection = "(${MediaStore.Files.FileColumns.MEDIA_TYPE}=? OR ${MediaStore.Files.FileColumns.MEDIA_TYPE}=? OR ${MediaStore.MediaColumns.MIME_TYPE} LIKE ? OR ${MediaStore.MediaColumns.MIME_TYPE} LIKE ?)"
                 val args = arrayOf(
                     MediaStore.Files.FileColumns.MEDIA_TYPE_IMAGE.toString(),
-                    MediaStore.Files.FileColumns.MEDIA_TYPE_VIDEO.toString()
+                    MediaStore.Files.FileColumns.MEDIA_TYPE_VIDEO.toString(),
+                    "image/%",
+                    "video/%"
                 )
                 contentResolver.query(collection, projection, selection, args, "${MediaStore.MediaColumns.DATE_ADDED} DESC")?.use { cursor ->
                     val idCol = cursor.getColumnIndexOrThrow(MediaStore.MediaColumns._ID)
@@ -194,8 +196,13 @@ class MediaImportActivity : ComponentActivity() {
                     val albumCol = cursor.getColumnIndexOrThrow(MediaStore.MediaColumns.BUCKET_DISPLAY_NAME)
                     val durationCol = cursor.getColumnIndex(MediaStore.Video.VideoColumns.DURATION)
                     val typeCol = cursor.getColumnIndexOrThrow(MediaStore.Files.FileColumns.MEDIA_TYPE)
+                    val mimeCol = cursor.getColumnIndex(MediaStore.MediaColumns.MIME_TYPE)
                     while (cursor.moveToNext()) {
-                        val isVideo = cursor.getInt(typeCol) == MediaStore.Files.FileColumns.MEDIA_TYPE_VIDEO
+                        val mediaType = cursor.getInt(typeCol)
+                        val mimeType = if (mimeCol >= 0) cursor.getString(mimeCol).orEmpty() else ""
+                        val isVideo = mediaType == MediaStore.Files.FileColumns.MEDIA_TYPE_VIDEO || mimeType.startsWith("video/", true)
+                        val isImage = mediaType == MediaStore.Files.FileColumns.MEDIA_TYPE_IMAGE || mimeType.startsWith("image/", true)
+                        if (!isVideo && !isImage) continue
                         val id = cursor.getLong(idCol)
                         val uri = ContentUris.withAppendedId(collection, id)
                         loaded.add(ImportMediaItem(uri, cursor.getString(nameCol) ?: "Media", isVideo,
