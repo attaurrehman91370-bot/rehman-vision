@@ -37,7 +37,7 @@ class TransitionTimelinePlannerTest {
         )
         assertEquals(8_000L, plan.totalDurationMs)
         assertEquals(4_000L, plan.clipTimelineStartsMs[1])
-        assertEquals(4_000L, plan.mainSegments[1].sourceStartMs)
+        assertEquals(1_000L, plan.mainSegments[1].sourceStartMs)
         assertEquals(5_000L, plan.mainSegments[1].timelineStartMs)
         assertEquals(0L, plan.overlaySegments.single().sourceStartMs)
         assertEquals(4_000L, plan.overlaySegments.single().timelineStartMs)
