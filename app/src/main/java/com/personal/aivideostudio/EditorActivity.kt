@@ -4195,7 +4195,7 @@ class EditorActivity : Activity() {
         val transition = toolSettings.optJSONObject("edit.auto_transitions")?.optJSONObject((next - 1).toString())
         val transitionName = transition?.optString("name", "None") ?: "None"
         if (transitionName != "None") {
-            previewTransition(transitionName, transition.optLong("durationMs", 500L))
+            previewTransition(transitionName, transition?.optLong("durationMs", 500L) ?: 500L)
         }
     }
 
