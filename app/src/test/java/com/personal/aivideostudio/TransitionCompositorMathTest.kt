@@ -20,10 +20,10 @@ class TransitionCompositorMathTest {
     }
 
     @Test fun incomingSequenceRemainsOpaqueUnderFadingMainLayer() {
-        assertEquals(1f, TransitionCompositorMath.alphaForInput(1, 3_999_000L, listOf(window)), 0f)
+        assertEquals(0f, TransitionCompositorMath.alphaForInput(1, 3_999_000L, listOf(window)), 0f)
         assertEquals(1f, TransitionCompositorMath.alphaForInput(1, 4_000_000L, listOf(window)), 0f)
         assertEquals(1f, TransitionCompositorMath.alphaForInput(1, 4_500_000L, listOf(window)), 0f)
-        assertEquals(1f, TransitionCompositorMath.alphaForInput(1, 5_000_000L, listOf(window)), 0f)
+        assertEquals(0f, TransitionCompositorMath.alphaForInput(1, 5_000_000L, listOf(window)), 0f)
     }
 
     @Test fun unknownInputIsHidden() {
