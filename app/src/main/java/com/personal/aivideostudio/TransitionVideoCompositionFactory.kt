@@ -102,7 +102,7 @@ internal object TransitionVideoCompositionFactory {
         }
         return VideoLanes(
             sequences,
-            TransitionVideoCompositorSettings(plan.transitions)
+            TransitionVideoCompositorSettings(plan.transitions, plan.overlaySegments.isNotEmpty())
         )
     }
 
@@ -158,9 +158,10 @@ internal object TransitionCompositorMath {
     fun alphaForInput(
         inputId: Int,
         presentationTimeUs: Long,
-        windows: List<TransitionTimelinePlanner.TransitionWindow>
+        windows: List<TransitionTimelinePlanner.TransitionWindow>,
+        hasTransitionOverlay: Boolean = true
     ): Float {
-        if (inputId !in 0..1) return 0f
+        if (inputId > 1 || (inputId == 1 && !hasTransitionOverlay)) return 1f
         val timeMs = presentationTimeUs.coerceAtLeast(0L) / 1_000L
         val window = windows.firstOrNull { timeMs >= it.startMs && timeMs < it.endMs }
         if (inputId == 1) return if (window == null) 0f else 1f
@@ -172,7 +173,8 @@ internal object TransitionCompositorMath {
 
 @androidx.media3.common.util.UnstableApi
 internal class TransitionVideoCompositorSettings(
-    private val windows: List<TransitionTimelinePlanner.TransitionWindow>
+    private val windows: List<TransitionTimelinePlanner.TransitionWindow>,
+    private val hasTransitionOverlay: Boolean
 ) : VideoCompositorSettings {
     override fun getOutputSize(inputSizes: MutableList<Size>): Size {
         require(inputSizes.isNotEmpty()) { "The compositor needs at least one video input." }
@@ -181,7 +183,7 @@ internal class TransitionVideoCompositorSettings(
 
     override fun getOverlaySettings(inputId: Int, presentationTimeUs: Long): OverlaySettings {
         return StaticOverlaySettings.Builder()
-            .setAlphaScale(TransitionCompositorMath.alphaForInput(inputId, presentationTimeUs, windows))
+            .setAlphaScale(TransitionCompositorMath.alphaForInput(inputId, presentationTimeUs, windows, hasTransitionOverlay))
             .build()
     }
 }
