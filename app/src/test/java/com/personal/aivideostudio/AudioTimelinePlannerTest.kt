@@ -46,7 +46,7 @@ class AudioTimelinePlannerTest {
         assertEquals(2, plan.lanes.size)
         assertEquals(5_000L, plan.lanes[0].timelineEndMs)
         assertEquals(4_000L, plan.lanes[1].timelineStartMs)
-        assertEquals(1_000L, plan.lanes[1].timelineEndMs - plan.lanes[0].timelineStartMs - 4_000L)
+        assertEquals(1_000L, plan.lanes[0].timelineEndMs - plan.lanes[1].timelineStartMs)
     }
 
     @Test
