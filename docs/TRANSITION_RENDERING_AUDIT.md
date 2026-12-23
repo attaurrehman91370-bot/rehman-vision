@@ -2,6 +2,7 @@
 
 Date: 2026-12-23
 Branch: `feature/edit-17-category-layout`
+Current implementation head: `5b2934ba4242e527aaa3bfbe0ab80edcee07f661`
 Media3: `1.11.2`
 
 ## Current implementation
