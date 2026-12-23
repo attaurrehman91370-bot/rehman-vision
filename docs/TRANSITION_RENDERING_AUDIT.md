@@ -16,7 +16,8 @@ Media3: `1.11.2`
 - Export overlap windows shorten the visual timeline and do not extend audio lanes.
 - For a manually split source video with embedded audio, export coalesces contiguous split ranges from the same imported source into one continuous audio-only Media3 sequence. Transition-adjusted starts of later video segments are not applied to the audio source ranges, avoiding duplicated/skipped audio samples in the export lane.
 - The coalesced audio lane rebuilds its fade envelope across the complete source range, avoiding a fade-out at an internal split. If continuous embedded audio outlasts the overlap-shortened video, export appends a lossless PNG still of the final visual frame for the calculated audio tail. Independent Music and Voiceover timing is not extended by this visual hold.
-- `TransitionSpeedTimeline` now models the existing Montage, Hero, and Jump Cut one-second speed phases against the original source clock. Video segment duration, the Media3 speed provider, transition overlap source mapping, split-preview overlap planning, and coalesced embedded-audio duration use the same curve math. Manual splits therefore do not restart the speed curve at each segment.
+- `TransitionSpeedTimeline` now models the existing Montage, Hero, and Jump Cut one-second speed phases against the original source clock. Video segment duration, the Media3 speed provider, transition overlap source mapping, split-preview overlap planning, live preview playback speed, project seeking, and coalesced embedded-audio duration use the same curve math. Manual splits therefore do not restart the speed curve at each segment.
+- Split preview audio-player reuse is keyed by both URI and imported clip instance, so importing the same URI twice does not accidentally reuse the prior clip's audio clock. Active trim boundaries are refreshed during playback, and the preview ticker now respects the current clip's trim end.
 - Export integrity checks inspect MP4 track presence, duration, requested output dimensions, continuous embedded-audio duration, and representative frame decoding before publishing. This is not a subjective quality score and does not prove sample-perfect audio sync. Export quality remains controlled by the user's selected resolution and encoder bitrate. Final Media3 export may encode audio; lossless final audio pass-through is not claimed.
 
 ## Automated coverage
@@ -26,7 +27,7 @@ Media3: `1.11.2`
 - Compositor tests cover catalog transform parity, alpha timing, directional movement, zoom scaling, Flash alpha, hidden intervals, and unrelated inputs.
 - Timeline tests cover empty/single/multiple clips, overlap bounds, short clips, adjacent windows, mixed durations, 100+ clips, invalid durations, and time-conversion overflow.
 - Audio planner and envelope tests cover coalescing, source continuity, speed-adjusted durations, speed-curve phase continuity across splits, and fades only at the true source boundaries.
-- Speed timeline tests cover constant-speed compatibility, all three curve families, source-time anchoring, inverse output-to-source mapping, and next-change scheduling. Split-preview planner tests cover curve-aware overlap timing.
+- Speed timeline tests cover constant-speed compatibility, all three curve families, source-time anchoring, inverse output-to-source mapping, and next-change scheduling. Split-preview planner tests cover curve-aware overlap timing. Split-audio policy tests also cover repeated imports as distinct clip instances.
 - Unit Tests and Android Lint both passed on commit `d1ed3a53f39efd969428b36c537d0018a6fb9c38` (workflow run #955). The subsequent Flash bitmap-selection correction in `e79bcc026ccdb483910034805d581fd9e6a97cd2` still requires a fresh CI run.
 
 ## Remaining work
@@ -42,7 +43,7 @@ Media3: `1.11.2`
 - Catalog and category/search implementation: committed, automated validation pending.
 - Production overlap export: implemented, rendered-file/device validation pending.
 - Continuous split embedded-audio export: implemented and unit-tested; actual rendered-media sync verification pending.
-- Split preview audio continuity: implemented; unit-test coverage now includes source-anchored speed-curve overlap timing, but the latest changes require CI validation. Actual handset sync and media-format compatibility checks remain pending.
+- Split preview audio continuity: implemented; unit-test coverage now includes source-anchored speed-curve overlap timing and duplicate-import identity. The latest changes require CI validation. Actual handset sync and media-format compatibility checks remain pending.
 - Full preview/export parity: not complete across all supported Android versions because Android 12/13 still use sequential preview; Android 14+ use overlapping dual-decoder preview.
 - Device validation: deferred by user.
 - APK: not built.
