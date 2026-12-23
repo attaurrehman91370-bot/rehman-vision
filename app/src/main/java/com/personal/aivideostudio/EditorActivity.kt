@@ -4331,7 +4331,7 @@ class EditorActivity : Activity() {
      */
     private fun updatePreviewOverlap(sourcePositionMs: Long, clipElapsedMs: Long) {
         if (Build.VERSION.SDK_INT < 34 || currentPreviewIndex !in 0 until previewMediaUris.lastIndex) return
-        if (previewOverlapNextIndex == currentPreviewIndex + 1 && overlayVideoView != null) {
+        if (previewOverlapNextIndex == currentPreviewIndex + 1 && (overlayVideoView != null || previewOverlapImageView != null)) {
             val transitionDuration = previewOverlapDurationMs.coerceAtLeast(1L)
             val transitionStartElapsed = (clipDurationMs(currentPreviewIndex) - transitionDuration).coerceAtLeast(0L)
             val progress = ((clipElapsedMs - transitionStartElapsed).toFloat() / transitionDuration).coerceIn(0f, 1f)
@@ -4364,8 +4364,8 @@ class EditorActivity : Activity() {
         }
         if (overlayVideoView != null || previewOverlapImageView != null || previewOverlapNextIndex >= 0) return
         val next = currentPreviewIndex + 1
-        val transition = toolSettings.optJSONObject("edit.auto_transitions")?.optJSONObject(currentPreviewIndex.toString()) ?: return
-        val duration = transition.optLong("durationMs", 250L).coerceIn(50L, 3000L)
+        val transition = toolSettings.optJSONObject("edit.auto_transitions")?.optJSONObject(currentPreviewIndex.toString())
+        val duration = (transition?.optLong("durationMs", 250L) ?: 250L).coerceIn(50L, 3000L)
         val currentDuration = clipDurationMs(currentPreviewIndex)
         val nextDuration = clipDurationMs(next)
         val overlap = minOf(duration, currentDuration / 2L, nextDuration / 2L)
@@ -4388,7 +4388,7 @@ class EditorActivity : Activity() {
             }
             previewOverlapNextIndex = next
             previewOverlapDurationMs = overlap
-            previewOverlapName = AutoTransitionSuggestion.normalize(transition.optString("name", "Fade"))
+            previewOverlapName = AutoTransitionSuggestion.normalize(transition?.optString("name", "Fade") ?: "Fade")
             previewOverlapImageView = incomingImage
             target.addView(incomingImage, FrameLayout.LayoutParams(-1, -1))
             return
@@ -4417,7 +4417,7 @@ class EditorActivity : Activity() {
         }
         previewOverlapNextIndex = next
         previewOverlapDurationMs = overlap
-        previewOverlapName = AutoTransitionSuggestion.normalize(transition.optString("name", "Fade"))
+        previewOverlapName = AutoTransitionSuggestion.normalize(transition?.optString("name", "Fade") ?: "Fade")
         previewOverlapStartElapsedMs = android.os.SystemClock.elapsedRealtime()
         overlayVideoView = incoming
         target.addView(incoming, FrameLayout.LayoutParams(-1, -1, Gravity.CENTER))
@@ -4448,6 +4448,7 @@ class EditorActivity : Activity() {
         if (incomingVideo != null) {
             videoView = incomingVideo
             imagePreviewView = null
+            releaseClipAudioEffects()
             videoPlayer = previewOverlapPlayer
             previewOverlapPlayer?.setVolume(if (audioMuted) 0f else 1f, if (audioMuted) 0f else 1f)
             previewOverlapPlayer?.let { applyClipAudioEffects(it) }
