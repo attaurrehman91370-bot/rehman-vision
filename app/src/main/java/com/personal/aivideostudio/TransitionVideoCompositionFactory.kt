@@ -15,8 +15,12 @@ import androidx.media3.common.MediaItem
 import androidx.media3.common.audio.AudioProcessor
 
 /**
- * Builds the production video lanes for overlap transitions. Source audio is
- * deliberately excluded here so the editor can keep its independent audio lanes.
+ * Builds the production video lanes for overlap transitions.
+ *
+ * The main sequence retains source audio unless the editor explicitly removes it.
+ * Manually split embedded audio is removed from those video items and routed by
+ * the editor through a continuous audio-only sequence. Independent Music and
+ * Voiceover sequences are composed separately by the editor.
  */
 @androidx.media3.common.util.UnstableApi
 internal object TransitionVideoCompositionFactory {
