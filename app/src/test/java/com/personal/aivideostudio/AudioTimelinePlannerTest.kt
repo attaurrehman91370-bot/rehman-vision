@@ -123,4 +123,62 @@ class AudioTimelinePlannerTest {
             totalDurationMs = Long.MAX_VALUE
         )
     }
+
+    @Test
+    fun mapsSourceAudioToTransitionAdjustedClipStarts() {
+        val videoPlan = TransitionTimelinePlanner.plan(
+            listOf(
+                TransitionTimelinePlanner.ClipTiming(5_000L),
+                TransitionTimelinePlanner.ClipTiming(4_000L)
+            ),
+            listOf(TransitionTimelinePlanner.TransitionRequest("Fade", 1_000L))
+        )
+        val audioPlan = AudioTimelinePlanner.planForTransitionTimeline(
+            listOf(
+                AudioTimelinePlanner.ClipAudioRequest(0, 0L, 5_000L, 5_000L),
+                AudioTimelinePlanner.ClipAudioRequest(1, 0L, 4_000L, 4_000L)
+            ),
+            videoPlan
+        )
+
+        assertEquals(8_000L, audioPlan.totalDurationMs)
+        assertEquals(listOf(0L, 4_000L), audioPlan.lanes.map { it.timelineStartMs })
+        assertEquals(5_000L, audioPlan.lanes[0].timelineEndMs)
+        assertEquals(8_000L, audioPlan.lanes[1].timelineEndMs)
+        assertEquals(1_000L, audioPlan.lanes[0].timelineEndMs - audioPlan.lanes[1].timelineStartMs)
+    }
+
+    @Test
+    fun mapsSplitSegmentAudioUsingEachPlannedSegmentStart() {
+        val videoPlan = TransitionTimelinePlanner.plan(
+            listOf(
+                TransitionTimelinePlanner.ClipTiming(2_000L),
+                TransitionTimelinePlanner.ClipTiming(3_000L)
+            ),
+            listOf(TransitionTimelinePlanner.TransitionRequest("Fade", 500L))
+        )
+        val audioPlan = AudioTimelinePlanner.planForTransitionTimeline(
+            listOf(
+                AudioTimelinePlanner.ClipAudioRequest(0, 1_000L, 3_000L, 2_000L),
+                AudioTimelinePlanner.ClipAudioRequest(1, 3_000L, 6_000L, 3_000L)
+            ),
+            videoPlan
+        )
+
+        assertEquals(listOf(0L, 1_500L), audioPlan.lanes.map { it.timelineStartMs })
+        assertEquals(listOf(1_000L, 3_000L), audioPlan.lanes.map { it.sourceStartMs })
+        assertEquals(4_500L, audioPlan.totalDurationMs)
+    }
+
+    @Test(expected = IllegalArgumentException::class)
+    fun rejectsAudioRequestForMissingTransitionSegment() {
+        val videoPlan = TransitionTimelinePlanner.plan(
+            listOf(TransitionTimelinePlanner.ClipTiming(1_000L)),
+            emptyList()
+        )
+        AudioTimelinePlanner.planForTransitionTimeline(
+            listOf(AudioTimelinePlanner.ClipAudioRequest(1, 0L, 1_000L, 1_000L)),
+            videoPlan
+        )
+    }
 }
