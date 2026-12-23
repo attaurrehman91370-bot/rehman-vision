@@ -4446,7 +4446,10 @@ class EditorActivity : Activity() {
                 seekTo(trim.startMs)
                 start()
             }
-            setOnCompletionListener { if (previewOverlapNextIndex == next) promotePreviewOverlap(next) }
+            setOnCompletionListener {
+                if (previewOverlapNextIndex == next) promotePreviewOverlap(next)
+                else if (currentPreviewIndex == next && videoView === this) advancePreviewMedia()
+            }
             setOnErrorListener { _, _, _ ->
                 previewOverlapVideoView?.stopPlayback()
                 previewOverlapVideoView = null
@@ -4479,6 +4482,7 @@ class EditorActivity : Activity() {
                 seekTo(splitSourceMs.toInt().coerceIn(0, (player.duration - 1).coerceAtLeast(0)))
                 start()
             }
+            setOnCompletionListener { if (videoView === this) advancePreviewMedia() }
             setOnErrorListener { _, _, _ ->
                 previewOverlapVideoView?.stopPlayback()
                 previewOverlapVideoView = null
@@ -4654,6 +4658,7 @@ class EditorActivity : Activity() {
             previewPlaying = false
             videoView?.pause()
             overlayVideoView?.pause()
+            previewOverlapVideoView?.pause()
             audioPlayer?.pause()
             voicePlayer?.pause()
             playbackHandler.removeCallbacks(playbackTicker)
