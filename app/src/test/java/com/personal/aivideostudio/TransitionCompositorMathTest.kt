@@ -16,8 +16,7 @@ class TransitionCompositorMathTest {
         assertEquals(expected.alpha, TransitionCompositorMath.alphaForInput(1, 4_500_000L, windows), 0.0001f)
         assertEquals(0f, TransitionCompositorMath.alphaForInput(1, 5_000_000L, windows), 0f)
     }
-
-    @Test fun slideProfilesMoveIncomingLayerTowardCenter() {
+    @Test fun slideMovesIncomingLayerTowardCenter() {
         val windows = listOf(window("Slide"))
         val start = TransitionCompositorMath.presentationForInput(1, 4_000_000L, windows)
         val middle = TransitionCompositorMath.presentationForInput(1, 4_500_000L, windows)
@@ -26,8 +25,7 @@ class TransitionCompositorMathTest {
         assertTrue(middle.anchorX > end.anchorX)
         assertEquals(0f, end.anchorX, 0.002f)
     }
-
-    @Test fun zoomProfilesScaleIncomingLayerToFullSize() {
+    @Test fun zoomMovesFromReducedScaleToFullScale() {
         val windows = listOf(window("Zoom"))
         val start = TransitionCompositorMath.presentationForInput(1, 4_000_000L, windows)
         val middle = TransitionCompositorMath.presentationForInput(1, 4_500_000L, windows)
@@ -36,8 +34,7 @@ class TransitionCompositorMathTest {
         assertTrue(middle.scale < end.scale)
         assertEquals(1f, end.scale, 0.002f)
     }
-
-    @Test fun flashProfileHasIndependentAlphaCurve() {
+    @Test fun flashHasAnIndependentAlphaCurve() {
         val windows = listOf(window("Flash"))
         val start = TransitionCompositorMath.presentationForInput(1, 4_000_000L, windows)
         val middle = TransitionCompositorMath.presentationForInput(1, 4_500_000L, windows)
@@ -46,31 +43,22 @@ class TransitionCompositorMathTest {
         assertTrue(middle.alpha > 0f)
         assertEquals(1f, end.alpha, 0.002f)
     }
-
-    @Test fun catalogTransformIsSharedWithExportMath() {
+    @Test fun previewMathMatchesCatalogTransformForEveryComponent() {
         val definition = TransitionCatalog.find("Push Left")!!
-        val progress = 0.43f
-        val expected = TransitionCatalog.evaluate(definition, progress)
-        val actual = TransitionCompositorMath.presentationForInput(
-            1, 4_430_000L, listOf(window(definition.name))
-        )
+        val expected = TransitionCatalog.evaluate(definition, 0.43f)
+        val actual = TransitionCompositorMath.presentationForInput(1, 4_430_000L, listOf(window(definition.name)))
         assertEquals(expected.alpha, actual.alpha, 0.0001f)
         assertEquals(expected.scaleX, actual.scaleX, 0.0001f)
         assertEquals(expected.scaleY, actual.scaleY, 0.0001f)
         assertEquals(expected.anchorX, actual.anchorX, 0.0001f)
         assertEquals(expected.anchorY, actual.anchorY, 0.0001f)
     }
-
     @Test fun incomingLayerIsHiddenOutsideTransitionWindow() {
         assertEquals(0f, TransitionCompositorMath.alphaForInput(1, 3_999_000L, listOf(window())), 0f)
         assertEquals(0f, TransitionCompositorMath.alphaForInput(1, 5_000_000L, listOf(window())), 0f)
     }
-
-    @Test fun independentVideoOverlayInputsRemainVisible() {
+    @Test fun unrelatedInputsRemainVisible() {
         assertEquals(1f, TransitionCompositorMath.alphaForInput(2, 4_500_000L, listOf(window())), 0f)
-    }
-
-    @Test fun firstVideoOverlayRemainsVisibleWhenNoTransitionOverlayExists() {
         assertEquals(1f, TransitionCompositorMath.alphaForInput(1, 0L, emptyList(), false), 0f)
     }
 }
