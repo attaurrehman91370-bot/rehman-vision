@@ -43,6 +43,26 @@ class TransitionCompositorMathTest {
         assertEquals(1f, end.scale, 0.001f)
     }
 
+    @Test fun flashUsesIncomingCrossfadeCurveDuringItsWindow() {
+        val windows = listOf(window("Flash"))
+        val start = TransitionCompositorMath.presentationForInput(1, 4_000_000L, windows)
+        val middle = TransitionCompositorMath.presentationForInput(1, 4_500_000L, windows)
+        val end = TransitionCompositorMath.presentationForInput(1, 4_999_000L, windows)
+
+        assertEquals(0f, start.alpha, 0.001f)
+        assertEquals(0.5f, middle.alpha, 0.001f)
+        assertEquals(1f, end.alpha, 0.002f)
+    }
+
+    @Test fun fadeUsesIncomingAlphaWithoutChangingScaleOrPosition() {
+        val presentation = TransitionCompositorMath.presentationForInput(1, 4_500_000L, listOf(window("Fade")))
+
+        assertEquals(0.5f, presentation.alpha, 0.001f)
+        assertEquals(1f, presentation.scale, 0.001f)
+        assertEquals(0f, presentation.anchorX, 0.001f)
+        assertEquals(0f, presentation.anchorY, 0.001f)
+    }
+
     @Test fun incomingLayerIsHiddenOutsideTransitionWindow() {
         assertEquals(0f, TransitionCompositorMath.alphaForInput(1, 3_999_000L, listOf(window())), 0f)
         assertEquals(0f, TransitionCompositorMath.alphaForInput(1, 5_000_000L, listOf(window())), 0f)
