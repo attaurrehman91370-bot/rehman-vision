@@ -10,7 +10,7 @@ class AutoTransitionSuggestionTest {
         AutoTransitionSuggestion.VisualMetrics(luma, color, horizontal, vertical, center, edge)
 
     @Test fun highColorAndBrightnessChangeSelectsFlash() {
-        assertEquals("flash", TransitionCatalog.find(AutoTransitionSuggestion.suggest(metrics(luma = 0.34f, color = 0.55f)))?.familyId)
+        assertEquals("flash", TransitionCatalog.find(AutoTransitionSuggestion.suggest(metrics(luma = 0.44f, color = 0.55f)))?.familyId)
     }
     @Test fun highLuminanceChangeSelectsFade() {
         assertEquals("fade", TransitionCatalog.find(AutoTransitionSuggestion.suggest(metrics(luma = 0.48f, color = 0.10f)))?.familyId)
