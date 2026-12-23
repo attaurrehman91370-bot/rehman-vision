@@ -1479,6 +1479,10 @@ class EditorActivity : Activity() {
             player.setOnErrorListener { failed, _, _ ->
                 if (splitPreviewAudioPlayer === failed) {
                     releaseSplitPreviewAudio()
+                    if (!audioMuted) {
+                        runCatching { videoPlayer?.setVolume(1f, 1f) }
+                        runCatching { previewOverlapPlayer?.setVolume(1f, 1f) }
+                    }
                     announce("Continuous split-video audio preview could not be started.")
                 }
                 true
@@ -4653,7 +4657,6 @@ class EditorActivity : Activity() {
         transitionFlashOverlay = null
         imagePreviewView = null
         if (splitPreviewAudioUri != uri.toString()) releaseSplitPreviewAudio()
-        releaseClipAudioEffects()
         videoPlayer = null
         if (type.startsWith("video/")) {
             val playerView = videoView ?: VideoView(this).also { videoView = it }
@@ -4705,6 +4708,7 @@ class EditorActivity : Activity() {
             target.addView(playerView, FrameLayout.LayoutParams(-1, -1, Gravity.CENTER))
             configureMediaGestureTarget(playerView)
         } else if (type.startsWith("image/")) {
+            releaseClipAudioEffects()
             videoView?.stopPlayback()
             val bitmap = runCatching {
                 contentResolver.openInputStream(uri)?.use { stream ->
@@ -4948,6 +4952,7 @@ class EditorActivity : Activity() {
             seekAudioPlayersToPlayhead()
             target.addView(incoming, 1, FrameLayout.LayoutParams(-1, -1, Gravity.CENTER))
             if (previewPlaying && incomingVideo != null && !incomingVideo.isPlaying) incomingVideo.start()
+            if (previewPlaying && splitPreviewAudioPrepared) runCatching { splitPreviewAudioPlayer?.start() }
             if (previewPlaying) {
                 playbackHandler.removeCallbacks(playbackTicker)
                 playbackHandler.post(playbackTicker)
