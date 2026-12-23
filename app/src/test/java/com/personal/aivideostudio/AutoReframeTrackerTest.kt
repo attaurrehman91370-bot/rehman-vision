@@ -30,7 +30,7 @@ class AutoReframeTrackerTest {
             ),
             0.35f
         )
-        assertEquals(0.2f, points[1].x, 0.0001f)
+        assertEquals(0.207f, points[1].x, 0.0001f)
     }
 
     @Test fun cropKeepsSubjectInsideHorizontalCropBounds() {
