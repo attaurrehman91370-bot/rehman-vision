@@ -4688,6 +4688,9 @@ class EditorActivity : Activity() {
                 pendingPreviewSeekMs = null
                 val seekPosition = (deferredSeek ?: startAt.toLong()).coerceIn(clipTrim.startMs.toLong(), (clipTrim.endMs - 1).coerceAtLeast(clipTrim.startMs).toLong())
                 playerView.seekTo(seekPosition.toInt().coerceIn(0, duration - 1))
+                if (splitPreviewAudioPrepared && hasContinuousSplitAudio) {
+                    runCatching { splitPreviewAudioPlayer?.seekTo(seekPosition.toInt().coerceIn(0, duration - 1)) }
+                }
                 applyAudioEnvelope()
                 runCatching { mp.playbackParams = PlaybackParams().setSpeed(playbackSpeed) }
                 if (autoplay && previewPlaying) {
