@@ -4271,8 +4271,36 @@ class EditorActivity : Activity() {
         applyTransform()
     }
 
+    private fun currentAutoMotionTransform(): AutoMotionProfile.Transform {
+        val mediaIndex = currentPreviewIndex
+        val motionMap = toolSettings.optJSONObject("edit.auto_motion_segments")
+            ?: return AutoMotionProfile.Transform(1f, 0f, 0f, 0f)
+        val uri = previewMediaUris.getOrNull(mediaIndex)
+            ?: return AutoMotionProfile.Transform(1f, 0f, 0f, 0f)
+        val isVideo = resolvedMediaMimeType(uri).startsWith("video/")
+        val sourceTime = if (isVideo) {
+            videoView?.currentPosition?.toLong() ?: currentPreviewSourceStartMs
+        } else {
+            (playhead - currentClipTimelineStartMs).coerceAtLeast(0L)
+        }
+        val candidates = motionMap.keys().asSequence().mapNotNull { key ->
+            if (!key.startsWith("scene:$mediaIndex:")) return@mapNotNull null
+            val start = key.substringAfterLast(':').toLongOrNull() ?: return@mapNotNull null
+            val value = motionMap.optJSONObject(key) ?: return@mapNotNull null
+            Triple(start, value.optLong("sceneDurationMs", Long.MAX_VALUE).coerceAtLeast(1L), value)
+        }.toList()
+        val selected = candidates.firstOrNull { sourceTime >= it.first && sourceTime < it.first + it.second }
+            ?: candidates.filter { it.first <= sourceTime }.maxByOrNull { it.first }
+            ?: return AutoMotionProfile.Transform(1f, 0f, 0f, 0f)
+        val progress = ((sourceTime - selected.first).toFloat() / selected.second.toFloat()).coerceIn(0f, 1f)
+        val style = selected.third.optString("style", "Static")
+        val intensity = selected.third.optDouble("intensity", 0.55).toFloat().coerceIn(0f, 1f)
+        return AutoMotionProfile.evaluate(style, progress, intensity)
+    }
+
     private fun applyTransform() {
         val target: View = imagePreviewView ?: videoView ?: return
+        val motion = currentAutoMotionTransform()
         val transform = toolSettings.optString("edit.transform", "None")
         val reframeScale = if (toolSettings.optBoolean("edit.center_reframe", false)) 1.12f else 1f
         val autoReframe = toolSettings.optBoolean("ratio.auto_reframe_all", false)
@@ -4287,18 +4315,18 @@ class EditorActivity : Activity() {
             val fillScale = crop?.scale ?: 1f
             val viewWidth = target.width.coerceAtLeast(1).toFloat()
             val viewHeight = target.height.coerceAtLeast(1).toFloat()
-            val viewScale = if (imagePreviewView != null) 1f else fillScale
+            val viewScale = (if (imagePreviewView != null) 1f else fillScale) * motion.scale
             target.scaleX = viewScale * (if (transform == "Flip H" || transform == "Mirror") -1f else 1f)
             target.scaleY = viewScale * (if (transform == "Flip V") -1f else 1f)
-            target.translationX = dp(xPos).toFloat() + (crop?.translateX ?: 0f) * viewWidth / 2f
-            target.translationY = dp(yPos).toFloat() + (crop?.translateY ?: 0f) * viewHeight / 2f
+            target.translationX = dp(xPos).toFloat() + ((crop?.translateX ?: 0f) + motion.x) * viewWidth / 2f
+            target.translationY = dp(yPos).toFloat() + ((crop?.translateY ?: 0f) + motion.y) * viewHeight / 2f
         } else {
-            target.scaleX = scale / 100f * reframeScale * (if (transform == "Flip H" || transform == "Mirror") -1f else 1f)
-            target.scaleY = scale / 100f * reframeScale * (if (transform == "Flip V") -1f else 1f)
-            target.translationX = dp(xPos).toFloat()
-            target.translationY = dp(yPos).toFloat()
+            target.scaleX = scale / 100f * reframeScale * motion.scale * (if (transform == "Flip H" || transform == "Mirror") -1f else 1f)
+            target.scaleY = scale / 100f * reframeScale * motion.scale * (if (transform == "Flip V") -1f else 1f)
+            target.translationX = dp(xPos).toFloat() + motion.x * target.width.coerceAtLeast(1) / 2f
+            target.translationY = dp(yPos).toFloat() + motion.y * target.height.coerceAtLeast(1) / 2f
         }
-        target.rotation = rotation.toFloat()
+        target.rotation = rotation.toFloat() + motion.rotation
         target.alpha = opacity / 100f
         imagePreviewView?.scaleType = when {
             autoReframe -> ImageView.ScaleType.CENTER_CROP
