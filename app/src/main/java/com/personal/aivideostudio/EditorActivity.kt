@@ -3762,9 +3762,11 @@ class EditorActivity : Activity() {
         val composition = Composition.Builder(sequences)
             .setVideoCompositorSettings(transitionVideoLanes.compositorSettings)
             .build()
+        // A split source is known to contain embedded audio because the extraction
+        // policy only enables separateAudio after checking the source audio track.
+        // Unsplit silent videos must not be treated as requiring an audio track.
         val expectRenderedAudio = continuousSplitAudioLanes.isNotEmpty() ||
-            !audioUri.isNullOrBlank() || !voiceUri.isNullOrBlank() ||
-            transitionVideoSources.any { it.isVideo && !it.removeAudio }
+            !audioUri.isNullOrBlank() || !voiceUri.isNullOrBlank()
         val minimumContinuousAudioEndMs = continuousSplitAudioLanes.maxOfOrNull { it.timelineEndMs } ?: 0L
 
         exportDialog = ProgressDialog(this).apply {
