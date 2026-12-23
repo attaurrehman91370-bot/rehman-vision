@@ -97,6 +97,7 @@ class AutoMotionProfileTest {
     @Test
     fun sourceTimeProgressClampsOutsideClipAndRejectsInvalidDuration() {
         assertEquals(0f, AutoMotionProfile.progressAtSourceTime(500L, 1_000L, 2_000L), 0f)
+        assertEquals(0f, AutoMotionProfile.progressAtSourceTime(Long.MIN_VALUE, 1_000L, 2_000L), 0f)
         assertEquals(1f, AutoMotionProfile.progressAtSourceTime(4_000L, 1_000L, 2_000L), 0f)
     }
 
