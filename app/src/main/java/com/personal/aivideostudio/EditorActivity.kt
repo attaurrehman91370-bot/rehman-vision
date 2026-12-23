@@ -3373,6 +3373,7 @@ class EditorActivity : Activity() {
                 val transitionClip=toolSettings.optInt("fx.transition_clip",-1)
                 val legacyTransitionName=toolSettings.optString("fx.transition","None")
                 val legacyTransitionDuration=(toolSettings.optInt("fx.transition_duration",5)*100L).coerceIn(100L,3000L)
+                val autoTransitionDefaultDuration=toolSettings.optInt("edit.auto_transition_duration",250).toLong().coerceIn(50L,3000L)
                 val transitionMap=toolSettings.optJSONObject("edit.auto_transitions") ?: JSONObject()
                 val incomingKey=if(segmentIndex>0)segmentTransitionKey(mediaIndex,segmentStart) else (mediaIndex-1).toString()
                 val outgoingKey=if(segmentIndex<boundaries.size-2)segmentTransitionKey(mediaIndex,segmentEnd) else mediaIndex.toString()
@@ -3388,8 +3389,8 @@ class EditorActivity : Activity() {
                 val incomingName=if(incomingTransition!=null || hasIncomingBoundary || hasIncomingSegmentBoundary) AutoTransitionSuggestion.normalize(incomingRawName) else "None"
                 val transitionOut=outgoingName!="None"
                 val transitionIn=incomingName!="None"
-                val transitionInDuration=(incomingTransition?.optLong("durationMs",legacyTransitionDuration)?:legacyTransitionDuration).coerceIn(100L,3000L)
-                val transitionOutDuration=(outgoingTransition?.optLong("durationMs",legacyTransitionDuration)?:legacyTransitionDuration).coerceIn(100L,3000L)
+                val transitionInDuration=toolSettings.optInt("edit.auto_transition_duration.$incomingKey",incomingTransition?.optLong("durationMs",autoTransitionDefaultDuration)?:autoTransitionDefaultDuration).toLong().coerceIn(50L,3000L)
+                val transitionOutDuration=toolSettings.optInt("edit.auto_transition_duration.$outgoingKey",outgoingTransition?.optLong("durationMs",autoTransitionDefaultDuration)?:autoTransitionDefaultDuration).toLong().coerceIn(50L,3000L)
                 val motionSettings=toolSettings.optJSONObject("edit.auto_motion_segments")?.optJSONObject(segmentTransitionKey(mediaIndex,clipStart))
                 val motionStyle=motionSettings?.optString("style","Static") ?: "Static"
                 val motionIntensity=motionSettings?.optDouble("intensity",0.55)?.toFloat()?.coerceIn(0f,1f) ?: 0f
