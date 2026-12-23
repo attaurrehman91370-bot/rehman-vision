@@ -1734,7 +1734,12 @@ class EditorActivity : Activity() {
                     val key = mediaIndex.toString()
                     if (generated.optJSONObject(key) == null) {
                         val left = runCatching { transitionFrame(mediaSnapshot[mediaIndex], true) }.getOrNull()
-                        val right = runCatching { transitionFrame(mediaSnapshot[mediaIndex + 1], false) }.getOrNull()
+                        val right = try {
+                            transitionFrame(mediaSnapshot[mediaIndex + 1], false)
+                        } catch (error: Exception) {
+                            left?.recycle()
+                            null
+                        }
                         val metric = transitionFrameDifference(left, right)
                         var suggestion = suggestTransition(metric.first, metric.second, if (regenerate) 1 else 0)
                         val oldName = previous.optJSONObject(key)?.optString("name", "")
