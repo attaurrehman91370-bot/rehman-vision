@@ -67,6 +67,25 @@ class TransitionTimelinePlannerTest {
         assertEquals(2_000L, plan.mainSegments[1].durationMs)
     }
 
+    @Test fun eachBoundaryKeepsItsOwnRequestedDuration() {
+        val plan = TransitionTimelinePlanner.plan(
+            listOf(
+                TransitionTimelinePlanner.ClipTiming(2_000L),
+                TransitionTimelinePlanner.ClipTiming(2_000L),
+                TransitionTimelinePlanner.ClipTiming(2_000L)
+            ),
+            listOf(
+                TransitionTimelinePlanner.TransitionRequest("Fade", 100L),
+                TransitionTimelinePlanner.TransitionRequest("Zoom", 400L)
+            )
+        )
+
+        assertEquals(listOf(100L, 400L), plan.transitions.map { it.durationMs })
+        assertEquals(listOf("Fade", "Zoom"), plan.transitions.map { it.name })
+        assertEquals(listOf(0L, 1_900L, 3_500L), plan.clipTimelineStartsMs)
+        assertEquals(5_500L, plan.totalDurationMs)
+    }
+
     @Test fun shortClipsClampOverlapToHalfOfShortestAdjacentClip() {
         val plan = TransitionTimelinePlanner.plan(
             listOf(
