@@ -5,7 +5,7 @@ import androidx.media3.common.util.Size
 import androidx.media3.common.C
 import androidx.media3.common.OverlaySettings
 import androidx.media3.common.VideoCompositorSettings
-import androidx.media3.effect.Effect
+import androidx.media3.common.Effect
 import androidx.media3.effect.MatrixTransformation
 import androidx.media3.effect.StaticOverlaySettings
 import androidx.media3.transformer.EditedMediaItem
@@ -148,7 +148,7 @@ internal object TransitionVideoCompositionFactory {
     private class OffsetMatrixTransformation(
         private val delegate: MatrixTransformation,
         private val offsetUs: Long
-    ) : MatrixTransformation() {
+    ) : MatrixTransformation {
         override fun getMatrix(presentationTimeUs: Long) =
             delegate.getMatrix((presentationTimeUs + offsetUs).coerceAtLeast(0L))
     }
