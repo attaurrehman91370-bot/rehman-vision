@@ -26,12 +26,27 @@ internal object AutoReframeAnalyzer {
         endMs: Long? = null,
         progress: (Int) -> Unit = {}
     ): Result {
-        val type = context.contentResolver.getType(uri).orEmpty()
-        return if (type.startsWith("video/")) {
+        val type = runCatching { context.contentResolver.getType(uri).orEmpty() }.getOrDefault("")
+        val isVideo = when {
+            type.startsWith("video/") -> true
+            type.startsWith("image/") -> false
+            else -> !hasReadableImageDimensions(context, uri)
+        }
+        return if (isVideo) {
             analyzeVideo(context, uri, segmenter, startMs, endMs, progress)
         } else {
             analyzeImage(context, uri, segmenter, progress)
         }
+    }
+
+    private fun hasReadableImageDimensions(context: Context, uri: Uri): Boolean {
+        val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+        return runCatching {
+            context.contentResolver.openInputStream(uri)?.use {
+                BitmapFactory.decodeStream(it, null, bounds)
+            }
+            bounds.outWidth > 0 && bounds.outHeight > 0
+        }.getOrDefault(false)
     }
 
     private fun analyzeImage(
@@ -49,7 +64,13 @@ internal object AutoReframeAnalyzer {
             BitmapFactory.decodeStream(it, null, BitmapFactory.Options().apply { inSampleSize = sample })
         } ?: error("Could not decode the selected image.")
         try {
-            val point = detectCenter(segmenter, bitmap)
+            val point = try {
+                detectCenter(segmenter, bitmap)
+            } catch (error: InterruptedException) {
+                throw error
+            } catch (_: Exception) {
+                null
+            }
             progress(100)
             return Result(
                 bitmap.width.toFloat() / bitmap.height.coerceAtLeast(1),
@@ -89,7 +110,14 @@ internal object AutoReframeAnalyzer {
                 val frame = retriever.getFrameAtTime(timeMs * 1000L, MediaMetadataRetriever.OPTION_CLOSEST)
                 if (frame != null) {
                     try {
-                        detectCenter(segmenter, frame)?.let { (x, y) ->
+                        val detected = try {
+                            detectCenter(segmenter, frame)
+                        } catch (error: InterruptedException) {
+                            throw error
+                        } catch (_: Exception) {
+                            null
+                        }
+                        detected?.let { (x, y) ->
                             points.add(AutoReframeTracker.Point(timeMs, x, y))
                         }
                     } finally {
