@@ -307,8 +307,9 @@ class EditorActivity : Activity() {
             if (!previewPlaying) return
             val video = videoView
             if (video?.isPlaying == true) {
-                val firstVideo = previewMediaUris.take(currentPreviewIndex).none { resolvedMediaMimeType(it)?.startsWith("video/") == true }
-                if (firstVideo && trimEndMs > trimStartMs && video.currentPosition >= trimEndMs) {
+                if (currentPreviewSourceEndMs > currentPreviewSourceStartMs &&
+                    video.currentPosition.toLong() >= currentPreviewSourceEndMs
+                ) {
                     video.pause()
                     advancePreviewMedia()
                     return
@@ -1411,6 +1412,11 @@ class EditorActivity : Activity() {
             } else {
                 runCatching { player.currentPosition.toLong() }.getOrDefault(currentPreviewSourceStartMs)
             }
+            if (continuousPlayer != null) {
+                val trim = clipTrimFor(currentPreviewIndex)
+                splitPreviewAudioSourceStartMs = trim.startMs.toLong()
+                splitPreviewAudioSourceEndMs = trim.endMs.toLong()
+            }
             val sourceStart = if (continuousPlayer != null) splitPreviewAudioSourceStartMs else currentPreviewSourceStartMs
             val sourceEnd = if (continuousPlayer != null) splitPreviewAudioSourceEndMs else currentPreviewSourceEndMs
             val clipFade = SplitPreviewAudioPolicy.clipFadeFactor(
@@ -1461,10 +1467,10 @@ class EditorActivity : Activity() {
         if (SplitPreviewAudioPolicy.canReuseSourcePlayer(
                 splitPreviewAudioUri, splitPreviewAudioClipIndex, uri.toString(), currentPreviewIndex
             ) && splitPreviewAudioPlayer != null) {
+            val trim = clipTrimFor(currentPreviewIndex)
+            splitPreviewAudioSourceStartMs = trim.startMs.toLong()
+            splitPreviewAudioSourceEndMs = trim.endMs.toLong()
             if (!previewPlaying) {
-                val trim = clipTrimFor(currentPreviewIndex)
-                splitPreviewAudioSourceStartMs = trim.startMs.toLong()
-                splitPreviewAudioSourceEndMs = trim.endMs.toLong()
                 splitPreviewAudioPendingSeekMs = startAtMs.coerceAtLeast(0L)
                 if (splitPreviewAudioPrepared) {
                     runCatching { splitPreviewAudioPlayer?.seekTo(splitPreviewAudioPendingSeekMs.coerceAtMost(Int.MAX_VALUE.toLong()).toInt()) }
@@ -4735,7 +4741,10 @@ class EditorActivity : Activity() {
         target.removeAllViews()
         transitionFlashOverlay = null
         imagePreviewView = null
-        if (splitPreviewAudioUri != uri.toString()) releaseSplitPreviewAudio()
+        if (!SplitPreviewAudioPolicy.canReuseSourcePlayer(
+                splitPreviewAudioUri, splitPreviewAudioClipIndex, uri.toString(), index
+            )
+        ) releaseSplitPreviewAudio()
         videoPlayer = null
         if (type.startsWith("video/")) {
             val playerView = videoView ?: VideoView(this).also { videoView = it }
