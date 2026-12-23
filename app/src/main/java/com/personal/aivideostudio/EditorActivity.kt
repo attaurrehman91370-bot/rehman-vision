@@ -1409,11 +1409,9 @@ class EditorActivity : Activity() {
             }
             val sourceStart = if (continuousPlayer != null) splitPreviewAudioSourceStartMs else currentPreviewSourceStartMs
             val sourceEnd = if (continuousPlayer != null) splitPreviewAudioSourceEndMs else currentPreviewSourceEndMs
-            val clipDuration=(sourceEnd-sourceStart).coerceAtLeast(1L)
-            val elapsed=(position-sourceStart).coerceAtLeast(0L)
-            var clipFade=1f
-            if(fadeIn>0L && elapsed<fadeIn)clipFade=(elapsed.toFloat()/fadeIn).coerceIn(0f,1f)
-            if(fadeOut>0L && elapsed>clipDuration-fadeOut)clipFade=minOf(clipFade,((clipDuration-elapsed).toFloat()/fadeOut).coerceIn(0f,1f))
+            val clipFade = SplitPreviewAudioPolicy.clipFadeFactor(
+                position, sourceStart, sourceEnd, fadeIn, fadeOut
+            )
             val clipGain=if(audioMuted)0f else (toolSettings.optInt("audio.clip_volume",100)/100f*audioNormalizationGain(selected.toString())*clipFade).coerceIn(0f,1f)
             if (continuousPlayer != null) {
                 runCatching { player.setVolume(0f, 0f) }
