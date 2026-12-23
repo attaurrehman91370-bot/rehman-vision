@@ -327,4 +327,35 @@ class AudioTimelinePlannerTest {
         assertTrue(lanes.isEmpty())
     }
 
+    @Test
+    fun contiguousSplitAudioUsesOneSourceAnchoredSpeedCurveDuration() {
+        val firstDuration = TransitionSpeedTimeline.outputDurationMs(0L, 1_000L, 1f, "Montage")
+        val secondDuration = TransitionSpeedTimeline.outputDurationMs(1_000L, 2_000L, 1f, "Montage")
+        val lane = AudioTimelinePlanner.groupContiguousSourceSegments(
+            listOf(
+                AudioTimelinePlanner.SplitSourceSegmentRequest(
+                    sourceGroupId = 7,
+                    sourceStartMs = 0L,
+                    sourceEndMs = 1_000L,
+                    timelineStartMs = 0L,
+                    outputDurationMs = firstDuration,
+                    playbackSpeed = 1f,
+                    speedCurve = "Montage"
+                ),
+                AudioTimelinePlanner.SplitSourceSegmentRequest(
+                    sourceGroupId = 7,
+                    sourceStartMs = 1_000L,
+                    sourceEndMs = 2_000L,
+                    timelineStartMs = firstDuration,
+                    outputDurationMs = secondDuration,
+                    playbackSpeed = 1f,
+                    speedCurve = "Montage"
+                )
+            )
+        ).single()
+        assertEquals(TransitionSpeedTimeline.outputDurationMs(0L, 2_000L, 1f, "Montage"), lane.outputDurationMs)
+        assertEquals(0L, lane.sourceStartMs)
+        assertEquals(2_000L, lane.sourceEndMs)
+    }
+
 }
