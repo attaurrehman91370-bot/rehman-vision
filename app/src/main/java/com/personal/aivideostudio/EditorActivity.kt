@@ -1677,6 +1677,7 @@ class EditorActivity : Activity() {
         val resultsScroll = ScrollView(this).apply { addView(results) }
         content.addView(resultsScroll, LinearLayout.LayoutParams(-1, dp(360)))
         lateinit var dialog: AlertDialog
+        lateinit var renderResults: () -> Unit
         fun renderCategories() {
             categoryRow.removeAllViews()
             val options = listOf(TransitionCatalog.Category("all", "All")) + TransitionCatalog.categories
@@ -1691,7 +1692,7 @@ class EditorActivity : Activity() {
                 }, LinearLayout.LayoutParams(-2, dp(42)).apply { setMargins(dp(2), 0, dp(2), 0) })
             }
         }
-        fun renderResults() {
+        renderResults = {
             results.removeAllViews()
             val matches = TransitionCatalog.search(search.text?.toString().orEmpty(), selectedCategory)
             matches.take(60).forEach { definition ->
