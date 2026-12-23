@@ -154,6 +154,22 @@ internal object TransitionVideoCompositionFactory {
     }
 }
 
+internal object TransitionCompositorMath {
+    fun alphaForInput(
+        inputId: Int,
+        presentationTimeUs: Long,
+        windows: List<TransitionTimelinePlanner.TransitionWindow>
+    ): Float {
+        if (inputId !in 0..1) return 0f
+        val timeMs = presentationTimeUs.coerceAtLeast(0L) / 1_000L
+        val window = windows.firstOrNull { timeMs >= it.startMs && timeMs < it.endMs }
+        if (inputId == 1) return 1f
+        if (window == null || window.durationMs <= 0L) return 1f
+        val progress = (timeMs - window.startMs).toFloat() / window.durationMs.toFloat()
+        return (1f - progress).coerceIn(0f, 1f)
+    }
+}
+
 @androidx.media3.common.util.UnstableApi
 internal class TransitionVideoCompositorSettings(
     private val windows: List<TransitionTimelinePlanner.TransitionWindow>
@@ -164,21 +180,8 @@ internal class TransitionVideoCompositorSettings(
     }
 
     override fun getOverlaySettings(inputId: Int, presentationTimeUs: Long): OverlaySettings {
-        val window = windows.firstOrNull {
-            val timeMs = presentationTimeUs.coerceAtLeast(0L) / 1_000L
-            timeMs >= it.startMs && timeMs < it.endMs
-        }
-        val timeMs = presentationTimeUs.coerceAtLeast(0L) / 1_000L
-        val progress = if (window == null || window.durationMs <= 0L) 1f
-            else ((timeMs - window.startMs).toFloat() / window.durationMs.toFloat()).coerceIn(0f, 1f)
-        return when (inputId) {
-            0 -> StaticOverlaySettings.Builder()
-                .setAlphaScale(if (window == null) 1f else 1f - progress)
-                .build()
-            1 -> StaticOverlaySettings.Builder()
-                .setAlphaScale(1f)
-                .build()
-            else -> StaticOverlaySettings.Builder().setAlphaScale(0f).build()
-        }
+        return StaticOverlaySettings.Builder()
+            .setAlphaScale(TransitionCompositorMath.alphaForInput(inputId, presentationTimeUs, windows))
+            .build()
     }
 }
