@@ -3663,8 +3663,16 @@ class EditorActivity : Activity() {
                         val outAlpha=if(fadeOut)((clipDurationMs-localMs).toFloat()/clipAnimationDuration).coerceIn(0f,1f)else 1f
                         val animationAlpha=minOf(inAlpha,outAlpha)
                         val baseAlpha=1f-values.opacity.coerceIn(0,100)/100f
-                        val flashInAlpha=if(transitionIn&&incomingName=="Flash"&&localMs<transitionInDuration)(1f-localMs.toFloat()/transitionInDuration).coerceIn(0f,1f)else 0f
-                        val flashOutAlpha=if(transitionOut&&outgoingName=="Flash"&&localMs>clipDurationMs-transitionOutDuration)(1f-(clipDurationMs-localMs).toFloat()/transitionOutDuration).coerceIn(0f,1f)else 0f
+                        val incomingIsFlash = TransitionCatalog.find(incomingName)?.familyId == "flash"
+                        val outgoingIsFlash = TransitionCatalog.find(outgoingName)?.familyId == "flash"
+                        val flashInProgress = (localMs.toFloat() / transitionInDuration.coerceAtLeast(1L)).coerceIn(0f, 1f)
+                        val flashOutProgress = ((localMs - (clipDurationMs - transitionOutDuration)).toFloat() / transitionOutDuration.coerceAtLeast(1L)).coerceIn(0f, 1f)
+                        val flashInAlpha = if (transitionIn && incomingIsFlash && localMs < transitionInDuration) {
+                            (1f - kotlin.math.abs(flashInProgress - 0.5f) * 2f).coerceIn(0f, 1f) * 0.9f
+                        } else 0f
+                        val flashOutAlpha = if (transitionOut && outgoingIsFlash && localMs > clipDurationMs - transitionOutDuration) {
+                            (1f - kotlin.math.abs(flashOutProgress - 0.5f) * 2f).coerceIn(0f, 1f) * 0.9f
+                        } else 0f
                         val transitionFlashAlpha=maxOf(flashInAlpha,flashOutAlpha)
                         // Fade, Slide, and Zoom are handled by the two-input compositor.
                         // Only Flash adds a timed full-frame bitmap overlay here.
@@ -4785,7 +4793,7 @@ class EditorActivity : Activity() {
                     surface.addView(it, FrameLayout.LayoutParams(-1, -1))
                 }
                 flash.bringToFront()
-                flash.alpha = if (progress in 0.42f..0.58f) 0.9f else 0f
+                flash.alpha = (1f - kotlin.math.abs(progress - 0.5f) * 2f).coerceIn(0f, 1f) * 0.9f
             } else {
                 transitionFlashOverlay?.alpha = 0f
             }
