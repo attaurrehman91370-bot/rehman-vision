@@ -64,8 +64,10 @@ Do not create or count the requested 400 transitions until the renderer is prove
 
 - Architecture audit: complete.
 - Internal scene-detection removal and clip-level Auto Motion refactor: committed separately on the active branch.
-- Transition schedule model: not implemented.
-- True overlapping transition export: not implemented.
-- True overlapping transition preview: not implemented.
+- Transition schedule model: implemented in `TransitionTimelinePlanner.kt`, with unit coverage for timing, clamping, and adjacent windows.
+- Isolated video-only Media3 composition prototype: added in `TransitionVideoCompositionFactory.kt`. It builds a main video sequence plus an aligned incoming-video sequence and applies a time-based alpha ramp through `VideoCompositorSettings`.
+- The prototype is not connected to `EditorActivity` and is not production export integration. It intentionally strips source audio from its video sequences; source-audio continuity, overlap/mixing, and sync still require a separate design and media-file verification.
+- True overlapping transition preview: not implemented. Preview/export parity is not established.
+- Prototype unit tests cover compositor alpha timing; CI validation is pending.
 - Device verification: not performed.
 - APK: not built.
