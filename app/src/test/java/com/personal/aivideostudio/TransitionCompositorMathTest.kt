@@ -26,7 +26,11 @@ class TransitionCompositorMathTest {
         assertEquals(0f, TransitionCompositorMath.alphaForInput(1, 5_000_000L, listOf(window)), 0f)
     }
 
-    @Test fun unknownInputIsHidden() {
-        assertEquals(0f, TransitionCompositorMath.alphaForInput(2, 4_500_000L, listOf(window)), 0f)
+    @Test fun independentVideoOverlayInputsRemainVisible() {
+        assertEquals(1f, TransitionCompositorMath.alphaForInput(2, 4_500_000L, listOf(window)), 0f)
+    }
+
+    @Test fun firstVideoOverlayRemainsVisibleWhenNoTransitionOverlayExists() {
+        assertEquals(1f, TransitionCompositorMath.alphaForInput(1, 0L, emptyList(), false), 0f)
     }
 }
