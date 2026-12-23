@@ -1,12 +1,12 @@
 package com.personal.aivideostudio
 
 /**
- * Pure timeline math for two-layer, video-only overlap transitions.
+ * Pure timeline math for two-layer video overlap transitions.
  *
  * The main sequence contains each clip's non-overlapped tail. A second sequence
  * contains the incoming head for each transition and is aligned by timelineStartMs.
- * Audio is deliberately not modelled here; export integration must preserve it
- * independently before this planner can be used in production.
+ * Audio timing is planned separately so embedded split audio and independent
+ * Music/Voiceover tracks are not shortened by the visual overlap.
  */
 internal object TransitionTimelinePlanner {
     data class ClipTiming(val durationMs: Long)
