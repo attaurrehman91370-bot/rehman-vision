@@ -4670,6 +4670,7 @@ class EditorActivity : Activity() {
                 if (hasContinuousSplitAudio) {
                     ensureSplitPreviewAudio(uri, clipTrimFor(index, mp.duration.toLong()).startMs.toLong())
                 } else {
+                    if (splitPreviewAudioPlayer != null) releaseSplitPreviewAudio()
                     applyClipAudioEffects(mp)
                 }
                 val duration = mp.duration.coerceAtLeast(1)
