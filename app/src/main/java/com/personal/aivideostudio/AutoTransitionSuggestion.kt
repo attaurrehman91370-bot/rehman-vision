@@ -1,19 +1,15 @@
 package com.personal.aivideostudio
 
 internal object AutoTransitionSuggestion {
-    /**
-     * Chooses a transition for every adjacent clip boundary.
-     * When measurements are unavailable or inconclusive, use a restrained
-     * Fade rather than leaving an undiscoverable empty boundary.
-     * The lightweight analyzer measures luminance and RGB difference only;
-     * it does not infer camera motion or subject scale, so it must not guess
-     * Slide or Zoom from unsupported signals.
-     */
-    /**
-     * Only return effects that have a distinct implementation in the current
-     * preview/export path. Unsupported names and legacy "None"/"Dissolve"
-     * values are safely represented as Fade rather than a misleading label.
-     */
+    data class VisualMetrics(
+        val luminanceDifference: Float,
+        val colorDifference: Float,
+        val horizontalChange: Float,
+        val verticalChange: Float,
+        val centerChange: Float,
+        val edgeChange: Float
+    )
+
     fun normalize(name: String?): String = when (name?.trim()?.lowercase()) {
         "fade" -> "Fade"
         "flash" -> "Flash"
@@ -22,21 +18,31 @@ internal object AutoTransitionSuggestion {
         else -> "Fade"
     }
 
-    fun suggest(luminanceDifference: Float, colorDifference: Float, variation: Int = 0): String {
-        val luminance = luminanceDifference.takeIf { it.isFinite() }?.coerceIn(0f, 1f) ?: 0f
-        val color = colorDifference.takeIf { it.isFinite() }?.coerceIn(0f, 1f) ?: 0f
+    /**
+     * A low-resolution spatial heuristic, not semantic scene understanding.
+     * Directional and center/edge change patterns provide limited evidence for
+     * Slide and Zoom. Ambiguous patterns deliberately fall back to Fade.
+     */
+    fun suggest(metrics: VisualMetrics): String {
+        val luma = safe(metrics.luminanceDifference)
+        val color = safe(metrics.colorDifference)
+        val horizontal = safe(metrics.horizontalChange)
+        val vertical = safe(metrics.verticalChange)
+        val center = safe(metrics.centerChange)
+        val edge = safe(metrics.edgeChange)
 
-        return when {
-            // A pronounced exposure/luminance jump benefits from a soft fade.
-            luminance >= 0.38f -> "Fade"
-            // Flash is reserved for very strong changes in both brightness
-            // and color, avoiding an aggressive flash on color-only changes.
-            luminance >= 0.28f && color >= 0.48f -> "Flash"
-            // Moderate overall visual change is better blended than pushed.
-            color >= 0.30f || luminance >= 0.18f -> "Fade"
-            // Similar or inconclusive frames still receive a subtle,
-            // broadly compatible transition instead of an empty boundary.
-            else -> "Fade"
+        if (luma >= 0.30f && color >= 0.42f) return "Flash"
+        if (luma >= 0.38f) return "Fade"
+
+        val directionalMax = maxOf(horizontal, vertical)
+        val directionalMin = minOf(horizontal, vertical)
+        if (directionalMax >= 0.24f && directionalMax >= directionalMin * 1.45f) {
+            return "Slide"
         }
+        if (center >= 0.24f && edge >= 0.12f && center >= edge * 1.5f) return "Zoom"
+        return "Fade"
     }
+
+    private fun safe(value: Float): Float =
+        value.takeIf { it.isFinite() }?.coerceIn(0f, 1f) ?: 0f
 }
