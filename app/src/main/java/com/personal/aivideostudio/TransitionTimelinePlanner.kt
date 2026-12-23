@@ -9,6 +9,8 @@ package com.personal.aivideostudio
  * independently before this planner can be used in production.
  */
 internal object TransitionTimelinePlanner {
+    const val MAX_CLIPS = 100
+
     data class ClipTiming(val durationMs: Long)
 
     data class TransitionRequest(
@@ -58,6 +60,7 @@ internal object TransitionTimelinePlanner {
         requests: List<TransitionRequest>,
         maxOverlapMs: Long = 3_000L
     ): Plan {
+        require(clips.size <= MAX_CLIPS) { "A maximum of $MAX_CLIPS clips is supported." }
         require(clips.all { it.durationMs > 0L }) { "Clip durations must be positive." }
         require(maxOverlapMs >= 0L) { "Maximum overlap cannot be negative." }
         if (clips.isEmpty()) {
