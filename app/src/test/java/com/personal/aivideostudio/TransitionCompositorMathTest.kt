@@ -1,0 +1,32 @@
+package com.personal.aivideostudio
+
+import org.junit.Assert.assertEquals
+import org.junit.Test
+
+class TransitionCompositorMathTest {
+    private val window = TransitionTimelinePlanner.TransitionWindow(
+        boundaryIndex = 0,
+        name = "Fade",
+        startMs = 4_000L,
+        endMs = 5_000L
+    )
+
+    @Test fun mainSequenceRemainsOpaque() {
+        assertEquals(1f, TransitionCompositorMath.alphaForInput(0, 4_500_000L, listOf(window)), 0f)
+    }
+
+    @Test fun incomingSequenceIsTransparentOutsideWindow() {
+        assertEquals(0f, TransitionCompositorMath.alphaForInput(1, 3_999_000L, listOf(window)), 0f)
+        assertEquals(0f, TransitionCompositorMath.alphaForInput(1, 5_000_000L, listOf(window)), 0f)
+    }
+
+    @Test fun incomingSequenceAlphaRampsAcrossWindow() {
+        assertEquals(0f, TransitionCompositorMath.alphaForInput(1, 4_000_000L, listOf(window)), 0f)
+        assertEquals(0.5f, TransitionCompositorMath.alphaForInput(1, 4_500_000L, listOf(window)), 0.0001f)
+        assertEquals(0.999f, TransitionCompositorMath.alphaForInput(1, 4_999_000L, listOf(window)), 0.0001f)
+    }
+
+    @Test fun unknownInputIsHidden() {
+        assertEquals(0f, TransitionCompositorMath.alphaForInput(2, 4_500_000L, listOf(window)), 0f)
+    }
+}
