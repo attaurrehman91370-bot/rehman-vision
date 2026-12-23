@@ -1,0 +1,127 @@
+package com.personal.aivideostudio
+
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+class TransitionTimelinePlannerTest {
+    @Test fun emptyTimelineProducesEmptyPlan() {
+        val plan = TransitionTimelinePlanner.plan(emptyList(), emptyList())
+        assertTrue(plan.mainSegments.isEmpty())
+        assertTrue(plan.overlaySegments.isEmpty())
+        assertEquals(0L, plan.totalDurationMs)
+    }
+
+    @Test fun noTransitionsPreservesSequentialDurations() {
+        val plan = TransitionTimelinePlanner.plan(
+            listOf(
+                TransitionTimelinePlanner.ClipTiming(1_000),
+                TransitionTimelinePlanner.ClipTiming(2_000)
+            ),
+            emptyList()
+        )
+        assertEquals(3_000L, plan.totalDurationMs)
+        assertEquals(listOf(0L, 1_000L), plan.clipTimelineStartsMs)
+        assertTrue(plan.overlaySegments.isEmpty())
+        assertEquals(0L, plan.mainSegments[1].sourceStartMs)
+        assertEquals(1_000L, plan.mainSegments[1].timelineStartMs)
+    }
+
+    @Test fun twoClipsCreateAlignedIncomingOverlayAndReduceDuration() {
+        val plan = TransitionTimelinePlanner.plan(
+            listOf(
+                TransitionTimelinePlanner.ClipTiming(5_000),
+                TransitionTimelinePlanner.ClipTiming(4_000)
+            ),
+            listOf(TransitionTimelinePlanner.TransitionRequest("Dissolve", 1_000))
+        )
+        assertEquals(8_000L, plan.totalDurationMs)
+        assertEquals(4_000L, plan.clipTimelineStartsMs[1])
+        assertEquals(4_000L, plan.mainSegments[1].sourceStartMs)
+        assertEquals(5_000L, plan.mainSegments[1].timelineStartMs)
+        assertEquals(0L, plan.overlaySegments.single().sourceStartMs)
+        assertEquals(4_000L, plan.overlaySegments.single().timelineStartMs)
+        assertEquals("Dissolve", plan.transitions.single().name)
+        assertEquals(1_000L, plan.transitions.single().durationMs)
+    }
+
+    @Test fun adjacentTransitionsDoNotOverlapInsideMiddleClip() {
+        val plan = TransitionTimelinePlanner.plan(
+            listOf(
+                TransitionTimelinePlanner.ClipTiming(4_000),
+                TransitionTimelinePlanner.ClipTiming(4_000),
+                TransitionTimelinePlanner.ClipTiming(4_000)
+            ),
+            listOf(
+                TransitionTimelinePlanner.TransitionRequest("Fade", 3_000),
+                TransitionTimelinePlanner.TransitionRequest("Slide", 3_000)
+            )
+        )
+        assertEquals(2_000L, plan.transitions[0].durationMs)
+        assertEquals(2_000L, plan.transitions[1].durationMs)
+        assertTrue(plan.transitions[0].endMs <= plan.transitions[1].startMs)
+        assertEquals(8_000L, plan.totalDurationMs)
+        assertEquals(2_000L, plan.mainSegments[1].sourceStartMs)
+        assertEquals(2_000L, plan.mainSegments[1].durationMs)
+    }
+
+    @Test fun shortClipsClampOverlapToHalfOfShortestAdjacentClip() {
+        val plan = TransitionTimelinePlanner.plan(
+            listOf(
+                TransitionTimelinePlanner.ClipTiming(900),
+                TransitionTimelinePlanner.ClipTiming(300)
+            ),
+            listOf(TransitionTimelinePlanner.TransitionRequest("Zoom", 5_000)),
+            maxOverlapMs = 3_000
+        )
+        assertEquals(150L, plan.transitions.single().durationMs)
+        assertEquals(1_050L, plan.totalDurationMs)
+    }
+
+    @Test fun negativeOrMissingTransitionDurationBecomesCut() {
+        val plan = TransitionTimelinePlanner.plan(
+            listOf(
+                TransitionTimelinePlanner.ClipTiming(1_000),
+                TransitionTimelinePlanner.ClipTiming(1_000)
+            ),
+            listOf(TransitionTimelinePlanner.TransitionRequest("Flash", -200))
+        )
+        assertTrue(plan.transitions.isEmpty())
+        assertTrue(plan.overlaySegments.isEmpty())
+        assertEquals(2_000L, plan.totalDurationMs)
+    }
+
+    @Test fun mixedClipDurationsKeepMainTrackAndCompositionDurationsEqual() {
+        val plan = TransitionTimelinePlanner.plan(
+            listOf(
+                TransitionTimelinePlanner.ClipTiming(1_200),
+                TransitionTimelinePlanner.ClipTiming(2_700),
+                TransitionTimelinePlanner.ClipTiming(800)
+            ),
+            listOf(
+                TransitionTimelinePlanner.TransitionRequest("Fade", 500),
+                TransitionTimelinePlanner.TransitionRequest("Flash", 400)
+            )
+        )
+        assertEquals(plan.totalDurationMs, plan.mainSegments.last().timelineEndMs)
+        assertEquals(3_800L, plan.totalDurationMs)
+        assertEquals(listOf(0L, 700L, 3_000L), plan.clipTimelineStartsMs)
+    }
+
+    @Test(expected = IllegalArgumentException::class)
+    fun rejectsZeroOrNegativeClipDuration() {
+        TransitionTimelinePlanner.plan(
+            listOf(TransitionTimelinePlanner.ClipTiming(0)),
+            emptyList()
+        )
+    }
+
+    @Test(expected = IllegalArgumentException::class)
+    fun rejectsNegativeMaximumOverlap() {
+        TransitionTimelinePlanner.plan(
+            listOf(TransitionTimelinePlanner.ClipTiming(1_000)),
+            emptyList(),
+            maxOverlapMs = -1
+        )
+    }
+}
