@@ -24,4 +24,20 @@ class SplitPreviewAudioPolicyTest {
         assertTrue(SplitPreviewAudioPolicy.needsResync(181L))
         assertTrue(SplitPreviewAudioPolicy.needsResync(-240L))
     }
+    @Test fun internalSplitDoesNotRestartTheSourceFadeInEnvelope() {
+        val gainAtSplit = SplitPreviewAudioPolicy.clipFadeFactor(
+            positionMs = 5_000L,
+            sourceStartMs = 1_000L,
+            sourceEndMs = 9_000L,
+            fadeInMs = 1_000L,
+            fadeOutMs = 1_000L
+        )
+        assertTrue(gainAtSplit == 1f)
+    }
+
+    @Test fun continuousSourceFadesOnlyAtItsActualTrimBoundaries() {
+        assertTrue(SplitPreviewAudioPolicy.clipFadeFactor(1_500L, 1_000L, 9_000L, 1_000L, 1_000L) == 0.5f)
+        assertTrue(SplitPreviewAudioPolicy.clipFadeFactor(8_500L, 1_000L, 9_000L, 1_000L, 1_000L) == 0.5f)
+    }
+
 }
