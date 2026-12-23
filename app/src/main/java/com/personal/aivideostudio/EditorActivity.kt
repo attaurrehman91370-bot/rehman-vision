@@ -177,7 +177,8 @@ class EditorActivity : Activity() {
     private var voicePlayer: MediaPlayer? = null
     private var voiceUri: String? = null
     private var audioTargetTrack = "Music"
-    private var flashOverlay: View? = null\n    private var transitionFlashOverlay: View? = null
+    private var flashOverlay: View? = null
+    private var transitionFlashOverlay: View? = null
     private var audioUri: String? = null
     private var audioStartMs = 0L
     private var voiceStartMs = 0L
@@ -3105,6 +3106,7 @@ class EditorActivity : Activity() {
         if(!::preview.isInitialized)return
         val target = canvasContainer ?: preview
         target.removeAllViews()
+        transitionFlashOverlay = null
         overlayVideoView?.stopPlayback();overlayVideoView=null
         previewOverlapVideoView?.stopPlayback();previewOverlapVideoView=null
         previewOverlapImageView=null
@@ -4878,7 +4880,8 @@ class EditorActivity : Activity() {
         previewOverlapIsSplit = false
         previewOverlapSplitSourceMs = 0L
         previewOverlapDurationMs = 0L
-        if (flashOverlay != null) flashOverlay?.alpha = 0f\n        transitionFlashOverlay?.alpha = 0f
+        if (flashOverlay != null) flashOverlay?.alpha = 0f
+        transitionFlashOverlay?.alpha = 0f
         timeLabel?.text = clock(playhead)
         timelineScrubber?.progress = playhead.coerceAtMost(Int.MAX_VALUE.toLong()).toInt()
         seekAudioPlayersToPlayhead()
