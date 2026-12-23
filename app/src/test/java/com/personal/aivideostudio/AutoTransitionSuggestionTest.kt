@@ -1,6 +1,6 @@
 package com.personal.aivideostudio
 
-import org.junit.Assert.assertEquals
+import org.junit.Assert.assertEquals\nimport org.junit.Assert.assertTrue
 import org.junit.Test
 
 class AutoTransitionSuggestionTest {
@@ -14,27 +14,27 @@ class AutoTransitionSuggestionTest {
     ) = AutoTransitionSuggestion.VisualMetrics(luma, color, horizontal, vertical, center, edge)
 
     @Test fun strongBrightnessAndColorChangeSuggestsFlash() {
-        assertEquals("Flash", AutoTransitionSuggestion.suggest(metrics(luma = 0.34f, color = 0.55f)))
+        assertEquals("flash", TransitionCatalog.find(AutoTransitionSuggestion.suggest(metrics(luma = 0.34f, color = 0.55f)))?.familyId)
     }
 
     @Test fun strongBrightnessChangeSuggestsFade() {
-        assertEquals("Fade", AutoTransitionSuggestion.suggest(metrics(luma = 0.48f, color = 0.10f)))
+        assertEquals("fade", TransitionCatalog.find(AutoTransitionSuggestion.suggest(metrics(luma = 0.48f, color = 0.10f)))?.familyId)
     }
 
     @Test fun dominantHorizontalChangeSuggestsSlide() {
-        assertEquals("Slide", AutoTransitionSuggestion.suggest(metrics(horizontal = 0.42f, vertical = 0.12f)))
+        assertEquals("slide_left", TransitionCatalog.find(AutoTransitionSuggestion.suggest(metrics(horizontal = 0.42f, vertical = 0.12f)))?.familyId)
     }
 
     @Test fun dominantVerticalChangeSuggestsSlide() {
-        assertEquals("Slide", AutoTransitionSuggestion.suggest(metrics(horizontal = 0.10f, vertical = 0.38f)))
+        assertEquals("slide_up", TransitionCatalog.find(AutoTransitionSuggestion.suggest(metrics(horizontal = 0.10f, vertical = 0.38f)))?.familyId)
     }
 
     @Test fun centerWeightedChangeSuggestsZoom() {
-        assertEquals("Zoom", AutoTransitionSuggestion.suggest(metrics(center = 0.42f, edge = 0.18f)))
+        assertEquals("cross_zoom", TransitionCatalog.find(AutoTransitionSuggestion.suggest(metrics(center = 0.42f, edge = 0.18f)))?.familyId)
     }
 
     @Test fun ambiguousOrSimilarFramesFallBackToFade() {
-        assertEquals("Fade", AutoTransitionSuggestion.suggest(metrics()))
+        assertEquals("fade", TransitionCatalog.find(AutoTransitionSuggestion.suggest(metrics()))?.familyId)
     }
 
     @Test fun invalidMetricsFallBackSafelyToFade() {
