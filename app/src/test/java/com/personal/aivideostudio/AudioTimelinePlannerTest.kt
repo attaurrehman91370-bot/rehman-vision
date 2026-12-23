@@ -1,0 +1,126 @@
+package com.personal.aivideostudio
+
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+class AudioTimelinePlannerTest {
+    @Test
+    fun emptyRequestsProduceEmptyAudioPlan() {
+        val plan = AudioTimelinePlanner.plan(emptyList(), totalDurationMs = 4_000L)
+        assertTrue(plan.lanes.isEmpty())
+        assertEquals(4_000L, plan.totalDurationMs)
+        assertEquals(0, plan.skippedSegmentCount)
+    }
+
+    @Test
+    fun alignsTrimmedClipAudioToVideoTimelineStart() {
+        val plan = AudioTimelinePlanner.plan(
+            listOf(
+                AudioTimelinePlanner.SegmentRequest(
+                    sourceStartMs = 2_000L,
+                    sourceEndMs = 7_000L,
+                    timelineStartMs = 3_500L,
+                    outputDurationMs = 5_000L
+                )
+            ),
+            totalDurationMs = 9_000L
+        )
+        val lane = plan.lanes.single()
+        assertEquals(2_000L, lane.sourceStartMs)
+        assertEquals(7_000L, lane.sourceEndMs)
+        assertEquals(3_500L, lane.timelineStartMs)
+        assertEquals(3_500L, lane.leadingSilenceMs)
+        assertEquals(8_500L, lane.timelineEndMs)
+    }
+
+    @Test
+    fun preservesOverlappingAudioLanesAcrossTransitionBoundary() {
+        val plan = AudioTimelinePlanner.plan(
+            listOf(
+                AudioTimelinePlanner.SegmentRequest(0L, 5_000L, 0L, 5_000L),
+                AudioTimelinePlanner.SegmentRequest(0L, 4_000L, 4_000L, 4_000L)
+            ),
+            totalDurationMs = 8_000L
+        )
+        assertEquals(2, plan.lanes.size)
+        assertEquals(5_000L, plan.lanes[0].timelineEndMs)
+        assertEquals(4_000L, plan.lanes[1].timelineStartMs)
+        assertEquals(1_000L, plan.lanes[1].timelineEndMs - plan.lanes[0].timelineStartMs - 4_000L)
+    }
+
+    @Test
+    fun keepsSplitSegmentsAsSeparateOrderedLanes() {
+        val plan = AudioTimelinePlanner.plan(
+            listOf(
+                AudioTimelinePlanner.SegmentRequest(0L, 2_000L, 0L, 2_000L),
+                AudioTimelinePlanner.SegmentRequest(2_000L, 5_000L, 2_000L, 3_000L)
+            ),
+            totalDurationMs = 5_000L
+        )
+        assertEquals(listOf(0L, 2_000L), plan.lanes.map { it.sourceStartMs })
+        assertEquals(listOf(0L, 2_000L), plan.lanes.map { it.timelineStartMs })
+        assertEquals(listOf(2_000L, 3_000L), plan.lanes.map { it.outputDurationMs })
+    }
+
+    @Test
+    fun carriesPlaybackSpeedWithoutChangingPlannedOutputDuration() {
+        val plan = AudioTimelinePlanner.plan(
+            listOf(
+                AudioTimelinePlanner.SegmentRequest(
+                    sourceStartMs = 1_000L,
+                    sourceEndMs = 5_000L,
+                    timelineStartMs = 500L,
+                    outputDurationMs = 2_000L,
+                    playbackSpeed = 2f
+                )
+            ),
+            totalDurationMs = 2_500L
+        )
+        assertEquals(2f, plan.lanes.single().playbackSpeed)
+        assertEquals(2_000L, plan.lanes.single().outputDurationMs)
+    }
+
+    @Test
+    fun omitsMutedAndSilentSourcesButCountsThem() {
+        val plan = AudioTimelinePlanner.plan(
+            listOf(
+                AudioTimelinePlanner.SegmentRequest(0L, 1_000L, 0L, 1_000L, hasAudio = false),
+                AudioTimelinePlanner.SegmentRequest(0L, 1_000L, 1_000L, 1_000L, muted = true),
+                AudioTimelinePlanner.SegmentRequest(0L, 1_000L, 2_000L, 1_000L)
+            ),
+            totalDurationMs = 3_000L
+        )
+        assertEquals(1, plan.lanes.size)
+        assertEquals(2, plan.skippedSegmentCount)
+        assertEquals(2_000L, plan.lanes.single().timelineStartMs)
+    }
+
+    @Test(expected = IllegalArgumentException::class)
+    fun rejectsAudioPastVideoEnd() {
+        AudioTimelinePlanner.plan(
+            listOf(AudioTimelinePlanner.SegmentRequest(0L, 2_000L, 1_000L, 2_000L)),
+            totalDurationMs = 2_500L
+        )
+    }
+
+    @Test(expected = IllegalArgumentException::class)
+    fun rejectsInvalidPlaybackSpeed() {
+        AudioTimelinePlanner.plan(
+            listOf(AudioTimelinePlanner.SegmentRequest(0L, 1_000L, 0L, 1_000L, Float.NaN)),
+            totalDurationMs = 1_000L
+        )
+    }
+
+    @Test(expected = IllegalArgumentException::class)
+    fun rejectsTimelineOverflow() {
+        AudioTimelinePlanner.plan(
+            listOf(
+                AudioTimelinePlanner.SegmentRequest(
+                    0L, 1L, Long.MAX_VALUE, 1L
+                )
+            ),
+            totalDurationMs = Long.MAX_VALUE
+        )
+    }
+}
