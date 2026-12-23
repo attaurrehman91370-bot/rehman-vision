@@ -4829,7 +4829,8 @@ class EditorActivity : Activity() {
                 splitSourceMs,
                 currentPreviewSourceEndMs,
                 playbackSpeed,
-                requested
+                requested,
+                toolSettings.optString("speed.speed_curve", "None")
             )
             if (overlap != null && sourcePositionMs >= overlap.transitionStartSourceMs) {
                 startPreviewSplitOverlap(currentUri, splitSourceMs, overlap.durationMs, transition?.optString("name", "Fade") ?: "Fade")
