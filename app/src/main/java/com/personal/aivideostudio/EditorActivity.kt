@@ -1649,7 +1649,7 @@ class EditorActivity : Activity() {
         openTool("Auto Transitions")
     }
 
-    private fun transitionFrame(uri: Uri, atEnd: Boolean): Bitmap? {
+    private fun transitionFrame(uri: Uri, atEnd: Boolean, atTimeMs: Long? = null): Bitmap? {
         val raw = uri.toString()
         val type = resolvedMediaMimeType(uri) ?: ""
         if (type.startsWith("image/")) {
@@ -1665,7 +1665,7 @@ class EditorActivity : Activity() {
         val trim = clipTrims[raw]
         val startMs = (trim?.startMs?.toLong() ?: 0L).coerceAtLeast(0L)
         val endMs = (trim?.endMs?.toLong()?.takeIf { it > startMs } ?: duration).coerceAtMost(duration)
-        val frameMs = if (atEnd) (endMs - 120L).coerceAtLeast(startMs) else (startMs + 120L).coerceAtMost(endMs - 1L)
+        val frameMs = atTimeMs?.coerceIn(startMs, (endMs - 1L).coerceAtLeast(startMs)) ?: if (atEnd) (endMs - 120L).coerceAtLeast(startMs) else (startMs + 120L).coerceAtMost(endMs - 1L)
         val retriever = MediaMetadataRetriever()
         return try {
             retriever.setDataSource(this, uri)
@@ -1735,17 +1735,47 @@ class EditorActivity : Activity() {
     private fun analyzeAndApplyAutoTransitions(regenerate: Boolean) {
         if (activeAutoTransitions) { announce("Auto Transitions is already running."); return }
         val mediaSnapshot = previewMediaUris.toList()
-        if (mediaSnapshot.size < 2) {
-            announce("Import at least two clips before applying transitions.")
+        if (mediaSnapshot.isEmpty()) {
+            announce("Import at least one clip before applying transitions.")
+            return
+        }
+        data class BoundaryTask(
+            val key: String,
+            val description: String,
+            val leftUri: Uri,
+            val rightUri: Uri,
+            val leftTimeMs: Long?,
+            val rightTimeMs: Long?,
+            val leftAtEnd: Boolean,
+            val rightAtEnd: Boolean
+        )
+        val tasks = ArrayList<BoundaryTask>()
+        mediaSnapshot.forEachIndexed { index, uri ->
+            if (index < mediaSnapshot.lastIndex) {
+                tasks.add(BoundaryTask(index.toString(), "Clip ${index + 1} to ${index + 2}", uri, mediaSnapshot[index + 1], null, null, true, false))
+            }
+            val raw = uri.toString()
+            if ((resolvedMediaMimeType(uri) ?: "").startsWith("video/")) {
+                val duration = mediaDurationMs(uri).toLong().coerceAtLeast(1L)
+                val trim = clipTrimFor(index, duration)
+                clipSplits[raw].orEmpty().filter { it > trim.startMs && it < trim.endMs }.distinct().sorted().forEach { splitMs ->
+                    val key = segmentTransitionKey(index, splitMs)
+                    tasks.add(BoundaryTask(key, "Clip ${index + 1} split at ${clock(splitMs)}", uri, uri,
+                        (splitMs - 120L).coerceAtLeast(trim.startMs), (splitMs + 120L).coerceAtMost(trim.endMs - 1L), false, false))
+                }
+            }
+        }
+        if (tasks.isEmpty()) {
+            announce("Add another clip or split a video clip before applying transitions.")
             return
         }
         activeAutoTransitions = true
-        announce(if (regenerate) "Regenerating transitions between adjacent clips." else "Comparing adjacent clip boundaries.")
+        announce(if (regenerate) "Regenerating transitions at every clip and split boundary." else "Analyzing every clip and split boundary.")
         val previous = runCatching { JSONObject(toolSettings.optJSONObject("edit.auto_transitions")?.toString() ?: "{}") }.getOrDefault(JSONObject())
         val durationMs = toolSettings.optInt("edit.auto_transition_duration", 500).coerceIn(100, 3000)
         val progress = ProgressDialog(this).apply {
-            setTitle("Clip Transitions")
-            setMessage("Comparing clip boundaries · 0%")
+            setTitle("Auto Transitions")
+            setMessage("Analyzing boundaries · 0%")
             setProgressStyle(ProgressDialog.STYLE_HORIZONTAL)
             max = 100
             this.progress = 0
@@ -1761,13 +1791,11 @@ class EditorActivity : Activity() {
                     val entry = previous.optJSONObject(key)
                     if (entry?.optString("source") == "manual") generated.put(key, JSONObject(entry.toString()))
                 }
-                val boundaryTotal = mediaSnapshot.size - 1
-                for (mediaIndex in 0 until boundaryTotal) {
-                    val key = mediaIndex.toString()
-                    if (generated.optJSONObject(key) == null) {
-                        val left = runCatching { transitionFrame(mediaSnapshot[mediaIndex], true) }.getOrNull()
+                tasks.forEachIndexed { taskIndex, task ->
+                    if (generated.optJSONObject(task.key) == null) {
+                        val left = runCatching { transitionFrame(task.leftUri, task.leftAtEnd, task.leftTimeMs) }.getOrNull()
                         val right = try {
-                            transitionFrame(mediaSnapshot[mediaIndex + 1], false)
+                            transitionFrame(task.rightUri, task.rightAtEnd, task.rightTimeMs)
                         } catch (error: Exception) {
                             left?.recycle()
                             null
@@ -1787,13 +1815,13 @@ class EditorActivity : Activity() {
                             result.put("centerChange", it.centerChange.toDouble())
                             result.put("edgeChange", it.edgeChange.toDouble())
                         }
-                        generated.put(key, result)
+                        generated.put(task.key, result)
                     }
-                    val overall = (((mediaIndex + 1f) / boundaryTotal) * 100f).toInt().coerceIn(0, 100)
+                    val overall = (((taskIndex + 1f) / tasks.size) * 100f).toInt().coerceIn(0, 100)
                     runOnUiThread {
                         if (progress.isShowing) {
                             progress.progress = overall
-                            progress.setMessage("Comparing clip boundaries · $overall%")
+                            progress.setMessage("Analyzing boundaries · $overall%")
                         }
                     }
                 }
@@ -1803,14 +1831,14 @@ class EditorActivity : Activity() {
                     saveSnapshot()
                     toolSettings.put("edit.auto_transitions", generated)
                     saveDraft()
-                    announce("Clip transition selection complete. $boundaryTotal boundaries were processed.")
+                    announce("Auto Transitions complete. ${tasks.size} clip and split boundaries processed. Manual choices were preserved.")
                     openTool("Auto Transitions")
                 }
             } catch (error: Exception) {
                 runOnUiThread {
                     activeAutoTransitions = false
                     if (progress.isShowing) progress.dismiss()
-                    if (!isFinishing && !isDestroyed) announce("Auto Transitions failed: " + (error.message ?: "clip boundary comparison error"))
+                    if (!isFinishing && !isDestroyed) announce("Auto Transitions failed: " + (error.message ?: "boundary comparison error"))
                 }
             }
         }.start()
