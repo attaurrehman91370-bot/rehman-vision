@@ -72,7 +72,6 @@ class TransitionTimelinePlannerTest {
             listOf(
                 TransitionTimelinePlanner.ClipTiming(2_000L),
                 TransitionTimelinePlanner.ClipTiming(2_000L),
-        assertEquals(listOf(TransitionCatalog.find("Fade")!!.name, TransitionCatalog.find("Zoom")!!.name), plan.transitions.map { it.name })
             ),
             listOf(
                 TransitionTimelinePlanner.TransitionRequest("Fade", 100L),
