@@ -4460,8 +4460,8 @@ class EditorActivity : Activity() {
             videoPlayer = null
             currentPreviewSourceStartMs = 0L
             currentPreviewSourceEndMs = mediaDurationMs(previewMediaUris[next])
-            imagePreviewBaseTime = playhead
-            imagePreviewStartedAt = android.os.SystemClock.elapsedRealtime()
+            imagePreviewBaseTime = currentClipTimelineStartMs
+            imagePreviewStartedAt = android.os.SystemClock.elapsedRealtime() - previewOverlapDurationMs
         }
         overlayVideoView = null
         previewOverlapImageView = null
@@ -4492,7 +4492,7 @@ class EditorActivity : Activity() {
             announce("Preview finished. Press Play to replay from the beginning.")
             return
         }
-        if (overlayVideoView != null && previewOverlapNextIndex == next) {
+        if ((overlayVideoView != null || previewOverlapImageView != null) && previewOverlapNextIndex == next) {
             promotePreviewOverlap(next)
             return
         }
