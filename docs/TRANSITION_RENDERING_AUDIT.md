@@ -12,7 +12,7 @@ Media3: `1.11.2`
 - Auto analysis samples bounded 512px frames and an 8×8 visual metric grid. It recommends a catalog profile from luminance, color, horizontal/vertical, and center/edge change. Ambiguous or unavailable analysis falls back to Fade. This is a low-resolution visual heuristic, not semantic scene understanding.
 - Per-boundary transition names and durations are stored independently. Manual changes affect only the selected boundary, and regeneration preserves entries whose source is manual.
 - Preview and export call the same catalog transform evaluator. The dual-decoder overlap preview is currently enabled only on Android 14+; Android 12/13 retain the sequential preview fallback.
-- A dedicated white flash overlay is created in the transition preview for the Flash family. The export compositor currently renders the Flash profile's alpha curve but does not yet add the matching white flash overlay, so Flash preview/export parity remains open.
+- A dedicated white flash overlay is created in preview and export for the Flash family. Export bitmap selection resolves catalog profile names through `TransitionCatalog.find(...).familyId`, so entries such as `Flash · Balanced` receive the white overlay rather than the generic opacity bitmap. The white pulse uses the same centered triangular curve in preview and export.
 - Export overlap windows shorten the visual timeline and do not extend audio lanes.
 - For a manually split source video with embedded audio, export coalesces contiguous split ranges from the same imported source into one continuous audio-only Media3 sequence. Transition-adjusted starts of later video segments are not applied to the audio source ranges, avoiding duplicated/skipped audio samples in the export lane.
 - The coalesced audio lane rebuilds its fade envelope across the complete source range, avoiding a fade-out at an internal split. If continuous embedded audio outlasts the overlap-shortened video, export appends a lossless PNG still of the final visual frame for the calculated audio tail. Independent Music and Voiceover timing is not extended by this visual hold.
@@ -25,13 +25,13 @@ Media3: `1.11.2`
 - Compositor tests cover catalog transform parity, alpha timing, directional movement, zoom scaling, Flash alpha, hidden intervals, and unrelated inputs.
 - Timeline tests cover empty/single/multiple clips, overlap bounds, short clips, adjacent windows, mixed durations, 100+ clips, invalid durations, and time-conversion overflow.
 - Audio planner and envelope tests cover coalescing, source continuity, speed-adjusted durations, and fades only at the true source boundaries.
-- Current code is not considered CI-validated until Unit Tests and Android Lint both pass on the latest branch head.
+- Unit Tests and Android Lint both passed on commit `d1ed3a53f39efd969428b36c537d0018a6fb9c38` (workflow run #955). The subsequent Flash bitmap-selection correction in `e79bcc026ccdb483910034805d581fd9e6a97cd2` still requires a fresh CI run.
 
 ## Remaining work
 
 - Split-video preview now routes embedded source audio through one continuous audio-only MediaPlayer for the entire imported source. Both the outgoing and incoming split VideoViews are muted, the audio player is not restarted at split boundaries, and it is synchronized to the video clock with bounded drift correction. Pause/resume, source seeking, playback speed, clip fades/volume, mute, source changes, decoder errors, and Activity cleanup are handled. Unit tests cover the routing policy and drift threshold. Actual handset timing and audio-quality verification remain pending.
 - Android 12/13 still use sequential preview, so preview/export parity is not established across all supported Android versions.
-- Flash white-overlay export parity remains open.
+- Flash white-overlay export parity is implemented; the catalog-family bitmap-selection regression was corrected in commit `e79bcc026ccdb483910034805d581fd9e6a97cd2`. Re-run CI on this commit before treating the correction as validated.
 - Device-level playback, rendered transition appearance, audio continuity/sync, low-memory behaviour, and final export need handset verification when the user is ready. Emulator tests remain intentionally skipped.
 - Variable speed curves and duration-changing audio processors need additional timeline modelling and rendered-media checks.
 
@@ -40,7 +40,7 @@ Media3: `1.11.2`
 - Catalog and category/search implementation: committed, automated validation pending.
 - Production overlap export: implemented, rendered-file/device validation pending.
 - Continuous split embedded-audio export: implemented and unit-tested; actual rendered-media sync verification pending.
-- Split preview audio continuity: not complete.
-- Full preview/export parity: not complete.
+- Split preview audio continuity: implemented and unit-tested; actual handset sync and media-format compatibility checks remain pending.
+- Full preview/export parity: not complete across all supported Android versions because Android 12/13 still use sequential preview; Android 14+ use overlapping dual-decoder preview.
 - Device validation: deferred by user.
 - APK: not built.
