@@ -4357,7 +4357,7 @@ class EditorActivity : Activity() {
             when (previewOverlapName) {
                 "Slide" -> {
                     incoming.alpha = 1f
-                    incoming.translationX = (target.width.coerceAtLeast(1)).toFloat() * (1f - progress)
+                    incoming.translationX = ((canvasContainer ?: preview).width.coerceAtLeast(1)).toFloat() * (1f - progress)
                     outgoing?.alpha = 1f
                 }
                 "Zoom" -> {
