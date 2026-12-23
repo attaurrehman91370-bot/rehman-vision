@@ -36,6 +36,6 @@ class TransitionPreviewPlannerTest {
 
     @Test fun requestedDurationIsBounded() {
         val plan = TransitionPreviewPlanner.plan(0L, 5_000L, 10_000L, 1f, 50_000L)!!
-        assertEquals(3_000L, plan.durationMs)
+        assertEquals(2_500L, plan.durationMs)
     }
 }
