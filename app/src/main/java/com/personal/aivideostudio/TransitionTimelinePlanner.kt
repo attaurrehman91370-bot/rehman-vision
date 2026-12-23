@@ -79,10 +79,10 @@ internal object TransitionTimelinePlanner {
         clips.forEachIndexed { index, clip ->
             clipStarts.add(clipStart)
             if (index < overlaps.size) {
-                clipStart += clip.durationMs - overlaps[index]
+                clipStart = checkedAdd(clipStart, clip.durationMs - overlaps[index])
             }
         }
-        val totalDuration = clipStart + clips.last().durationMs
+        val totalDuration = checkedAdd(clipStart, clips.last().durationMs)
 
         val mainSegments = ArrayList<MainTrackSegment>(clips.size)
         var mainCursor = 0L
@@ -95,7 +95,7 @@ internal object TransitionTimelinePlanner {
                 timelineStartMs = mainCursor
             )
             mainSegments.add(segment)
-            mainCursor = segment.timelineEndMs
+            mainCursor = checkedAdd(mainCursor, segment.durationMs)
         }
 
         val overlays = ArrayList<OverlaySegment>()
@@ -117,7 +117,7 @@ internal object TransitionTimelinePlanner {
                         boundaryIndex = boundary,
                         name = requests.getOrNull(boundary)?.name?.takeIf { it.isNotBlank() } ?: "Fade",
                         startMs = start,
-                        endMs = start + overlap
+                        endMs = checkedAdd(start, overlap)
                     )
                 )
             }
@@ -129,5 +129,12 @@ internal object TransitionTimelinePlanner {
         }
 
         return Plan(mainSegments, overlays, windows, clipStarts, totalDuration)
+    }
+
+    private fun checkedAdd(left: Long, right: Long): Long {
+        require(left >= 0L && right >= 0L && left <= Long.MAX_VALUE - right) {
+            "The combined timeline duration exceeds the supported time range."
+        }
+        return left + right
     }
 }
