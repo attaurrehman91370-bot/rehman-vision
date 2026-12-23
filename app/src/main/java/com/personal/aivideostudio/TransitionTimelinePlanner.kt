@@ -53,7 +53,9 @@ internal object TransitionTimelinePlanner {
         val overlaySegments: List<OverlaySegment>,
         val transitions: List<TransitionWindow>,
         val clipTimelineStartsMs: List<Long>,
-        val totalDurationMs: Long
+        val totalDurationMs: Long,
+        /** Boundaries where even a 1 ms overlap cannot fit within both clips and the configured limit. */
+        val untransitionableBoundaryIndices: List<Int>
     )
 
     fun plan(
@@ -64,19 +66,22 @@ internal object TransitionTimelinePlanner {
         require(clips.all { it.durationMs > 0L }) { "Clip durations must be positive." }
         require(maxOverlapMs >= 0L) { "Maximum overlap cannot be negative." }
         if (clips.isEmpty()) {
-            return Plan(emptyList(), emptyList(), emptyList(), emptyList(), 0L)
+            return Plan(emptyList(), emptyList(), emptyList(), emptyList(), 0L, emptyList())
         }
 
+        val untransitionableBoundaries = ArrayList<Int>()
         val overlaps = List((clips.size - 1).coerceAtLeast(0)) { boundary ->
             val requested = requests.getOrNull(boundary)?.durationMs
                 ?.takeIf { it > 0L }
                 ?: DEFAULT_AUTO_TRANSITION_DURATION_MS
-            minOf(
+            val overlap = minOf(
                 requested,
                 maxOverlapMs,
                 clips[boundary].durationMs / 2L,
                 clips[boundary + 1].durationMs / 2L
             )
+            if (overlap == 0L) untransitionableBoundaries.add(boundary)
+            overlap
         }
 
         val clipStarts = ArrayList<Long>(clips.size)
@@ -133,7 +138,7 @@ internal object TransitionTimelinePlanner {
             "Transition windows overlap."
         }
 
-        return Plan(mainSegments, overlays, windows, clipStarts, totalDuration)
+        return Plan(mainSegments, overlays, windows, clipStarts, totalDuration, untransitionableBoundaries)
     }
 
     /** Converts non-negative millisecond values to Media3 microseconds without overflow. */
@@ -152,6 +157,7 @@ internal object TransitionTimelinePlanner {
         "zoom" -> "Zoom"
         else -> DEFAULT_AUTO_TRANSITION_NAME
     }
+
     private fun checkedAdd(left: Long, right: Long): Long {
         require(left >= 0L && right >= 0L && left <= Long.MAX_VALUE - right) {
             "The combined timeline duration exceeds the supported time range."
