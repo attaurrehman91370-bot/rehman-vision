@@ -11,19 +11,19 @@ class TransitionCompositorMathTest {
         endMs = 5_000L
     )
 
-    @Test fun mainSequenceRemainsOpaque() {
-        assertEquals(1f, TransitionCompositorMath.alphaForInput(0, 4_500_000L, listOf(window)), 0f)
+    @Test fun mainSequenceFadesOutAsTopLayerDuringTransition() {
+        assertEquals(1f, TransitionCompositorMath.alphaForInput(0, 3_999_000L, listOf(window)), 0f)
+        assertEquals(1f, TransitionCompositorMath.alphaForInput(0, 4_000_000L, listOf(window)), 0f)
+        assertEquals(0.5f, TransitionCompositorMath.alphaForInput(0, 4_500_000L, listOf(window)), 0.0001f)
+        assertEquals(0.001f, TransitionCompositorMath.alphaForInput(0, 4_999_000L, listOf(window)), 0.0001f)
+        assertEquals(1f, TransitionCompositorMath.alphaForInput(0, 5_000_000L, listOf(window)), 0f)
     }
 
-    @Test fun incomingSequenceIsTransparentOutsideWindow() {
-        assertEquals(0f, TransitionCompositorMath.alphaForInput(1, 3_999_000L, listOf(window)), 0f)
-        assertEquals(0f, TransitionCompositorMath.alphaForInput(1, 5_000_000L, listOf(window)), 0f)
-    }
-
-    @Test fun incomingSequenceAlphaRampsAcrossWindow() {
-        assertEquals(0f, TransitionCompositorMath.alphaForInput(1, 4_000_000L, listOf(window)), 0f)
-        assertEquals(0.5f, TransitionCompositorMath.alphaForInput(1, 4_500_000L, listOf(window)), 0.0001f)
-        assertEquals(0.999f, TransitionCompositorMath.alphaForInput(1, 4_999_000L, listOf(window)), 0.0001f)
+    @Test fun incomingSequenceRemainsOpaqueUnderFadingMainLayer() {
+        assertEquals(1f, TransitionCompositorMath.alphaForInput(1, 3_999_000L, listOf(window)), 0f)
+        assertEquals(1f, TransitionCompositorMath.alphaForInput(1, 4_000_000L, listOf(window)), 0f)
+        assertEquals(1f, TransitionCompositorMath.alphaForInput(1, 4_500_000L, listOf(window)), 0f)
+        assertEquals(1f, TransitionCompositorMath.alphaForInput(1, 5_000_000L, listOf(window)), 0f)
     }
 
     @Test fun unknownInputIsHidden() {
