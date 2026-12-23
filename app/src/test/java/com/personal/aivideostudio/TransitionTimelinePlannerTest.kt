@@ -245,4 +245,22 @@ class TransitionTimelinePlannerTest {
         assertEquals(2_000L, plan.totalDurationMs)
     }
 
+
+    @Test fun manualSplitBoundaryDoesNotCreateTransitionButImportedClipBoundaryDoes() {
+        val plan = TransitionTimelinePlanner.plan(
+            listOf(
+                TransitionTimelinePlanner.ClipTiming(1_000L),
+                TransitionTimelinePlanner.ClipTiming(1_000L, transitionFromPrevious = false),
+                TransitionTimelinePlanner.ClipTiming(1_000L, transitionFromPrevious = true)
+            ),
+            emptyList()
+        )
+
+        assertEquals(listOf(1), plan.transitions.map { it.boundaryIndex })
+        assertEquals(1, plan.overlaySegments.size)
+        assertEquals(500L, plan.transitions.single().durationMs)
+        assertTrue(plan.untransitionableBoundaryIndices.isEmpty())
+        assertEquals(2_500L, plan.totalDurationMs)
+    }
+
 }
