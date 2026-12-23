@@ -4599,13 +4599,20 @@ class EditorActivity : Activity() {
 
     private fun applyPreviewPlaybackSpeed(player: MediaPlayer?, sourcePositionMs: Long) {
         if (player == null) return
-        runCatching { player.playbackParams = PlaybackParams().setSpeed(previewPlaybackSpeedAt(sourcePositionMs)) }
+        val targetSpeed = previewPlaybackSpeedAt(sourcePositionMs)
+        runCatching {
+            val currentSpeed = player.playbackParams.speed
+            if (!currentSpeed.isFinite() || kotlin.math.abs(currentSpeed - targetSpeed) > 0.001f) {
+                player.playbackParams = PlaybackParams().setSpeed(targetSpeed)
+            }
+        }
     }
 
     private fun previewOutputElapsedMs(sourceStartMs: Long, sourcePositionMs: Long): Long {
-        if (sourcePositionMs <= sourceStartMs) return 0L
+        val boundedEnd = sourcePositionMs.coerceAtMost(currentPreviewSourceEndMs)
+        if (boundedEnd <= sourceStartMs) return 0L
         return TransitionSpeedTimeline.outputDurationMs(
-            sourceStartMs, sourcePositionMs, playbackSpeed, toolSettings.optString("speed.speed_curve", "None")
+            sourceStartMs, boundedEnd, playbackSpeed, toolSettings.optString("speed.speed_curve", "None")
         )
     }
 
