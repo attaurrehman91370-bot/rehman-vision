@@ -3316,10 +3316,12 @@ class EditorActivity : Activity() {
                 val outgoingTransition=transitionMap.optJSONObject(outgoingKey)
                 val hasOutgoingBoundary = segmentIndex == boundaries.size - 2 && mediaIndex < mediaSources.lastIndex
                 val hasIncomingBoundary = segmentIndex == 0 && mediaIndex > 0
-                val outgoingRawName=outgoingTransition?.optString("name","Fade") ?: if(hasOutgoingBoundary && transitionClip==mediaIndex) legacyTransitionName else if(hasOutgoingBoundary) "Fade" else "None"
-                val incomingRawName=incomingTransition?.optString("name","Fade") ?: if(hasIncomingBoundary && transitionClip+1==mediaIndex) legacyTransitionName else if(hasIncomingBoundary) "Fade" else "None"
-                val outgoingName=if(outgoingTransition!=null || hasOutgoingBoundary) AutoTransitionSuggestion.normalize(outgoingRawName) else "None"
-                val incomingName=if(incomingTransition!=null || hasIncomingBoundary) AutoTransitionSuggestion.normalize(incomingRawName) else "None"
+                val hasOutgoingSegmentBoundary = segmentIndex < boundaries.size - 2
+                val hasIncomingSegmentBoundary = segmentIndex > 0
+                val outgoingRawName=outgoingTransition?.optString("name","Fade") ?: if(hasOutgoingBoundary && transitionClip==mediaIndex) legacyTransitionName else if(hasOutgoingBoundary || hasOutgoingSegmentBoundary) "Fade" else "None"
+                val incomingRawName=incomingTransition?.optString("name","Fade") ?: if(hasIncomingBoundary && transitionClip+1==mediaIndex) legacyTransitionName else if(hasIncomingBoundary || hasIncomingSegmentBoundary) "Fade" else "None"
+                val outgoingName=if(outgoingTransition!=null || hasOutgoingBoundary || hasOutgoingSegmentBoundary) AutoTransitionSuggestion.normalize(outgoingRawName) else "None"
+                val incomingName=if(incomingTransition!=null || hasIncomingBoundary || hasIncomingSegmentBoundary) AutoTransitionSuggestion.normalize(incomingRawName) else "None"
                 val transitionOut=outgoingName!="None"
                 val transitionIn=incomingName!="None"
                 val transitionInDuration=(incomingTransition?.optLong("durationMs",legacyTransitionDuration)?:legacyTransitionDuration).coerceIn(100L,3000L)
