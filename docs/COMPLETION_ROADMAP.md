@@ -13,6 +13,16 @@ This is the single source of truth for remaining implementation. A checkbox may 
 - [ ] Make small changes; run focused tests and Android Lint after each meaningful change.
 - [ ] Do not count manual user testing as development work or claim device verification before it occurs.
 
+## 0.1 App-wide memory and hardware efficiency
+- [ ] Apply mandatory rules in docs/MEMORY_EFFICIENCY_POLICY.md to every system and every new feature.
+- [ ] Audit decoded bitmap/frame allocations, native codec buffers, audio buffers, caches, and concurrent jobs across the app.
+- [ ] Add device-aware working-resolution and bounded cache/buffer budgets.
+- [ ] Make media processing streaming/incremental; use disk-backed intermediates where appropriate.
+- [ ] Add low-memory callbacks, cache eviction, cancellation, deterministic cleanup, and recoverable failure handling.
+- [ ] Verify hardware codec capability checks and stable fallback; do not force software codecs without evidence they reduce total device load.
+- [ ] Profile peak memory, CPU, heat, and export stability on representative low-memory Android devices.
+- [ ] Verify 1,001+ clips and long media projects without an artificial clip-count cap or unbounded in-memory accumulation.
+
 ## 1. Baseline and code audit
 - [x] Auto Reframe implementation and tracker tests exist.
 - [x] Auto Motion has six categories with 150 parameterized profiles each.
@@ -32,7 +42,7 @@ This is the single source of truth for remaining implementation. A checkbox may 
 - [ ] Correct trim, split, delete, duplicate, replace, reorder, and freeze-frame behaviour.
 - [ ] Correct clip-boundary handling with no unintended gaps or duplicated frames.
 - [ ] Preserve original aspect ratio; no stretching or unintended cropping.
-- [ ] Support long projects and 100+ clips with bounded memory and temporary-file cleanup.
+- [ ] Support long projects and 1,001+ clips with bounded memory, streaming processing, and temporary-file cleanup.
 - [ ] Progress, cancellation, interruption recovery, and useful error messages.
 - [ ] Preview and export use the same edit state and time mapping.
 
