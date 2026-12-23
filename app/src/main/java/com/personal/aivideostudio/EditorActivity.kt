@@ -316,7 +316,10 @@ class EditorActivity : Activity() {
                 }
                 val sourcePositionMs = video.currentPosition.toLong()
                 applyPreviewPlaybackSpeed(videoPlayer, sourcePositionMs)
-                applyPreviewPlaybackSpeed(previewOverlapPlayer, previewOverlapPlayer?.currentPosition?.toLong() ?: sourcePositionMs)
+                val incomingSourcePosition = runCatching {
+                    previewOverlapPlayer?.currentPosition?.toLong()
+                }.getOrNull() ?: sourcePositionMs
+                applyPreviewPlaybackSpeed(previewOverlapPlayer, incomingSourcePosition)
                 val clipElapsedMs = previewOutputElapsedMs(currentPreviewSourceStartMs, sourcePositionMs)
                 playhead = currentClipTimelineStartMs + clipElapsedMs
                 syncSplitPreviewAudioToVideo(sourcePositionMs)
