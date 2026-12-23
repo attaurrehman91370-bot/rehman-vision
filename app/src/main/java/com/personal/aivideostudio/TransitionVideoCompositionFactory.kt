@@ -22,11 +22,40 @@ internal object TransitionVideoCompositionFactory {
         plan: TransitionTimelinePlanner.Plan
     ): Composition {
         require(plan.mainSegments.isNotEmpty()) { "At least one clip is required." }
+        require(clipUris.size == plan.clipTimelineStartsMs.size) {
+            "The clip URI list must match the clips used to create the transition plan."
+        }
+        require(clipUris.all { it != Uri.EMPTY }) { "Every clip must have a valid media URI." }
         require(plan.mainSegments.all { it.clipIndex in clipUris.indices }) {
             "The transition plan references a missing clip."
         }
         require(plan.overlaySegments.all { it.clipIndex in clipUris.indices }) {
             "The transition overlay references a missing clip."
+        }
+        require(plan.mainSegments.first().timelineStartMs == 0L) {
+            "The main sequence must start at timeline zero."
+        }
+        require(plan.mainSegments.zipWithNext().all { (left, right) ->
+            left.timelineEndMs == right.timelineStartMs
+        } && plan.mainSegments.last().timelineEndMs == plan.totalDurationMs) {
+            "Main sequence segments must be contiguous and match the planned duration."
+        }
+        require(plan.overlaySegments.size == plan.transitions.size) {
+            "Each overlay segment must have exactly one transition window."
+        }
+        require(plan.overlaySegments.zip(plan.transitions).all { (overlay, window) ->
+            overlay.clipIndex == window.boundaryIndex + 1 &&
+                overlay.timelineStartMs == window.startMs &&
+                overlay.timelineEndMs == window.endMs &&
+                overlay.timelineStartMs >= 0L &&
+                overlay.timelineEndMs <= plan.totalDurationMs
+        }) {
+            "Transition overlay segments must match valid transition windows."
+        }
+        require(plan.overlaySegments.zipWithNext().all { (left, right) ->
+            left.timelineEndMs <= right.timelineStartMs
+        }) {
+            "Transition overlay windows must not overlap."
         }
 
         val mainBuilder = EditedMediaItemSequence.Builder(setOf(C.TRACK_TYPE_VIDEO))
