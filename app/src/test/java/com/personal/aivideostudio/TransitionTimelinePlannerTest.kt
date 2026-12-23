@@ -217,7 +217,7 @@ class TransitionTimelinePlannerTest {
         val plan = TransitionTimelinePlanner.plan(
             listOf(
                 TransitionTimelinePlanner.ClipTiming(1L),
-                TransitionTimelinePlanner.ClipTiming(1L),
+                TransitionTimelinePlanner.ClipTiming(1_000L),
                 TransitionTimelinePlanner.ClipTiming(1_000L)
             ),
             emptyList()
@@ -226,7 +226,7 @@ class TransitionTimelinePlannerTest {
         assertEquals(listOf(0), plan.untransitionableBoundaryIndices)
         assertEquals(listOf(1), plan.transitions.map { it.boundaryIndex })
         assertEquals(1, plan.overlaySegments.size)
-        assertEquals(1_001L, plan.totalDurationMs)
+        assertEquals(1_501L, plan.totalDurationMs)
     }
 
     @Test fun zeroMaximumOverlapReportsEveryBoundaryAsUntransitionable() {
