@@ -23,7 +23,7 @@ This is the single source of truth for remaining implementation. A checkbox may 
 - [x] Latest recorded CI run 51241245078: Unit Tests and Android Lint succeeded.
 - [ ] Recheck current branch head and latest CI before further implementation.
 - [ ] Audit all renderer paths for preview/export parity and identify inactive or placeholder controls.
-- [ ] Confirm cancelled Auto Scene Detection / narration planner / Whisper remnants are absent.
+- [x] Removed internal scene-change detection from this app; `SceneChangeDetector` and its tests are deleted. No narration planner or Whisper files remain in the repository tree.
 
 ## 2. Core media and video pipeline
 - [ ] Multi-image and multi-video project composition.
@@ -56,7 +56,7 @@ This is the single source of truth for remaining implementation. A checkbox may 
 - [ ] Verify tracking stability, missed detections, frame sampling, and cancellation.
 - [ ] Verify Auto Reframe preview/export parity.
 - [ ] Verify Auto Motion per-scene preview/export parity and no motion discontinuities.
-- [ ] Wire Smart scene classification to actual scene-specific animation and FX selection/application.
+- [ ] Wire Smart per-clip visual classification to actual clip-specific animation and FX selection/application.
 
 ## 5. Animations
 - [x] Catalog currently contains 250 named presets.
@@ -78,6 +78,8 @@ This is the single source of truth for remaining implementation. A checkbox may 
 - [ ] Tests cover unique IDs, category counts, parameter diversity, renderer mapping, and persistence.
 
 ## 7. Transitions and Auto Transition
+- [x] Removed internal scene scanning. Auto Motion now selects one motion profile per imported clip; Auto Transition compares adjacent clip boundaries only.
+- [x] Audited Media3 1.11.2 transition APIs and documented the export/preview constraints in `docs/TRANSITION_RENDERING_AUDIT.md`.
 - [ ] Implement at least 400 genuinely distinct parameterized transitions.
 - [ ] Categorize transitions and expose searchable/selectable choices.
 - [ ] Implement transition rendering rather than labels that reuse the same renderer.
@@ -131,7 +133,7 @@ This is the single source of truth for remaining implementation. A checkbox may 
 - [ ] Only after all gates pass and the user authorizes it: build the upgrade-compatible APK.
 
 ## Current next implementation priority
-1. Complete a renderer audit for the Effects panel and export path.
-2. Build the real categorized Effects engine with preview/apply/reset and preview/export parity.
-3. Then connect Smart scene classification to real scene-specific effects and animations.
-4. Implement the 400-transition renderer and Auto Transition selector.
+1. Prototype a Media3 multi-sequence transition schedule for Transformer export using time-based `VideoCompositorSettings` and aligned gaps.
+2. Prototype matching `CompositionPlayer` preview with `MultipleInputVideoGraph.Factory`; verify seeking, audio continuity, and low-memory behaviour before adopting it.
+3. Compare preview and export frames, then choose a safe fallback if multi-sequence preview remains unstable.
+4. Build the 400-transition catalog only after real transition rendering is proven; do not inflate counts with aliases.
