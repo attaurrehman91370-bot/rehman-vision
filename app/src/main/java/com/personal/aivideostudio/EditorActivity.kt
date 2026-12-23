@@ -1665,7 +1665,7 @@ class EditorActivity : Activity() {
         }
         val search = EditText(this).apply {
             hint = "Search 400 transitions"
-            singleLine = true
+            setSingleLine(true)
             inputType = InputType.TYPE_CLASS_TEXT
             contentDescription = "Search transition catalog"
         }
@@ -1727,8 +1727,10 @@ class EditorActivity : Activity() {
         val transitions = toolSettings.optJSONObject("edit.auto_transitions") ?: JSONObject()
         saveSnapshot()
         val existing = transitions.optJSONObject(boundaryKey) ?: JSONObject()
-        val normalizedName = AutoTransitionSuggestion.normalize(name)\n        val definition = TransitionCatalog.find(normalizedName)
-        existing.put("name", normalizedName)\n        definition?.let { existing.put("transitionId", it.id).put("categoryId", it.categoryId) }
+        val normalizedName = AutoTransitionSuggestion.normalize(name)
+        val definition = TransitionCatalog.find(normalizedName)
+        existing.put("name", normalizedName)
+        definition?.let { existing.put("transitionId", it.id).put("categoryId", it.categoryId) }
         existing.put("durationMs", toolSettings.optInt("edit.auto_transition_duration.$boundaryKey", existing.optInt("durationMs", toolSettings.optInt("edit.auto_transition_duration", 250))).coerceIn(50, 3000))
         existing.put("source", "manual")
         transitions.put(boundaryKey, existing)
