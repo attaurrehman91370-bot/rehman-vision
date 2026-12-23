@@ -81,7 +81,7 @@ class TransitionTimelinePlannerTest {
         )
 
         assertEquals(listOf(100L, 400L), plan.transitions.map { it.durationMs })
-        assertEquals(listOf("Fade", "Zoom"), plan.transitions.map { it.name })
+        assertEquals(listOf(TransitionCatalog.find("Fade")!!.name, TransitionCatalog.find("Zoom")!!.name), plan.transitions.map { it.name })
         assertEquals(listOf(0L, 1_900L, 3_500L), plan.clipTimelineStartsMs)
         assertEquals(5_500L, plan.totalDurationMs)
     }
