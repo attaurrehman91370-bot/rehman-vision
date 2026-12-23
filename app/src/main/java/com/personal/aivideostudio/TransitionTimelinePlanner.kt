@@ -120,9 +120,7 @@ internal object TransitionTimelinePlanner {
                 windows.add(
                     TransitionWindow(
                         boundaryIndex = boundary,
-                        name = requests.getOrNull(boundary)?.name
-                            ?.takeIf { it.isNotBlank() && !it.equals("None", ignoreCase = true) }
-                            ?: DEFAULT_AUTO_TRANSITION_NAME,
+                        name = normalizeTransitionName(requests.getOrNull(boundary)?.name),
                         startMs = start,
                         endMs = checkedAdd(start, overlap)
                     )
@@ -138,6 +136,13 @@ internal object TransitionTimelinePlanner {
         return Plan(mainSegments, overlays, windows, clipStarts, totalDuration)
     }
 
+    private fun normalizeTransitionName(name: String?): String = when (name?.trim()?.lowercase()) {
+        "fade" -> "Fade"
+        "flash" -> "Flash"
+        "slide" -> "Slide"
+        "zoom" -> "Zoom"
+        else -> DEFAULT_AUTO_TRANSITION_NAME
+    }
     private fun checkedAdd(left: Long, right: Long): Long {
         require(left >= 0L && right >= 0L && left <= Long.MAX_VALUE - right) {
             "The combined timeline duration exceeds the supported time range."
