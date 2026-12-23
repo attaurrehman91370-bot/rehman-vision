@@ -3866,6 +3866,7 @@ class EditorActivity : Activity() {
             splitAudioTailMs
         )
         val sequences = transitionVideoLanes.sequences.toMutableList()
+        var skippedContinuousSilenceRemoval = false
         continuousSplitAudioLanes.forEach { lane ->
             val source = transitionVideoSources[lane.firstSegmentIndex]
             val audioMedia = MediaItem.Builder().setUri(source.uri).setClippingConfiguration(
@@ -3880,7 +3881,11 @@ class EditorActivity : Activity() {
             // Rebuild the source-audio envelope for the complete coalesced range.
             // Reusing the first split segment's fade processor would fade out at that
             // internal split boundary and could create an audible dip before later samples.
-            val continuousAudioEffects = source.audioEffects
+            val effectSelection = ContinuousSourceAudioEffectPolicy.preserveVideoTimeline(source.audioEffects)
+            if (effectSelection.skippedEffectNames.isNotEmpty()) {
+                skippedContinuousSilenceRemoval = true
+            }
+            val continuousAudioEffects = effectSelection.processors
                 .filterNot { it is FadeEnvelopeProcessor }
                 .toMutableList()
             val continuousFadeInMs = (toolSettings.optInt("audio.fade_in", 0) * 1_000L).coerceAtLeast(0L)
@@ -3905,6 +3910,9 @@ class EditorActivity : Activity() {
                 if (lane.timelineStartMs > 0L) EditedMediaItemSequence.Builder(silence).addItem(audioItem).build()
                 else EditedMediaItemSequence.Builder(audioItem).build()
             )
+        }
+        if (skippedContinuousSilenceRemoval) {
+            announce("Silence Remover was skipped on continuous split-video audio to preserve audio and video synchronization.")
         }
         overlayUri?.let { raw ->
             val overlay = Uri.parse(raw)
