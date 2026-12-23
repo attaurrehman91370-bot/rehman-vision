@@ -161,12 +161,12 @@ class TransitionTimelinePlannerTest {
 
         val plan = TransitionTimelinePlanner.plan(clips, requests)
 
-        assertEquals(900_100L, plan.totalDurationMs)
+        assertEquals(901_000L, plan.totalDurationMs)
         assertEquals(1_001, plan.mainSegments.size)
         assertEquals(1_000, plan.overlaySegments.size)
         assertEquals(1_000, plan.transitions.size)
         assertEquals(900L, plan.clipTimelineStartsMs[1])
-        assertEquals(899_100L, plan.clipTimelineStartsMs.last())
+        assertEquals(900_000L, plan.clipTimelineStartsMs.last())
         assertEquals(plan.totalDurationMs, plan.mainSegments.last().timelineEndMs)
     }
 
