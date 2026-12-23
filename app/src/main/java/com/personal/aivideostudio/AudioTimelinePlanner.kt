@@ -209,7 +209,9 @@ internal object AudioTimelinePlanner {
                 sourceStartMs = first.sourceStartMs,
                 sourceEndMs = sourceEnd,
                 timelineStartMs = laneTimelineStart,
-                outputDurationMs = outputDuration,
+                outputDurationMs = TransitionSpeedTimeline.outputDurationMs(
+                    first.sourceStartMs, sourceEnd, first.playbackSpeed, first.speedCurve
+                ),
                 playbackSpeed = first.playbackSpeed,
                 speedCurve = first.speedCurve
             )
