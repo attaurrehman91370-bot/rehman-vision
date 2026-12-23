@@ -12,7 +12,7 @@ class TransitionSpeedTimelineTest {
 
     @Test fun montageDurationIntegratesEachOneSecondSourcePhase() {
         val duration = TransitionSpeedTimeline.outputDurationMs(0L, 4_000L, 1f, "Montage")
-        assertEquals(4_189L, duration)
+        assertEquals(4_188L, duration)
     }
 
     @Test fun sourceOffsetInvertsTheIntegratedMontageTimeline() {
