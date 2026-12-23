@@ -3439,10 +3439,7 @@ class EditorActivity : Activity() {
                         val animationRotation=when { animationIn=="Rotate"&&localMs<clipAnimationDuration -> -24f*inIntensity*(1f-inProgress); animationOut=="Rotate"&&localMs>clipDurationMs-clipAnimationDuration -> 24f*outIntensity*(1f-outProgress); animationCombo=="Rotate" -> -18f*comboIntensity*(1f-inProgress); else -> 0f }
                         var transitionScale=1f
                         val shakeOffset = if (fxPreset == "Shake") kotlin.math.sin(localMs / 38f) * 0.025f else 0f
-                        if(incomingName=="Slide"&&transitionIn&&localMs<transitionInDuration)slideOffset+=(1f-localMs.toFloat()/transitionInDuration).coerceIn(0f,1f)*0.45f
-                        if(outgoingName=="Slide"&&transitionOut&&localMs>clipDurationMs-transitionOutDuration)slideOffset-=(1f-(clipDurationMs-localMs).toFloat()/transitionOutDuration).coerceIn(0f,1f)*0.45f
-                        if(incomingName=="Zoom"&&transitionIn&&localMs<transitionInDuration)transitionScale=0.65f+0.35f*(localMs.toFloat()/transitionInDuration).coerceIn(0f,1f)
-                        if(outgoingName=="Zoom"&&transitionOut&&localMs>clipDurationMs-transitionOutDuration)transitionScale=0.65f+0.35f*((clipDurationMs-localMs).toFloat()/transitionOutDuration).coerceIn(0f,1f)
+                        // Slide and Zoom are rendered by the two-input compositor so preview/export use one transition curve.
                         val transform=toolSettings.optString("edit.transform","None")
                         val motionProgress=AutoMotionProfile.progressAtSourceTime(segmentStart+localMs,clipStart,motionClipDurationMs)
                         val motion=AutoMotionProfile.evaluate(motionStyle,motionProgress,motionIntensity)
