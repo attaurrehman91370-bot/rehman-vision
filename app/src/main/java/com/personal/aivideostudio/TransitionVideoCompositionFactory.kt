@@ -132,8 +132,13 @@ internal object TransitionVideoCompositionFactory {
 
     private fun outputToSourceMs(source: SourceSegment, outputMs: Long): Long {
         if (!source.isVideo || outputMs <= 0L) return 0L
-        return ((outputMs.toDouble() * (source.sourceEndMs - source.sourceStartMs).toDouble()) /
-            source.durationMs.toDouble()).toLong().coerceAtLeast(0L)
+        return TransitionSpeedTimeline.sourceOffsetMsForOutputMs(
+            source.sourceStartMs,
+            source.sourceEndMs,
+            source.playbackSpeed,
+            source.speedCurve,
+            outputMs
+        )
     }
 
     private fun videoItem(
