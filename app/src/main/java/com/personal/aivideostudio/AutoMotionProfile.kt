@@ -88,7 +88,7 @@ internal object AutoMotionProfile {
             else -> 0
         }
         val family = (durationClass + motionClass + categoryBias + sceneIndex) % 8
-        val variation = ((sceneDurationMs / 1700L).toInt() + (motionScore * 10f).toInt() + sceneIndex) % 5
+        val variation = Math.floorMod((sceneDurationMs / 1700L).toInt() + (motionScore * 19f).toInt() + sceneIndex, variations.size)
         return available[family * variations.size + variation.coerceIn(0, variations.lastIndex)]
     }
 
