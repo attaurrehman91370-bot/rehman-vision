@@ -3625,6 +3625,9 @@ class EditorActivity : Activity() {
                 lastVisual.uri
             }
         } else null
+        // Keep the original transition-composed project duration for independent
+        // Music/Voiceover mapping. Only the visual composition is extended for embedded audio.
+        val independentAudioTimelineDurationMs = transitionPlan.totalDurationMs
         // Extend the visual timeline with a still of the final frame, never by cutting
         // the continuous source-audio lane at an internal transition overlap.
         videoTotalDurationMs = transitionPlan.totalDurationMs + splitAudioTailMs
@@ -3678,8 +3681,8 @@ class EditorActivity : Activity() {
             }
         }
         fun buildAudioSequence(rawUri: String, looping: Boolean, startOffsetMs: Long): EditedMediaItemSequence {
-            val offsetMs = startOffsetMs.coerceIn(0L, videoTotalDurationMs.coerceAtLeast(0L))
-            val remainingDurationMs = (videoTotalDurationMs - offsetMs).coerceAtLeast(1L)
+            val offsetMs = startOffsetMs.coerceIn(0L, independentAudioTimelineDurationMs.coerceAtLeast(0L))
+            val remainingDurationMs = (independentAudioTimelineDurationMs - offsetMs).coerceAtLeast(1L)
             val sourceDurationMs = mediaDurationMs(Uri.parse(rawUri)).toLong().coerceAtLeast(1L)
             val trackDurationMs = if (looping) remainingDurationMs else minOf(sourceDurationMs,remainingDurationMs).coerceAtLeast(1L)
             val splitKey = "audio:" + rawUri
