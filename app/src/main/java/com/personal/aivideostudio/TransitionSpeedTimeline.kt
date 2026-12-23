@@ -66,7 +66,7 @@ internal object TransitionSpeedTimeline {
             val nextBoundary = if (cursor > Long.MAX_VALUE - step) sourceEndMs else cursor + step
             val end = minOf(sourceEndMs, nextBoundary)
             val speed = (baseSpeed.coerceIn(0.2f, 8f) * factorAt(cursor, curve)).coerceIn(0.2f, 8f)
-            outputMs += (end - cursor).toDouble() / speed.toDouble()
+            outputMs += ((end - cursor).toDouble() / speed.toDouble()).roundToLong().toDouble()
             cursor = end
         }
         return outputMs.roundToLong().coerceAtLeast(1L)
@@ -78,24 +78,24 @@ internal object TransitionSpeedTimeline {
         boundarySourceMs: Long,
         baseSpeed: Float,
         curve: String,
-        outputDurationMs: Long
+        requestedOutputDurationMs: Long
     ): Long {
         require(lowerSourceBoundMs >= 0L && boundarySourceMs > lowerSourceBoundMs) {
             "Source boundary range must be positive and non-negative."
         }
-        require(outputDurationMs > 0L) { "Output duration must be positive." }
+        require(requestedOutputDurationMs > 0L) { "Output duration must be positive." }
         val available = outputDurationMs(lowerSourceBoundMs, boundarySourceMs, baseSpeed, curve)
-        if (available <= outputDurationMs) return boundarySourceMs - lowerSourceBoundMs
+        if (available <= requestedOutputDurationMs) return boundarySourceMs - lowerSourceBoundMs
         var low = lowerSourceBoundMs
         var high = boundarySourceMs
         while (low < high) {
             val middle = low + (high - low) / 2L
             val candidateDuration = outputDurationMs(middle, boundarySourceMs, baseSpeed, curve)
-            if (candidateDuration > outputDurationMs) low = middle + 1L else high = middle
+            if (candidateDuration > requestedOutputDurationMs) low = middle + 1L else high = middle
         }
         val candidates = listOf(low, (low - 1L).coerceAtLeast(lowerSourceBoundMs))
         val bestStart = candidates.minBy { candidate ->
-            kotlin.math.abs(outputDurationMs(candidate, boundarySourceMs, baseSpeed, curve) - outputDurationMs)
+            kotlin.math.abs(outputDurationMs(candidate, boundarySourceMs, baseSpeed, curve) - requestedOutputDurationMs)
         }
         return boundarySourceMs - bestStart
     }
@@ -124,7 +124,7 @@ internal object TransitionSpeedTimeline {
             val end = minOf(sourceEndMs, nextBoundary)
             val speed = (baseSpeed.coerceIn(0.2f, 8f) * factorAt(cursor, curve)).coerceIn(0.2f, 8f)
             val sourceSpan = end - cursor
-            val outputSpan = sourceSpan.toDouble() / speed.toDouble()
+            val outputSpan = (sourceSpan.toDouble() / speed.toDouble()).roundToLong().toDouble()
             if (remainingOutput <= outputSpan) {
                 val sourceDelta = (remainingOutput * speed.toDouble()).roundToLong()
                 return (cursor - sourceStartMs + sourceDelta).coerceIn(0L, sourceEndMs - sourceStartMs)
