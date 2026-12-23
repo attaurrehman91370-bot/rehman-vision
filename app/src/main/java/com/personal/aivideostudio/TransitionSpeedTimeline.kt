@@ -1,6 +1,5 @@
 package com.personal.aivideostudio
 
-import kotlin.math.floor
 import kotlin.math.roundToLong
 
 /**
@@ -42,7 +41,10 @@ internal object TransitionSpeedTimeline {
             "Source time values cannot be negative."
         }
         val absoluteUs = checkedAddUs(sourceStartMs, relativeTimeUs)
-        val nextBoundaryUs = (absoluteUs / 1_000_000L + 1L) * 1_000_000L
+        val phase = absoluteUs / 1_000_000L
+        require(phase < Long.MAX_VALUE / 1_000_000L) { "Next speed change exceeds the supported range." }
+        val nextBoundaryUs = (phase + 1L) * 1_000_000L
+        require(relativeTimeUs < Long.MAX_VALUE) { "Relative source time exceeds the supported range." }
         return (nextBoundaryUs - sourceStartMs * 1_000L).coerceAtLeast(relativeTimeUs + 1L)
     }
 
@@ -59,7 +61,9 @@ internal object TransitionSpeedTimeline {
         var cursor = sourceStartMs
         var outputMs = 0.0
         while (cursor < sourceEndMs) {
-            val nextBoundary = checkedAdd((cursor / PHASE_DURATION_MS + 1L) * PHASE_DURATION_MS, 0L)
+            val remainder = cursor % PHASE_DURATION_MS
+            val step = PHASE_DURATION_MS - remainder
+            val nextBoundary = if (cursor > Long.MAX_VALUE - step) sourceEndMs else cursor + step
             val end = minOf(sourceEndMs, nextBoundary)
             val speed = (baseSpeed.coerceIn(0.2f, 8f) * factorAt(cursor, curve)).coerceIn(0.2f, 8f)
             outputMs += (end - cursor).toDouble() / speed.toDouble()
@@ -86,7 +90,9 @@ internal object TransitionSpeedTimeline {
         var cursor = sourceStartMs
         var remainingOutput = outputOffsetMs.toDouble()
         while (cursor < sourceEndMs) {
-            val nextBoundary = (cursor / PHASE_DURATION_MS + 1L) * PHASE_DURATION_MS
+            val remainder = cursor % PHASE_DURATION_MS
+            val step = PHASE_DURATION_MS - remainder
+            val nextBoundary = if (cursor > Long.MAX_VALUE - step) sourceEndMs else cursor + step
             val end = minOf(sourceEndMs, nextBoundary)
             val speed = (baseSpeed.coerceIn(0.2f, 8f) * factorAt(cursor, curve)).coerceIn(0.2f, 8f)
             val sourceSpan = end - cursor
