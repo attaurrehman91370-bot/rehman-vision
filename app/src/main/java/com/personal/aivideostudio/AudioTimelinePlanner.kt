@@ -220,6 +220,24 @@ internal object AudioTimelinePlanner {
         return lanes
     }
 
+    /**
+     * Returns the visual hold required to keep the final frame visible until all
+     * continuous split-source audio lanes have finished.
+     */
+    fun requiredVideoTailDurationMs(
+        videoDurationMs: Long,
+        lanes: List<ContinuousSourceAudioLane>
+    ): Long {
+        require(videoDurationMs >= 0L) { "Video duration cannot be negative." }
+        val audioEndMs = lanes.maxOfOrNull { lane ->
+            require(lane.timelineStartMs >= 0L && lane.outputDurationMs >= 0L) {
+                "Audio lane timeline values cannot be negative."
+            }
+            checkedAdd(lane.timelineStartMs, lane.outputDurationMs)
+        } ?: return 0L
+        return (audioEndMs - videoDurationMs).coerceAtLeast(0L)
+    }
+
     private fun checkedAdd(left: Long, right: Long): Long {
         require(left >= 0L && right >= 0L && left <= Long.MAX_VALUE - right) {
             "The combined audio timeline duration exceeds the supported time range."
