@@ -43,7 +43,7 @@ class TransitionTimelinePlannerTest {
         assertEquals(5_000L, plan.mainSegments[1].timelineStartMs)
         assertEquals(0L, plan.overlaySegments.single().sourceStartMs)
         assertEquals(4_000L, plan.overlaySegments.single().timelineStartMs)
-        assertEquals("Fade", plan.transitions.single().name)
+        assertEquals(TransitionCatalog.find("Dissolve")!!.name, plan.transitions.single().name)
         assertEquals(1_000L, plan.transitions.single().durationMs)
     }
 
@@ -72,7 +72,7 @@ class TransitionTimelinePlannerTest {
             listOf(
                 TransitionTimelinePlanner.ClipTiming(2_000L),
                 TransitionTimelinePlanner.ClipTiming(2_000L),
-                TransitionTimelinePlanner.ClipTiming(2_000L)
+        assertEquals(listOf(TransitionCatalog.find("Fade")!!.name, TransitionCatalog.find("Zoom")!!.name), plan.transitions.map { it.name })
             ),
             listOf(
                 TransitionTimelinePlanner.TransitionRequest("Fade", 100L),
