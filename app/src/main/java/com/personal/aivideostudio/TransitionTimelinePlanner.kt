@@ -45,7 +45,7 @@ internal object TransitionTimelinePlanner {
         val durationMs: Long get() = endMs - startMs
     }
 
-    const val DEFAULT_AUTO_TRANSITION_DURATION_MS = 500L
+    const val DEFAULT_AUTO_TRANSITION_DURATION_MS = 250L
     const val DEFAULT_AUTO_TRANSITION_NAME = "Fade"
 
     data class Plan(
