@@ -1760,8 +1760,9 @@ class EditorActivity : Activity() {
                 val trim = clipTrimFor(index, duration)
                 clipSplits[raw].orEmpty().filter { it > trim.startMs && it < trim.endMs }.distinct().sorted().forEach { splitMs ->
                     val key = segmentTransitionKey(index, splitMs)
+                    val splitTimeMs = splitMs.toLong()
                     tasks.add(BoundaryTask(key, "Clip ${index + 1} split at ${clock(splitMs)}", uri, uri,
-                        (splitMs - 120L).coerceAtLeast(trim.startMs), (splitMs + 120L).coerceAtMost(trim.endMs - 1L), false, false))
+                        (splitTimeMs - 120L).coerceAtLeast(trim.startMs.toLong()), (splitTimeMs + 120L).coerceAtMost(trim.endMs.toLong() - 1L), false, false))
                 }
             }
         }
