@@ -22,6 +22,7 @@ import androidx.media3.common.audio.AudioProcessor
 internal object TransitionVideoCompositionFactory {
     data class SourceSegment(
         val uri: Uri,
+        val sourceGroupId: Int,
         val isVideo: Boolean,
         val sourceStartMs: Long,
         val sourceEndMs: Long,
