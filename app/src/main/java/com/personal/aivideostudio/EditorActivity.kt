@@ -177,6 +177,8 @@ class EditorActivity : Activity() {
     private var splitPreviewAudioUri: String? = null
     private var splitPreviewAudioPrepared = false
     private var splitPreviewAudioPendingSeekMs = 0L
+    private var splitPreviewAudioSourceStartMs = 0L
+    private var splitPreviewAudioSourceEndMs = 0L
     private var audioPlayer: MediaPlayer? = null
     private var voicePlayer: MediaPlayer? = null
     private var voiceUri: String? = null
@@ -1399,18 +1401,23 @@ class EditorActivity : Activity() {
         val selected=previewMediaUris.getOrNull(currentPreviewIndex)
         val player=videoPlayer
         if(selected!=null && player!=null && (resolvedMediaMimeType(selected)?: "").startsWith("video/") && hasAudioTrack(selected)){
-            val position=runCatching{player.currentPosition.toLong()}.getOrDefault(currentPreviewSourceStartMs)
-            val clipDuration=(currentPreviewSourceEndMs-currentPreviewSourceStartMs).coerceAtLeast(1L)
-            val elapsed=(position-currentPreviewSourceStartMs).coerceAtLeast(0L)
+            val continuousPlayer = splitPreviewAudioPlayer?.takeIf { splitPreviewAudioUri == selected.toString() }
+            val position = if (continuousPlayer != null) {
+                runCatching { continuousPlayer.currentPosition.toLong() }.getOrDefault(splitPreviewAudioSourceStartMs)
+            } else {
+                runCatching { player.currentPosition.toLong() }.getOrDefault(currentPreviewSourceStartMs)
+            }
+            val sourceStart = if (continuousPlayer != null) splitPreviewAudioSourceStartMs else currentPreviewSourceStartMs
+            val sourceEnd = if (continuousPlayer != null) splitPreviewAudioSourceEndMs else currentPreviewSourceEndMs
+            val clipDuration=(sourceEnd-sourceStart).coerceAtLeast(1L)
+            val elapsed=(position-sourceStart).coerceAtLeast(0L)
             var clipFade=1f
             if(fadeIn>0L && elapsed<fadeIn)clipFade=(elapsed.toFloat()/fadeIn).coerceIn(0f,1f)
             if(fadeOut>0L && elapsed>clipDuration-fadeOut)clipFade=minOf(clipFade,((clipDuration-elapsed).toFloat()/fadeOut).coerceIn(0f,1f))
             val clipGain=if(audioMuted)0f else (toolSettings.optInt("audio.clip_volume",100)/100f*audioNormalizationGain(selected.toString())*clipFade).coerceIn(0f,1f)
-            if (splitPreviewAudioPlayer === player) {
-                runCatching { player.setVolume(clipGain, clipGain) }
-            } else if (splitPreviewAudioPlayer != null) {
+            if (continuousPlayer != null) {
                 runCatching { player.setVolume(0f, 0f) }
-                splitPreviewAudioPlayer?.let { runCatching { it.setVolume(clipGain, clipGain) } }
+                runCatching { continuousPlayer.setVolume(clipGain, clipGain) }
             } else {
                 runCatching { player.setVolume(clipGain, clipGain) }
             }
@@ -1434,6 +1441,8 @@ class EditorActivity : Activity() {
         splitPreviewAudioUri = null
         splitPreviewAudioPrepared = false
         splitPreviewAudioPendingSeekMs = 0L
+        splitPreviewAudioSourceStartMs = 0L
+        splitPreviewAudioSourceEndMs = 0L
     }
 
     private fun hasSplitEmbeddedAudio(uri: Uri): Boolean =
@@ -1447,9 +1456,14 @@ class EditorActivity : Activity() {
             return
         }
         if (splitPreviewAudioUri == uri.toString() && splitPreviewAudioPlayer != null) {
-            if (splitPreviewAudioPrepared && !previewPlaying) {
+            if (!previewPlaying) {
+                val trim = clipTrimFor(currentPreviewIndex)
+                splitPreviewAudioSourceStartMs = trim.startMs.toLong()
+                splitPreviewAudioSourceEndMs = trim.endMs.toLong()
                 splitPreviewAudioPendingSeekMs = startAtMs.coerceAtLeast(0L)
-                runCatching { splitPreviewAudioPlayer?.seekTo(splitPreviewAudioPendingSeekMs.coerceAtMost(Int.MAX_VALUE.toLong()).toInt()) }
+                if (splitPreviewAudioPrepared) {
+                    runCatching { splitPreviewAudioPlayer?.seekTo(splitPreviewAudioPendingSeekMs.coerceAtMost(Int.MAX_VALUE.toLong()).toInt()) }
+                }
             }
             return
         }
@@ -1458,6 +1472,9 @@ class EditorActivity : Activity() {
         splitPreviewAudioPlayer = player
         splitPreviewAudioUri = uri.toString()
         splitPreviewAudioPendingSeekMs = startAtMs.coerceAtLeast(0L)
+        val sourceTrim = clipTrimFor(currentPreviewIndex)
+        splitPreviewAudioSourceStartMs = sourceTrim.startMs.toLong()
+        splitPreviewAudioSourceEndMs = sourceTrim.endMs.toLong()
         runCatching {
             player.setAudioAttributes(
                 android.media.AudioAttributes.Builder()
@@ -5003,6 +5020,7 @@ class EditorActivity : Activity() {
             if (!incomingHasSplitAudio) previewOverlapPlayer?.let { applyClipAudioEffects(it) }
             ensureSplitPreviewAudio(previewMediaUris[next], trim.startMs.toLong())
         } else {
+            if (splitPreviewAudioPlayer != null) releaseSplitPreviewAudio()
             videoView = null
             imagePreviewView = incomingImage
             videoPlayer = null
