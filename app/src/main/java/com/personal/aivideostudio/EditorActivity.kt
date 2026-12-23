@@ -1437,7 +1437,9 @@ class EditorActivity : Activity() {
     }
 
     private fun hasSplitEmbeddedAudio(uri: Uri): Boolean =
-        clipSplits[uri.toString()].orEmpty().isNotEmpty() && hasAudioTrack(uri)
+        SplitPreviewAudioPolicy.useContinuousSourceAudio(
+            hasAudioTrack(uri), clipSplits[uri.toString()].orEmpty().size
+        )
 
     private fun ensureSplitPreviewAudio(uri: Uri, startAtMs: Long) {
         if (!hasSplitEmbeddedAudio(uri)) {
@@ -1496,7 +1498,7 @@ class EditorActivity : Activity() {
             player.playbackParams = PlaybackParams().setSpeed(playbackSpeed.coerceIn(0.2f, 8f))
             if (previewPlaying && videoView?.isPlaying == true && !player.isPlaying) player.start()
             val drift = player.currentPosition.toLong() - sourcePositionMs
-            if (kotlin.math.abs(drift) > 180L) {
+            if (SplitPreviewAudioPolicy.needsResync(drift)) {
                 player.seekTo(sourcePositionMs.coerceIn(0L, (player.duration - 1).coerceAtLeast(0).toLong()).toInt())
             }
             val gain = if (audioMuted) 0f else (toolSettings.optInt("audio.clip_volume", 100) / 100f * audioNormalizationGain(splitPreviewAudioUri)).coerceIn(0f, 1f)
@@ -4661,7 +4663,7 @@ class EditorActivity : Activity() {
                 mp.isLooping = false
                 videoPlayer = mp
                 val hasContinuousSplitAudio = hasSplitEmbeddedAudio(uri)
-                mp.setVolume(if (hasContinuousSplitAudio || audioMuted) 0f else 1f, if (hasContinuousSplitAudio || audioMuted) 0f else 1f)
+                mp.setVolume(if (SplitPreviewAudioPolicy.muteVideoPlayer(hasContinuousSplitAudio, audioMuted)) 0f else 1f, if (SplitPreviewAudioPolicy.muteVideoPlayer(hasContinuousSplitAudio, audioMuted)) 0f else 1f)
                 if (hasContinuousSplitAudio) {
                     ensureSplitPreviewAudio(uri, clipTrimFor(index, mp.duration.toLong()).startMs.toLong())
                 } else {
@@ -4975,7 +4977,7 @@ class EditorActivity : Activity() {
             currentPreviewSourceStartMs = trim.startMs.toLong()
             currentPreviewSourceEndMs = trim.endMs.toLong()
             val incomingHasSplitAudio = hasSplitEmbeddedAudio(previewMediaUris[next])
-            previewOverlapPlayer?.setVolume(if (incomingHasSplitAudio || audioMuted) 0f else 1f, if (incomingHasSplitAudio || audioMuted) 0f else 1f)
+            previewOverlapPlayer?.setVolume(if (SplitPreviewAudioPolicy.muteVideoPlayer(incomingHasSplitAudio, audioMuted)) 0f else 1f, if (SplitPreviewAudioPolicy.muteVideoPlayer(incomingHasSplitAudio, audioMuted)) 0f else 1f)
             if (!incomingHasSplitAudio) previewOverlapPlayer?.let { applyClipAudioEffects(it) }
             ensureSplitPreviewAudio(previewMediaUris[next], trim.startMs.toLong())
         } else {
