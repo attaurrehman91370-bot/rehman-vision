@@ -3611,7 +3611,14 @@ class EditorActivity : Activity() {
         val transitionTailFrameUri = if (splitAudioTailMs > 0L) {
             val lastVisual = transitionVideoSources.last()
             if (lastVisual.isVideo) {
-                val tailFile = createTransitionTailFrame(lastVisual)
+                val tailFile = runCatching { createTransitionTailFrame(lastVisual) }.getOrElse { failure ->
+                    Toast.makeText(
+                        this,
+                        "Could not preserve the final audio tail: ${failure.message ?: "final frame unavailable"}",
+                        Toast.LENGTH_LONG
+                    ).show()
+                    return
+                }
                 transitionTailFrameFile = tailFile
                 Uri.fromFile(tailFile)
             } else {
