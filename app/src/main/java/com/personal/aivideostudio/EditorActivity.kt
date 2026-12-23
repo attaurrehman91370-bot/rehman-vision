@@ -3910,7 +3910,7 @@ class EditorActivity : Activity() {
         return true
     }
 
-    private fun advancePreviewMedia() { {
+    private fun advancePreviewMedia() {
         playbackHandler.removeCallbacks(playbackTicker)
         val next = currentPreviewIndex + 1
         if (next >= previewMediaUris.size) {
