@@ -3649,9 +3649,26 @@ class EditorActivity : Activity() {
             // One original-source read per imported clip keeps split audio continuous.
             // The transition planner's overlapping video start offsets are deliberately
             // not applied to the audio samples, so an internal split cannot replay them.
+            // Rebuild the source-audio envelope for the complete coalesced range.
+            // Reusing the first split segment's fade processor would fade out at that
+            // internal split boundary and could create an audible dip before later samples.
+            val continuousAudioEffects = source.audioEffects
+                .filterNot { it is FadeEnvelopeProcessor }
+                .toMutableList()
+            val continuousFadeInMs = (toolSettings.optInt("audio.fade_in", 0) * 1_000L).coerceAtLeast(0L)
+            val continuousFadeOutMs = (toolSettings.optInt("audio.fade_out", 0) * 1_000L).coerceAtLeast(0L)
+            if (continuousFadeInMs > 0L || continuousFadeOutMs > 0L) {
+                continuousAudioEffects.add(
+                    FadeEnvelopeProcessor(
+                        continuousFadeInMs,
+                        continuousFadeOutMs,
+                        (lane.sourceEndMs - lane.sourceStartMs).coerceAtLeast(1L)
+                    )
+                )
+            }
             val audioItem = EditedMediaItem.Builder(audioMedia)
                 .setRemoveVideo(true)
-                .setEffects(Effects(source.audioEffects.toList(), emptyList()))
+                .setEffects(Effects(continuousAudioEffects, emptyList()))
                 .build()
             val silence = EditedMediaItem.Builder(
                 MediaItem.fromUri(Uri.fromFile(createSilenceWav(lane.timelineStartMs)))
