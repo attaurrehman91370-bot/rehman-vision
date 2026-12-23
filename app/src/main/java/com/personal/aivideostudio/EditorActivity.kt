@@ -1666,13 +1666,14 @@ class EditorActivity : Activity() {
         }
     }
 
-    private fun transitionFrameDifference(left: Bitmap?, right: Bitmap?, recycleFrames: Boolean = true): Pair<Float, Float> {
+    private fun transitionFrameDifference(left: Bitmap?, right: Bitmap?, recycleFrames: Boolean = true): Pair<Float, Float>? {
         if (left == null || right == null) {
             if (recycleFrames) {
                 left?.recycle()
                 right?.recycle()
             }
-            return 0.35f to 0.35f
+            // Missing/unsupported frames are not visual evidence for a transition.
+            return null
         }
         var luminanceDifference = 0f
         var colorDifference = 0f
@@ -1741,15 +1742,17 @@ class EditorActivity : Activity() {
                             null
                         }
                         val metric = transitionFrameDifference(left, right)
-                        var suggestion = suggestTransition(metric.first, metric.second, if (regenerate) 1 else 0)
-                        val oldName = previous.optJSONObject(key)?.optString("name", "")
-                        if (regenerate && suggestion == oldName) suggestion = suggestTransition(metric.first, metric.second, 2)
-                        generated.put(key, JSONObject()
+                        val suggestion = metric?.let { suggestTransition(it.first, it.second, 0) } ?: "None"
+                        val result = JSONObject()
                             .put("name", suggestion)
                             .put("durationMs", durationMs)
                             .put("source", "auto")
-                            .put("luminanceDifference", metric.first.toDouble())
-                            .put("colorDifference", metric.second.toDouble()))
+                            .put("analysisAvailable", metric != null)
+                        metric?.let {
+                            result.put("luminanceDifference", it.first.toDouble())
+                            result.put("colorDifference", it.second.toDouble())
+                        }
+                        generated.put(key, result)
                     }
                     val overall = (((mediaIndex + 1f) / boundaryTotal) * 100f).toInt().coerceIn(0, 100)
                     runOnUiThread {
