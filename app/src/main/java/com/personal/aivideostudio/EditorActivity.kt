@@ -3581,17 +3581,13 @@ class EditorActivity : Activity() {
             return
         }
         // Plan every exported segment, including manual split boundaries and imported
-        // clip boundaries, then create the real two-layer overlapping video lanes.
+        // clip boundaries, then preserve continuous embedded audio beyond overlap-shortened video.
         val transitionPlan = TransitionTimelinePlanner.plan(
             transitionVideoSources.map { TransitionTimelinePlanner.ClipTiming(it.durationMs) },
             transitionVideoSources.drop(1).map {
                 TransitionTimelinePlanner.TransitionRequest(it.transitionName, it.transitionDurationMs)
             }
         )
-        // All downstream audio and overlay lanes must end with the overlapped video timeline.
-        videoTotalDurationMs = transitionPlan.totalDurationMs
-        val transitionVideoLanes = TransitionVideoCompositionFactory.build(transitionVideoSources, transitionPlan)
-        val sequences = transitionVideoLanes.sequences.toMutableList()
         val continuousSplitAudioLanes = AudioTimelinePlanner.groupContiguousSourceSegments(
             transitionVideoSources.mapIndexed { index, source ->
                 AudioTimelinePlanner.SplitSourceSegmentRequest(
@@ -3607,6 +3603,30 @@ class EditorActivity : Activity() {
                 )
             }
         )
+        val splitAudioTailMs = AudioTimelinePlanner.requiredVideoTailDurationMs(
+            transitionPlan.totalDurationMs,
+            continuousSplitAudioLanes
+        )
+        var transitionTailFrameFile: File? = null
+        val transitionTailFrameUri = if (splitAudioTailMs > 0L) {
+            val lastVisual = transitionVideoSources.last()
+            if (lastVisual.isVideo) {
+                transitionTailFrameFile = createTransitionTailFrame(lastVisual)
+                Uri.fromFile(transitionTailFrameFile)
+            } else {
+                lastVisual.uri
+            }
+        } else null
+        // Extend the visual timeline with a still of the final frame, never by cutting
+        // the continuous source-audio lane at an internal transition overlap.
+        videoTotalDurationMs = transitionPlan.totalDurationMs + splitAudioTailMs
+        val transitionVideoLanes = TransitionVideoCompositionFactory.build(
+            transitionVideoSources,
+            transitionPlan,
+            transitionTailFrameUri,
+            splitAudioTailMs
+        )
+        val sequences = transitionVideoLanes.sequences.toMutableList()
         continuousSplitAudioLanes.forEach { lane ->
             val source = transitionVideoSources[lane.firstSegmentIndex]
             val audioMedia = MediaItem.Builder().setUri(source.uri).setClippingConfiguration(
@@ -3741,6 +3761,8 @@ class EditorActivity : Activity() {
             setOnCancelListener {
                 activeTransformer?.cancel()
                 activeTransformer = null
+                transitionTailFrameFile?.delete()
+                transitionTailFrameFile = null
                 ExportCoordinator.transformer = null
                 ExportService.finish(applicationContext)
                 exportProgressHandler.removeCallbacks(exportProgressTask)
@@ -3751,6 +3773,8 @@ class EditorActivity : Activity() {
         val listener = object : Transformer.Listener {
             override fun onCompleted(composition: androidx.media3.transformer.Composition, exportResult: ExportResult) {
                 activeTransformer = null
+                transitionTailFrameFile?.delete()
+                transitionTailFrameFile = null
                 ExportCoordinator.transformer = null
                 exportProgressHandler.removeCallbacks(exportProgressTask)
                 exportDialog?.dismiss()
@@ -3759,6 +3783,8 @@ class EditorActivity : Activity() {
             }
             override fun onError(composition: androidx.media3.transformer.Composition, exportResult: ExportResult, exportException: ExportException) {
                 activeTransformer = null
+                transitionTailFrameFile?.delete()
+                transitionTailFrameFile = null
                 ExportCoordinator.transformer = null
                 ExportService.finish(applicationContext)
                 exportProgressHandler.removeCallbacks(exportProgressTask)
@@ -3795,6 +3821,8 @@ class EditorActivity : Activity() {
             announce("Video export started.")
         }.onFailure {
             activeTransformer = null
+            transitionTailFrameFile?.delete()
+            transitionTailFrameFile = null
             ExportCoordinator.transformer = null
             ExportService.finish(applicationContext)
             exportProgressHandler.removeCallbacks(exportProgressTask)
@@ -3802,6 +3830,35 @@ class EditorActivity : Activity() {
             exportDialog = null
             output.delete()
             showExportFailureDialog("Could not start export", it.message ?: "Unknown error", it)
+        }
+    }
+
+    private fun createTransitionTailFrame(source: TransitionVideoCompositionFactory.SourceSegment): File {
+        require(source.isVideo && source.sourceEndMs > 0L) { "A valid final video frame is required." }
+        val retriever = MediaMetadataRetriever()
+        val bitmap = try {
+            retriever.setDataSource(this, source.uri)
+            retriever.getFrameAtTime(
+                ((source.sourceEndMs - 1L).coerceAtLeast(0L)) * 1_000L,
+                MediaMetadataRetriever.OPTION_CLOSEST
+            ) ?: throw IllegalStateException("Could not decode the final video frame for the audio tail.")
+        } finally {
+            retriever.release()
+        }
+        val file = File(cacheDir, "vcs-transition-tail-${System.nanoTime()}.jpg")
+        try {
+            FileOutputStream(file).use { stream ->
+                if (!bitmap.compress(Bitmap.CompressFormat.JPEG, 94, stream)) {
+                    throw IllegalStateException("Could not write the final video frame.")
+                }
+                stream.flush()
+            }
+            return file
+        } catch (failure: Throwable) {
+            file.delete()
+            throw failure
+        } finally {
+            bitmap.recycle()
         }
     }
 
