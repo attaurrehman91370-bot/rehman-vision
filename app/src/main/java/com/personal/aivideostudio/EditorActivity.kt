@@ -312,9 +312,12 @@ class EditorActivity : Activity() {
                     advancePreviewMedia()
                     return
                 }
-                val clipElapsedMs = ((video.currentPosition - currentPreviewSourceStartMs).coerceAtLeast(0) / playbackSpeed.coerceIn(0.2f, 8f)).toLong()
+                val sourcePositionMs = video.currentPosition.toLong()
+                applyPreviewPlaybackSpeed(videoPlayer, sourcePositionMs)
+                applyPreviewPlaybackSpeed(previewOverlapPlayer, previewOverlapPlayer?.currentPosition?.toLong() ?: sourcePositionMs)
+                val clipElapsedMs = previewOutputElapsedMs(currentPreviewSourceStartMs, sourcePositionMs)
                 playhead = currentClipTimelineStartMs + clipElapsedMs
-                syncSplitPreviewAudioToVideo(video.currentPosition.toLong())
+                syncSplitPreviewAudioToVideo(sourcePositionMs)
                 updatePreviewOverlap(video.currentPosition.toLong(), clipElapsedMs)
             } else if (video != null) {
                 // VideoView prepares asynchronously. Keep the explicit Play request alive until it starts.
@@ -1483,13 +1486,13 @@ class EditorActivity : Activity() {
             player.setOnPreparedListener { prepared ->
                 if (splitPreviewAudioPlayer !== prepared) return@setOnPreparedListener
                 splitPreviewAudioPrepared = true
-                runCatching { prepared.playbackParams = PlaybackParams().setSpeed(playbackSpeed.coerceIn(0.2f, 8f)) }
                 val liveVideoPosition = if (videoView?.isPlaying == true) {
                     runCatching { videoView?.currentPosition?.toLong() }.getOrNull()
                 } else null
                 val seek = (liveVideoPosition ?: splitPreviewAudioPendingSeekMs)
                     .coerceIn(0L, (prepared.duration - 1).coerceAtLeast(0).toLong())
                 runCatching { prepared.seekTo(seek.toInt()) }
+                applyPreviewPlaybackSpeed(prepared, seek)
                 applyClipAudioEffects(prepared)
                 val gain = if (audioMuted) 0f else (toolSettings.optInt("audio.clip_volume", 100) / 100f * audioNormalizationGain(uri.toString())).coerceIn(0f, 1f)
                 runCatching { prepared.setVolume(gain, gain) }
@@ -1519,7 +1522,7 @@ class EditorActivity : Activity() {
         val player = splitPreviewAudioPlayer ?: return
         if (!splitPreviewAudioPrepared) return
         runCatching {
-            player.playbackParams = PlaybackParams().setSpeed(playbackSpeed.coerceIn(0.2f, 8f))
+            applyPreviewPlaybackSpeed(player, sourcePositionMs)
             if (previewPlaying && videoView?.isPlaying == true && !player.isPlaying) player.start()
             val drift = player.currentPosition.toLong() - sourcePositionMs
             if (SplitPreviewAudioPolicy.needsResync(drift)) {
@@ -4573,11 +4576,36 @@ class EditorActivity : Activity() {
         return ClipTrim(0, durationMs.toInt())
     }
 
+    private fun previewPlaybackSpeedAt(sourcePositionMs: Long): Float {
+        val curve = toolSettings.optString("speed.speed_curve", "None")
+        val sourceUs = sourcePositionMs.coerceAtLeast(0L) * 1_000L
+        return TransitionSpeedTimeline.speedAt(0L, sourceUs, playbackSpeed, curve)
+    }
+
+    private fun applyPreviewPlaybackSpeed(player: MediaPlayer?, sourcePositionMs: Long) {
+        if (player == null) return
+        runCatching { player.playbackParams = PlaybackParams().setSpeed(previewPlaybackSpeedAt(sourcePositionMs)) }
+    }
+
+    private fun previewOutputElapsedMs(sourceStartMs: Long, sourcePositionMs: Long): Long {
+        if (sourcePositionMs <= sourceStartMs) return 0L
+        return TransitionSpeedTimeline.outputDurationMs(
+            sourceStartMs, sourcePositionMs, playbackSpeed, toolSettings.optString("speed.speed_curve", "None")
+        )
+    }
+
     private fun clipDurationMs(index: Int): Long {
         if (index !in previewMediaUris.indices) return 0L
-        val duration = mediaDurationMs(previewMediaUris[index])
+        val uri = previewMediaUris[index]
+        val duration = mediaDurationMs(uri)
         val trim = clipTrimFor(index, duration)
-        return ((trim.endMs - trim.startMs).coerceAtLeast(1) / playbackSpeed.coerceIn(0.2f, 8f)).toLong().coerceAtLeast(1L)
+        val start = trim.startMs.toLong()
+        val end = trim.endMs.toLong()
+        return if ((resolvedMediaMimeType(uri) ?: "").startsWith("video/")) {
+            TransitionSpeedTimeline.outputDurationMs(start, end, playbackSpeed, toolSettings.optString("speed.speed_curve", "None"))
+        } else {
+            ((end - start).coerceAtLeast(1L) / playbackSpeed.coerceIn(0.2f, 8f)).toLong().coerceAtLeast(1L)
+        }
     }
 
     private fun movePreviewClip(index: Int, direction: Int) {
@@ -4711,7 +4739,7 @@ class EditorActivity : Activity() {
                     runCatching { splitPreviewAudioPlayer?.seekTo(seekPosition.toInt().coerceIn(0, duration - 1)) }
                 }
                 applyAudioEnvelope()
-                runCatching { mp.playbackParams = PlaybackParams().setSpeed(playbackSpeed) }
+                applyPreviewPlaybackSpeed(mp, seekPosition.toLong())
                 if (autoplay && previewPlaying) {
                     playerView.start()
                     startPreviewAudio()
@@ -4775,7 +4803,17 @@ class EditorActivity : Activity() {
         if (previewOverlapNextIndex >= 0 && (previewOverlapVideoView != null || previewOverlapImageView != null)) {
             val transitionDuration = previewOverlapDurationMs.coerceAtLeast(1L)
             val progress = if (previewOverlapIsSplit) {
-                val sourceSpanMs = (previewOverlapDurationMs * playbackSpeed.coerceIn(0.2f, 8f)).toLong().coerceAtLeast(1L)
+                val speedCurve = toolSettings.optString("speed.speed_curve", "None")
+                val overlap = TransitionPreviewPlanner.plan(
+                    currentPreviewSourceStartMs,
+                    previewOverlapSplitSourceMs,
+                    currentPreviewSourceEndMs,
+                    playbackSpeed,
+                    previewOverlapDurationMs,
+                    speedCurve
+                )
+                val sourceSpanMs = overlap?.sourceSpanMs
+                    ?: (previewOverlapDurationMs * playbackSpeed.coerceIn(0.2f, 8f)).toLong().coerceAtLeast(1L)
                 val transitionStartSourceMs = previewOverlapSplitSourceMs - sourceSpanMs
                 ((sourcePositionMs - transitionStartSourceMs).toFloat() / sourceSpanMs).coerceIn(0f, 1f)
             } else {
@@ -4874,9 +4912,9 @@ class EditorActivity : Activity() {
                 previewOverlapPlayer = player
                 player.isLooping = false
                 player.setVolume(0f, 0f)
-                runCatching { player.playbackParams = PlaybackParams().setSpeed(playbackSpeed.coerceIn(0.2f, 8f)) }
                 val trim = clipTrimFor(next, player.duration.toLong())
                 seekTo(trim.startMs)
+                applyPreviewPlaybackSpeed(player, trim.startMs.toLong())
                 start()
             }
             setOnCompletionListener {
@@ -4911,8 +4949,8 @@ class EditorActivity : Activity() {
                 previewOverlapPlayer = player
                 player.isLooping = false
                 player.setVolume(0f, 0f)
-                runCatching { player.playbackParams = PlaybackParams().setSpeed(playbackSpeed.coerceIn(0.2f, 8f)) }
                 seekTo(splitSourceMs.toInt().coerceIn(0, (player.duration - 1).coerceAtLeast(0)))
+                applyPreviewPlaybackSpeed(player, splitSourceMs)
                 start()
             }
             setOnCompletionListener { if (videoView === this) advancePreviewMedia() }
@@ -4946,7 +4984,9 @@ class EditorActivity : Activity() {
         if (previewOverlapIsSplit) {
             val oldSourceStart = currentPreviewSourceStartMs
             val speed = playbackSpeed.coerceIn(0.2f, 8f)
-            val splitTimelineStart = currentClipTimelineStartMs + ((previewOverlapSplitSourceMs - oldSourceStart) / speed).toLong()
+            val splitTimelineStart = currentClipTimelineStartMs + TransitionSpeedTimeline.outputDurationMs(
+                oldSourceStart, previewOverlapSplitSourceMs, speed, toolSettings.optString("speed.speed_curve", "None")
+            )
             currentClipTimelineStartMs = (splitTimelineStart - previewOverlapDurationMs).coerceAtLeast(0L)
             val oldVideo = videoView
             oldVideo?.setOnCompletionListener(null)
