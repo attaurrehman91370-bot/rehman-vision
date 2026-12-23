@@ -28,6 +28,17 @@ class TransitionPreviewPlannerTest {
         assertEquals(3_500L, plan.transitionStartSourceMs)
     }
 
+    @Test fun splitOverlapUsesIntegratedSpeedCurveTiming() {
+        val plan = TransitionPreviewPlanner.plan(0L, 5_000L, 10_000L, 1f, 250L, "Montage")!!
+        assertEquals(250L, plan.durationMs)
+        assertEquals(
+            250L,
+            TransitionSpeedTimeline.outputDurationMs(
+                plan.transitionStartSourceMs, 5_000L, 1f, "Montage"
+            )
+        )
+    }
+
     @Test fun invalidOrUntransitionableBoundariesReturnNull() {
         assertNull(TransitionPreviewPlanner.plan(100L, 100L, 500L, 1f, 250L))
         assertNull(TransitionPreviewPlanner.plan(0L, 100L, 200L, 0f, 250L))
