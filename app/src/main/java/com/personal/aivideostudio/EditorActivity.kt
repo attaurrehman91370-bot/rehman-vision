@@ -4625,11 +4625,9 @@ class EditorActivity : Activity() {
     private fun applyPreviewPlaybackSpeed(player: MediaPlayer?, sourcePositionMs: Long) {
         if (player == null) return
         val targetSpeed = previewPlaybackSpeedAt(sourcePositionMs)
-        runCatching {
-            val currentSpeed = player.playbackParams.speed
-            if (!currentSpeed.isFinite() || kotlin.math.abs(currentSpeed - targetSpeed) > 0.001f) {
-                player.playbackParams = PlaybackParams().setSpeed(targetSpeed)
-            }
+        val currentSpeed = runCatching { player.playbackParams.speed }.getOrNull()
+        if (currentSpeed == null || !currentSpeed.isFinite() || kotlin.math.abs(currentSpeed - targetSpeed) > 0.001f) {
+            runCatching { player.playbackParams = PlaybackParams().setSpeed(targetSpeed) }
         }
     }
 
