@@ -173,6 +173,10 @@ class EditorActivity : Activity() {
     private var videoView: VideoView? = null
     private var imagePreviewView: ImageView? = null
     private var videoPlayer: MediaPlayer? = null
+    private var splitPreviewAudioPlayer: MediaPlayer? = null
+    private var splitPreviewAudioUri: String? = null
+    private var splitPreviewAudioPrepared = false
+    private var splitPreviewAudioPendingSeekMs = 0L
     private var audioPlayer: MediaPlayer? = null
     private var voicePlayer: MediaPlayer? = null
     private var voiceUri: String? = null
@@ -309,6 +313,7 @@ class EditorActivity : Activity() {
                 val clipElapsedMs = ((video.currentPosition - currentPreviewSourceStartMs).coerceAtLeast(0) / playbackSpeed.coerceIn(0.2f, 8f)).toLong()
                 playhead = currentClipTimelineStartMs + clipElapsedMs
                 updatePreviewOverlap(video.currentPosition.toLong(), clipElapsedMs)
+                syncSplitPreviewAudioToVideo(video.currentPosition.toLong())
             } else if (video != null) {
                 // VideoView prepares asynchronously. Keep the explicit Play request alive until it starts.
                 playbackHandler.postDelayed(this, 200L)
@@ -1407,6 +1412,89 @@ class EditorActivity : Activity() {
     private fun releaseClipAudioEffects(){
         clipAudioEffects.forEach { runCatching { it.release() } }
         clipAudioEffects.clear()
+    }
+
+    private fun releaseSplitPreviewAudio() {
+        releaseClipAudioEffects()
+        splitPreviewAudioPlayer?.let { player ->
+            runCatching { player.setOnPreparedListener(null) }
+            runCatching { player.setOnErrorListener(null) }
+            runCatching { if (player.isPlaying) player.stop() }
+            runCatching { player.reset() }
+            runCatching { player.release() }
+        }
+        splitPreviewAudioPlayer = null
+        splitPreviewAudioUri = null
+        splitPreviewAudioPrepared = false
+        splitPreviewAudioPendingSeekMs = 0L
+    }
+
+    private fun hasSplitEmbeddedAudio(uri: Uri): Boolean =
+        clipSplits[uri.toString()].orEmpty().isNotEmpty() && hasAudioTrack(uri)
+
+    private fun ensureSplitPreviewAudio(uri: Uri, startAtMs: Long) {
+        if (!hasSplitEmbeddedAudio(uri)) {
+            if (splitPreviewAudioUri != uri.toString()) releaseSplitPreviewAudio()
+            return
+        }
+        if (splitPreviewAudioUri == uri.toString() && splitPreviewAudioPlayer != null) {
+            if (splitPreviewAudioPrepared && !previewPlaying) {
+                splitPreviewAudioPendingSeekMs = startAtMs.coerceAtLeast(0L)
+                runCatching { splitPreviewAudioPlayer?.seekTo(splitPreviewAudioPendingSeekMs.coerceAtMost(Int.MAX_VALUE.toLong()).toInt()) }
+            }
+            return
+        }
+        releaseSplitPreviewAudio()
+        val player = MediaPlayer()
+        splitPreviewAudioPlayer = player
+        splitPreviewAudioUri = uri.toString()
+        splitPreviewAudioPendingSeekMs = startAtMs.coerceAtLeast(0L)
+        runCatching {
+            player.setAudioAttributes(
+                android.media.AudioAttributes.Builder()
+                    .setUsage(android.media.AudioAttributes.USAGE_MEDIA)
+                    .setContentType(android.media.AudioAttributes.CONTENT_TYPE_MOVIE)
+                    .build()
+            )
+            player.setOnPreparedListener { prepared ->
+                if (splitPreviewAudioPlayer !== prepared) return@setOnPreparedListener
+                splitPreviewAudioPrepared = true
+                runCatching { prepared.playbackParams = PlaybackParams().setSpeed(playbackSpeed.coerceIn(0.2f, 8f)) }
+                val seek = splitPreviewAudioPendingSeekMs.coerceIn(0L, (prepared.duration - 1).coerceAtLeast(0).toLong())
+                runCatching { prepared.seekTo(seek.toInt()) }
+                applyClipAudioEffects(prepared)
+                val gain = if (audioMuted) 0f else (toolSettings.optInt("audio.clip_volume", 100) / 100f * audioNormalizationGain(uri.toString())).coerceIn(0f, 1f)
+                runCatching { prepared.setVolume(gain, gain) }
+                if (previewPlaying && videoView?.isPlaying == true) runCatching { prepared.start() }
+            }
+            player.setOnErrorListener { failed, _, _ ->
+                if (splitPreviewAudioPlayer === failed) {
+                    releaseSplitPreviewAudio()
+                    announce("Continuous split-video audio preview could not be started.")
+                }
+                true
+            }
+            player.setDataSource(this, uri)
+            player.prepareAsync()
+        }.onFailure {
+            releaseSplitPreviewAudio()
+            announce("Continuous split-video audio preview could not be started.")
+        }
+    }
+
+    private fun syncSplitPreviewAudioToVideo(sourcePositionMs: Long) {
+        val player = splitPreviewAudioPlayer ?: return
+        if (!splitPreviewAudioPrepared) return
+        runCatching {
+            player.playbackParams = PlaybackParams().setSpeed(playbackSpeed.coerceIn(0.2f, 8f))
+            if (previewPlaying && videoView?.isPlaying == true && !player.isPlaying) player.start()
+            val drift = player.currentPosition.toLong() - sourcePositionMs
+            if (kotlin.math.abs(drift) > 180L) {
+                player.seekTo(sourcePositionMs.coerceIn(0L, (player.duration - 1).coerceAtLeast(0).toLong()).toInt())
+            }
+            val gain = if (audioMuted) 0f else (toolSettings.optInt("audio.clip_volume", 100) / 100f * audioNormalizationGain(splitPreviewAudioUri)).coerceIn(0f, 1f)
+            player.setVolume(gain, gain)
+        }
     }
     private fun applyClipAudioEffects(player: MediaPlayer?){
         releaseClipAudioEffects()
@@ -4551,6 +4639,7 @@ class EditorActivity : Activity() {
         target.removeAllViews()
         transitionFlashOverlay = null
         imagePreviewView = null
+        if (splitPreviewAudioUri != uri.toString()) releaseSplitPreviewAudio()
         releaseClipAudioEffects()
         videoPlayer = null
         if (type.startsWith("video/")) {
@@ -4560,8 +4649,13 @@ class EditorActivity : Activity() {
             playerView.setOnPreparedListener { mp ->
                 mp.isLooping = false
                 videoPlayer = mp
-                mp.setVolume(if (audioMuted) 0f else 1f, if (audioMuted) 0f else 1f)
-                applyClipAudioEffects(mp)
+                val hasContinuousSplitAudio = hasSplitEmbeddedAudio(uri)
+                mp.setVolume(if (hasContinuousSplitAudio || audioMuted) 0f else 1f, if (hasContinuousSplitAudio || audioMuted) 0f else 1f)
+                if (hasContinuousSplitAudio) {
+                    ensureSplitPreviewAudio(uri, clipTrimFor(index, mp.duration.toLong()).startMs.toLong())
+                } else {
+                    applyClipAudioEffects(mp)
+                }
                 val duration = mp.duration.coerceAtLeast(1)
                 val firstVideo = previewMediaUris.take(index).none { resolvedMediaMimeType(it)?.startsWith("video/") == true }
                 val clipTrim = clipTrimFor(index, duration.toLong())
@@ -4822,9 +4916,13 @@ class EditorActivity : Activity() {
             videoPlayer = previewOverlapPlayer
             currentPreviewSourceStartMs = previewOverlapSplitSourceMs
             if (incomingVideo != null) {
-                releaseClipAudioEffects()
-                previewOverlapPlayer?.setVolume(if (audioMuted) 0f else 1f, if (audioMuted) 0f else 1f)
-                previewOverlapPlayer?.let { applyClipAudioEffects(it) }
+                if (splitPreviewAudioPlayer == null) {
+                    releaseClipAudioEffects()
+                    previewOverlapPlayer?.setVolume(if (audioMuted) 0f else 1f, if (audioMuted) 0f else 1f)
+                    previewOverlapPlayer?.let { applyClipAudioEffects(it) }
+                } else {
+                    previewOverlapPlayer?.setVolume(0f, 0f)
+                }
             }
             previewOverlapVideoView = null
             previewOverlapPlayer = null
@@ -4906,6 +5004,7 @@ class EditorActivity : Activity() {
             previewOverlapVideoView?.pause()
             audioPlayer?.pause()
             voicePlayer?.pause()
+            splitPreviewAudioPlayer?.pause()
             playButton?.text = "▶"
             playButton?.contentDescription = "Play preview"
             playhead = (currentClipTimelineStartMs + clipDurationMs(currentPreviewIndex)).coerceAtLeast(0L)
@@ -4927,6 +5026,13 @@ class EditorActivity : Activity() {
 
     private fun startPreviewAudio() {
         seekAudioPlayersToPlayhead()
+        splitPreviewAudioPlayer?.let { player ->
+            runCatching {
+                val gain = if (audioMuted) 0f else (toolSettings.optInt("audio.clip_volume", 100) / 100f * audioNormalizationGain(splitPreviewAudioUri)).coerceIn(0f, 1f)
+                player.setVolume(gain, gain)
+                if (splitPreviewAudioPrepared && videoView?.isPlaying == true && !player.isPlaying) player.start()
+            }
+        }
         audioPlayer?.let { player ->
             runCatching {
                 val gain = if (audioMuted) 0f else (audioVolume * audioNormalizationGain(audioUri)).coerceIn(0f, 1f)
@@ -4955,6 +5061,7 @@ class EditorActivity : Activity() {
             previewOverlapVideoView?.pause()
             audioPlayer?.pause()
             voicePlayer?.pause()
+            splitPreviewAudioPlayer?.pause()
             playbackHandler.removeCallbacks(playbackTicker)
         } else {
             val totalDuration = previewMediaUris.indices.sumOf { clipDurationMs(it) }
@@ -5378,7 +5485,7 @@ class EditorActivity : Activity() {
     private fun dp(v:Int)=(v*resources.displayMetrics.density).toInt()
     private fun clock(ms:Long)=String.format(java.util.Locale.US,"%02d:%02d.%03d",ms/60000,(ms/1000)%60,ms%1000)
     private fun announce(s:String){if(getSharedPreferences("vcs_settings",MODE_PRIVATE).getBoolean("accessibility.announcements",true))root.announceForAccessibility(s)}
-    override fun onPause(){if(isVoiceRecording)stopVoiceRecording(false);stopSfxPreview();previewPlaying=false;playbackHandler.removeCallbacks(playbackTicker);videoView?.pause();overlayVideoView?.pause();previewOverlapVideoView?.pause();audioPlayer?.pause();voicePlayer?.pause();playButton?.text="▶";playButton?.contentDescription="Play preview";saveDraft();super.onPause()}
-    override fun onDestroy(){ autoReframeThread?.interrupt();autoReframeThread=null;autoReframeDialog?.setOnCancelListener(null);autoReframeDialog?.dismiss();autoReframeDialog=null;if(isVoiceRecording)stopVoiceRecording(false);releaseClipAudioEffects();videoPlayer=null;runCatching{activeDenoiseTransformer?.cancel()};activeDenoiseTransformer=null;denoiseDialog?.dismiss();denoiseDialog=null;shakeAnimator?.cancel();stopSfxPreview();playbackHandler.removeCallbacks(playbackTicker);exportProgressHandler.removeCallbacks(exportProgressTask);videoView?.stopPlayback();videoView=null;releaseAudioEffects(false);releaseAudioEffects(true);audioPlayer?.release();audioPlayer=null;voicePlayer?.release();voicePlayer=null;runCatching{voiceRecorder?.release()};voiceRecorder=null;speechRecognizer?.destroy();speechRecognizer=null;recordingHandler.removeCallbacksAndMessages(null);if(selfieSegmenterLazy.isInitialized())runCatching{selfieSegmenter.close()};backgroundRemovedBitmap?.recycle();super.onDestroy()}
+    override fun onPause(){if(isVoiceRecording)stopVoiceRecording(false);stopSfxPreview();previewPlaying=false;playbackHandler.removeCallbacks(playbackTicker);videoView?.pause();overlayVideoView?.pause();previewOverlapVideoView?.pause();audioPlayer?.pause();voicePlayer?.pause();splitPreviewAudioPlayer?.pause();playButton?.text="▶";playButton?.contentDescription="Play preview";saveDraft();super.onPause()}
+    override fun onDestroy(){ autoReframeThread?.interrupt();autoReframeThread=null;autoReframeDialog?.setOnCancelListener(null);autoReframeDialog?.dismiss();autoReframeDialog=null;if(isVoiceRecording)stopVoiceRecording(false);releaseClipAudioEffects();releaseSplitPreviewAudio();videoPlayer=null;runCatching{activeDenoiseTransformer?.cancel()};activeDenoiseTransformer=null;denoiseDialog?.dismiss();denoiseDialog=null;shakeAnimator?.cancel();stopSfxPreview();playbackHandler.removeCallbacks(playbackTicker);exportProgressHandler.removeCallbacks(exportProgressTask);videoView?.stopPlayback();videoView=null;releaseAudioEffects(false);releaseAudioEffects(true);audioPlayer?.release();audioPlayer=null;voicePlayer?.release();voicePlayer=null;runCatching{voiceRecorder?.release()};voiceRecorder=null;speechRecognizer?.destroy();speechRecognizer=null;recordingHandler.removeCallbacksAndMessages(null);if(selfieSegmenterLazy.isInitialized())runCatching{selfieSegmenter.close()};backgroundRemovedBitmap?.recycle();super.onDestroy()}
     override fun onBackPressed(){if(sheet!=null)closeSheet()else{saveDraft();super.onBackPressed()}}
 }
