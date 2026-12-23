@@ -13,15 +13,15 @@ class AutoTransitionSuggestionTest {
     }
 
     @Test fun strongColorChangeWithoutBrightnessSpikeSuggestsDissolve() {
-        assertEquals("Dissolve", AutoTransitionSuggestion.suggest(0.1f, 0.6f))
+        assertEquals("Fade", AutoTransitionSuggestion.suggest(0.1f, 0.6f))
     }
 
     @Test fun moderateColorChangeSuggestsDissolve() {
-        assertEquals("Dissolve", AutoTransitionSuggestion.suggest(0.1f, 0.4f))
+        assertEquals("Fade", AutoTransitionSuggestion.suggest(0.1f, 0.4f))
     }
 
     @Test fun moderateBrightnessChangeSuggestsDissolve() {
-        assertEquals("Dissolve", AutoTransitionSuggestion.suggest(0.25f, 0.1f))
+        assertEquals("Fade", AutoTransitionSuggestion.suggest(0.25f, 0.1f))
     }
 
     @Test fun similarFramesReceiveSubtleFallbackTransition() {
@@ -37,5 +37,18 @@ class AutoTransitionSuggestionTest {
             AutoTransitionSuggestion.suggest(0.05f, 0.1f, 0),
             AutoTransitionSuggestion.suggest(0.05f, 0.1f, 1)
         )
+    }
+
+    @Test fun noneAndUnsupportedLegacyTransitionsNormalizeToFade() {
+        assertEquals("Fade", AutoTransitionSuggestion.normalize("None"))
+        assertEquals("Fade", AutoTransitionSuggestion.normalize("Dissolve"))
+        assertEquals("Fade", AutoTransitionSuggestion.normalize("Unknown"))
+        assertEquals("Fade", AutoTransitionSuggestion.normalize(null))
+    }
+
+    @Test fun supportedTransitionNamesRemainAvailable() {
+        listOf("Fade", "Flash", "Slide", "Zoom").forEach { name ->
+            assertEquals(name, AutoTransitionSuggestion.normalize(name))
+        }
     }
 }
