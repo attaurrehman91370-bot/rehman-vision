@@ -4347,7 +4347,7 @@ class EditorActivity : Activity() {
             val progress = if (previewOverlapIsSplit) {
                 val sourceSpanMs = (previewOverlapDurationMs * playbackSpeed.coerceIn(0.2f, 8f)).toLong().coerceAtLeast(1L)
                 val transitionStartSourceMs = previewOverlapSplitSourceMs - sourceSpanMs
-                ((sourcePositionMs - transitionStartSourceMs).toFloat() / (sourceSpanMs * 2f)).coerceIn(0f, 1f)
+                ((sourcePositionMs - transitionStartSourceMs).toFloat() / sourceSpanMs).coerceIn(0f, 1f)
             } else {
                 val transitionStartElapsed = (clipDurationMs(currentPreviewIndex) - transitionDuration).coerceAtLeast(0L)
                 ((clipElapsedMs - transitionStartElapsed).toFloat() / transitionDuration).coerceIn(0f, 1f)
@@ -4392,13 +4392,15 @@ class EditorActivity : Activity() {
             val transition = toolSettings.optJSONObject("edit.auto_transitions")
                 ?.optJSONObject(segmentTransitionKey(currentPreviewIndex, splitSourceMs))
             val requested = (transition?.optLong("durationMs", 250L) ?: 250L).coerceIn(50L, 3000L)
-            val speed = playbackSpeed.coerceIn(0.2f, 8f)
-            val leftDuration = ((splitSourceMs - currentPreviewSourceStartMs) / speed).toLong().coerceAtLeast(0L)
-            val rightDuration = ((currentPreviewSourceEndMs - splitSourceMs) / speed).toLong().coerceAtLeast(0L)
-            val overlap = minOf(requested, leftDuration / 2L, rightDuration / 2L)
-            val overlapSourceMs = (overlap * speed).toLong().coerceAtLeast(1L)
-            if (overlap > 0L && sourcePositionMs >= splitSourceMs - overlapSourceMs) {
-                startPreviewSplitOverlap(currentUri, splitSourceMs, overlap, transition?.optString("name", "Fade") ?: "Fade")
+            val overlap = TransitionPreviewPlanner.plan(
+                currentPreviewSourceStartMs,
+                splitSourceMs,
+                currentPreviewSourceEndMs,
+                playbackSpeed,
+                requested
+            )
+            if (overlap != null && sourcePositionMs >= overlap.transitionStartSourceMs) {
+                startPreviewSplitOverlap(currentUri, splitSourceMs, overlap.durationMs, transition?.optString("name", "Fade") ?: "Fade")
             }
             return
         }
