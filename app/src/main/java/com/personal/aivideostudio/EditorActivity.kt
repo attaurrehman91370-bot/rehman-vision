@@ -177,7 +177,7 @@ class EditorActivity : Activity() {
     private var voicePlayer: MediaPlayer? = null
     private var voiceUri: String? = null
     private var audioTargetTrack = "Music"
-    private var flashOverlay: View? = null
+    private var flashOverlay: View? = null\n    private var transitionFlashOverlay: View? = null
     private var audioUri: String? = null
     private var audioStartMs = 0L
     private var voiceStartMs = 0L
@@ -4649,7 +4649,21 @@ class EditorActivity : Activity() {
             incoming.translationX = presentation.anchorX * surface.width.coerceAtLeast(1)
             incoming.translationY = presentation.anchorY * surface.height.coerceAtLeast(1)
             outgoing?.alpha = 1f
-            flashOverlay?.alpha = if (definition.familyId == "flash" && progress in 0.42f..0.58f) 0.9f else 0f
+            if (definition.familyId == "flash") {
+                val flash = transitionFlashOverlay ?: View(this).apply {
+                    setBackgroundColor(Color.WHITE)
+                    alpha = 0f
+                    isClickable = false
+                    contentDescription = "Transition flash overlay"
+                }.also {
+                    transitionFlashOverlay = it
+                    surface.addView(it, FrameLayout.LayoutParams(-1, -1))
+                }
+                flash.bringToFront()
+                flash.alpha = if (progress in 0.42f..0.58f) 0.9f else 0f
+            } else {
+                transitionFlashOverlay?.alpha = 0f
+            }
             if (progress >= 1f) promotePreviewOverlap(previewOverlapNextIndex)
             return
         }
@@ -4864,7 +4878,7 @@ class EditorActivity : Activity() {
         previewOverlapIsSplit = false
         previewOverlapSplitSourceMs = 0L
         previewOverlapDurationMs = 0L
-        if (flashOverlay != null) flashOverlay?.alpha = 0f
+        if (flashOverlay != null) flashOverlay?.alpha = 0f\n        transitionFlashOverlay?.alpha = 0f
         timeLabel?.text = clock(playhead)
         timelineScrubber?.progress = playhead.coerceAtMost(Int.MAX_VALUE.toLong()).toInt()
         seekAudioPlayersToPlayhead()
