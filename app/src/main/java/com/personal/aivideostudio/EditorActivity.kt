@@ -3539,7 +3539,9 @@ class EditorActivity : Activity() {
                         sourceStartMs = segmentStart,
                         sourceEndMs = segmentEnd,
                         durationMs = ((segmentEnd - segmentStart) / playbackSpeed.coerceIn(0.2f, 8f)).toLong().coerceAtLeast(1L),
+                        audioEffects = segmentAudioEffects.toList(),
                         videoEffects = segmentEffects.toList(),
+                        removeAudio = isVideo && (audioMuted || separateSplitAudio),
                         transitionName = incomingName,
                         transitionDurationMs = transitionInDuration
                     )
