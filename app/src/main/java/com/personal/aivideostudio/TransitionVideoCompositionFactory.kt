@@ -1,99 +1,149 @@
 package com.personal.aivideostudio
 
+import android.graphics.PointF
 import android.net.Uri
 import androidx.media3.common.util.Size
 import androidx.media3.common.C
 import androidx.media3.common.OverlaySettings
 import androidx.media3.common.VideoCompositorSettings
+import androidx.media3.effect.Effect
+import androidx.media3.effect.MatrixTransformation
 import androidx.media3.effect.StaticOverlaySettings
 import androidx.media3.transformer.Composition
 import androidx.media3.transformer.EditedMediaItem
 import androidx.media3.transformer.EditedMediaItemSequence
+import androidx.media3.transformer.Effects
 import androidx.media3.common.MediaItem
 
 /**
- * Isolated video-only Media3 prototype. It is deliberately not wired into EditorActivity:
- * source-audio alignment and preview parity must be solved before production integration.
+ * Builds the production video lanes for overlap transitions. Source audio is
+ * deliberately excluded here so the editor can keep its independent audio lanes.
  */
 @androidx.media3.common.util.UnstableApi
 internal object TransitionVideoCompositionFactory {
+    data class SourceSegment(
+        val uri: Uri,
+        val isVideo: Boolean,
+        val sourceStartMs: Long,
+        val sourceEndMs: Long,
+        val durationMs: Long,
+        val videoEffects: List<Effect>,
+        val transitionName: String,
+        val transitionDurationMs: Long
+    )
+
+    data class VideoLanes(
+        val sequences: List<EditedMediaItemSequence>,
+        val compositorSettings: VideoCompositorSettings
+    )
+
     fun build(
-        clipUris: List<Uri>,
+        segments: List<SourceSegment>,
         plan: TransitionTimelinePlanner.Plan
-    ): Composition {
-        require(plan.mainSegments.isNotEmpty()) { "At least one clip is required." }
-        require(clipUris.size == plan.clipTimelineStartsMs.size) {
-            "The clip URI list must match the clips used to create the transition plan."
+    ): VideoLanes {
+        require(segments.isNotEmpty()) { "At least one segment is required." }
+        require(segments.size == plan.clipTimelineStartsMs.size) {
+            "The transition plan must match the exported segment list."
         }
-        require(clipUris.all { it != Uri.EMPTY }) { "Every clip must have a valid media URI." }
-        require(plan.mainSegments.all { it.clipIndex in clipUris.indices }) {
-            "The transition plan references a missing clip."
-        }
-        require(plan.overlaySegments.all { it.clipIndex in clipUris.indices }) {
-            "The transition overlay references a missing clip."
-        }
-        require(plan.mainSegments.first().timelineStartMs == 0L) {
-            "The main sequence must start at timeline zero."
-        }
-        require(plan.mainSegments.zipWithNext().all { (left, right) ->
-            left.timelineEndMs == right.timelineStartMs
-        } && plan.mainSegments.last().timelineEndMs == plan.totalDurationMs) {
-            "Main sequence segments must be contiguous and match the planned duration."
-        }
-        require(plan.overlaySegments.size == plan.transitions.size) {
-            "Each overlay segment must have exactly one transition window."
-        }
-        require(plan.overlaySegments.zip(plan.transitions).all { (overlay, window) ->
-            overlay.clipIndex == window.boundaryIndex + 1 &&
-                overlay.timelineStartMs == window.startMs &&
-                overlay.timelineEndMs == window.endMs &&
-                overlay.timelineStartMs >= 0L &&
-                overlay.timelineEndMs <= plan.totalDurationMs
-        }) {
-            "Transition overlay segments must match valid transition windows."
-        }
-        require(plan.overlaySegments.zipWithNext().all { (left, right) ->
-            left.timelineEndMs <= right.timelineStartMs
-        }) {
-            "Transition overlay windows must not overlap."
-        }
+        require(segments.all {
+            it.uri != Uri.EMPTY && it.durationMs > 0L &&
+                (it.isVideo && it.sourceEndMs > it.sourceStartMs || !it.isVideo)
+        }) { "A transition segment has an invalid source range." }
 
         val mainBuilder = EditedMediaItemSequence.Builder(setOf(C.TRACK_TYPE_VIDEO))
-        plan.mainSegments.forEach { segment ->
-            mainBuilder.addItem(videoOnlyItem(clipUris[segment.clipIndex], segment.sourceStartMs, segment.sourceEndMs))
+        plan.mainSegments.forEach { planned ->
+            val source = segments[planned.clipIndex]
+            val overlapOutputMs = planned.sourceStartMs
+            val overlapSourceMs = outputToSourceMs(source, overlapOutputMs)
+            val sourceStart = if (source.isVideo) source.sourceStartMs + overlapSourceMs else source.sourceStartMs
+            val sourceEnd = source.sourceEndMs
+            val outputDuration = (source.durationMs - overlapOutputMs).coerceAtLeast(1L)
+            mainBuilder.addItem(
+                videoItem(
+                    source = source,
+                    startMs = sourceStart,
+                    endMs = sourceEnd,
+                    imageDurationMs = outputDuration,
+                    effectOffsetMs = overlapOutputMs
+                )
+            )
         }
-        val sequences = mutableListOf(mainBuilder.build())
 
+        val sequences = mutableListOf(mainBuilder.build())
         if (plan.overlaySegments.isNotEmpty()) {
             val overlayBuilder = EditedMediaItemSequence.Builder(setOf(C.TRACK_TYPE_VIDEO))
             var cursorMs = 0L
-            plan.overlaySegments.forEach { segment ->
-                require(segment.timelineStartMs >= cursorMs) { "Transition overlay windows must be ordered." }
-                val gapMs = segment.timelineStartMs - cursorMs
-                if (gapMs > 0L) overlayBuilder.addGap(TransitionTimelinePlanner.millisecondsToMicroseconds(gapMs))
-                overlayBuilder.addItem(videoOnlyItem(clipUris[segment.clipIndex], segment.sourceStartMs, segment.sourceEndMs))
-                cursorMs = segment.timelineEndMs
+            plan.overlaySegments.forEach { planned ->
+                require(planned.timelineStartMs >= cursorMs) { "Transition windows must be ordered." }
+                val gapMs = planned.timelineStartMs - cursorMs
+                if (gapMs > 0L) overlayBuilder.addGap(
+                    TransitionTimelinePlanner.millisecondsToMicroseconds(gapMs)
+                )
+                val source = segments[planned.clipIndex]
+                val sourceLength = outputToSourceMs(source, planned.durationMs)
+                overlayBuilder.addItem(
+                    videoItem(
+                        source = source,
+                        startMs = source.sourceStartMs,
+                        endMs = if (source.isVideo) (source.sourceStartMs + sourceLength).coerceAtMost(source.sourceEndMs) else source.sourceEndMs,
+                        imageDurationMs = planned.durationMs,
+                        effectOffsetMs = 0L
+                    )
+                )
+                cursorMs = planned.timelineEndMs
             }
             sequences.add(overlayBuilder.build())
         }
-
-        return Composition.Builder(sequences)
-            .setVideoCompositorSettings(TransitionVideoCompositorSettings(plan.transitions))
-            .build()
+        return VideoLanes(
+            sequences,
+            TransitionVideoCompositorSettings(plan.transitions)
+        )
     }
 
-    private fun videoOnlyItem(uri: Uri, startMs: Long, endMs: Long): EditedMediaItem {
-        require(startMs >= 0L && endMs > startMs) { "Invalid source clip range." }
-        val mediaItem = MediaItem.Builder()
-            .setUri(uri)
-            .setClippingConfiguration(
+    private fun outputToSourceMs(source: SourceSegment, outputMs: Long): Long {
+        if (!source.isVideo || outputMs <= 0L) return 0L
+        return ((outputMs.toDouble() * (source.sourceEndMs - source.sourceStartMs).toDouble()) /
+            source.durationMs.toDouble()).toLong().coerceAtLeast(0L)
+    }
+
+    private fun videoItem(
+        source: SourceSegment,
+        startMs: Long,
+        endMs: Long,
+        imageDurationMs: Long,
+        effectOffsetMs: Long
+    ): EditedMediaItem {
+        val mediaBuilder = MediaItem.Builder().setUri(source.uri)
+        if (source.isVideo) {
+            require(endMs > startMs) { "Transition clipping produced an empty video range." }
+            mediaBuilder.setClippingConfiguration(
                 MediaItem.ClippingConfiguration.Builder()
                     .setStartPositionMs(startMs)
                     .setEndPositionMs(endMs)
                     .build()
             )
+        } else {
+            mediaBuilder.setImageDurationMs(imageDurationMs.coerceAtLeast(1L))
+        }
+        val offsetUs = TransitionTimelinePlanner.millisecondsToMicroseconds(effectOffsetMs)
+        val effects = source.videoEffects.map { effect ->
+            if (effectOffsetMs > 0L && effect is MatrixTransformation) {
+                OffsetMatrixTransformation(effect, offsetUs)
+            } else effect
+        }
+        return EditedMediaItem.Builder(mediaBuilder.build())
+            .setFrameRate(30)
+            .setRemoveAudio(true)
+            .setEffects(Effects(emptyList(), effects))
             .build()
-        return EditedMediaItem.Builder(mediaItem).setRemoveAudio(true).build()
+    }
+
+    private class OffsetMatrixTransformation(
+        private val delegate: MatrixTransformation,
+        private val offsetUs: Long
+    ) : MatrixTransformation() {
+        override fun getMatrix(presentationTimeUs: Long) =
+            delegate.getMatrix((presentationTimeUs + offsetUs).coerceAtLeast(0L))
     }
 }
 
@@ -107,28 +157,21 @@ internal class TransitionVideoCompositorSettings(
     }
 
     override fun getOverlaySettings(inputId: Int, presentationTimeUs: Long): OverlaySettings {
-        val alpha = TransitionCompositorMath.alphaForInput(inputId, presentationTimeUs, windows)
-        return StaticOverlaySettings.Builder().setAlphaScale(alpha).build()
-    }
-}
-
-internal object TransitionCompositorMath {
-    /**
-     * The main sequence is registered first and is the compositor's top layer.
-     * Fade that top layer out while the incoming sequence remains opaque beneath it.
-     * Fading the lower layer in would leave the opaque main layer covering it.
-     */
-    fun alphaForInput(
-        inputId: Int,
-        presentationTimeUs: Long,
-        windows: List<TransitionTimelinePlanner.TransitionWindow>
-    ): Float {
-        if (inputId !in 0..1) return 0f
+        val window = windows.firstOrNull {
+            val timeMs = presentationTimeUs.coerceAtLeast(0L) / 1_000L
+            timeMs >= it.startMs && timeMs < it.endMs
+        }
         val timeMs = presentationTimeUs.coerceAtLeast(0L) / 1_000L
-        val window = windows.firstOrNull { timeMs >= it.startMs && timeMs < it.endMs }
-        if (inputId == 1) return 1f
-        if (window == null || window.durationMs <= 0L) return 1f
-        val progress = (timeMs - window.startMs).toFloat() / window.durationMs.toFloat()
-        return (1f - progress).coerceIn(0f, 1f)
+        val progress = if (window == null || window.durationMs <= 0L) 1f
+            else ((timeMs - window.startMs).toFloat() / window.durationMs.toFloat()).coerceIn(0f, 1f)
+        return when (inputId) {
+            0 -> StaticOverlaySettings.Builder()
+                .setAlphaScale(if (window == null) 1f else 1f - progress)
+                .build()
+            1 -> StaticOverlaySettings.Builder()
+                .setAlphaScale(1f)
+                .build()
+            else -> StaticOverlaySettings.Builder().setAlphaScale(0f).build()
+        }
     }
 }
