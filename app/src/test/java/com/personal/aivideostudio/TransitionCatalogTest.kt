@@ -27,6 +27,12 @@ class TransitionCatalogTest {
         assertTrue(TransitionCatalog.search("not-a-transition").isEmpty())
     }
 
+    @Test fun everyFlashCatalogProfileResolvesToFlashFamily() {
+        val flashProfiles = TransitionCatalog.search("Flash")
+        assertEquals(20, flashProfiles.size)
+        assertTrue(flashProfiles.all { TransitionCatalog.find(it.name)?.familyId == "flash" })
+    }
+
     @Test fun legacyTransitionNamesResolveToWorkingCatalogProfiles() {
         listOf("Fade", "Flash", "Slide", "Zoom").forEach { legacy ->
             assertTrue(TransitionCatalog.find(legacy) != null)
