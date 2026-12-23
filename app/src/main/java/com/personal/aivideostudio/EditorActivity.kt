@@ -1606,6 +1606,7 @@ class EditorActivity : Activity() {
                     }, LinearLayout.LayoutParams(dp(104), dp(44)).apply { setMargins(dp(2), 0, dp(2), 0) })
                 }
                 panel.addView(HorizontalScrollView(this).apply { isHorizontalScrollBarEnabled = false; addView(choices) }, lp(-1, dp(48)))
+                panel.addView(numericStepper("Clip boundary duration", "edit.auto_transition_duration.$key", transitions.optJSONObject(key)?.optInt("durationMs", toolSettings.optInt("edit.auto_transition_duration", 250)) ?: toolSettings.optInt("edit.auto_transition_duration", 250), 50, 3000, "ms", listOf(50, 100, 200, 250, 500)), lp(-1, dp(112)))
                 boundaryCount++
             }
         }
@@ -1626,6 +1627,7 @@ class EditorActivity : Activity() {
                         }, LinearLayout.LayoutParams(dp(104), dp(44)).apply { setMargins(dp(2), 0, dp(2), 0) })
                     }
                     panel.addView(HorizontalScrollView(this).apply { isHorizontalScrollBarEnabled = false; addView(choices) }, lp(-1, dp(48)))
+                    panel.addView(numericStepper("Split boundary duration", "edit.auto_transition_duration.$key", transitions.optJSONObject(key)?.optInt("durationMs", toolSettings.optInt("edit.auto_transition_duration", 250)) ?: toolSettings.optInt("edit.auto_transition_duration", 250), 50, 3000, "ms", listOf(50, 100, 200, 250, 500)), lp(-1, dp(112)))
                     boundaryCount++
                 }
             }
