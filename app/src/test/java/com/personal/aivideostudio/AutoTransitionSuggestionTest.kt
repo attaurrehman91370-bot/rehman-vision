@@ -4,42 +4,48 @@ import org.junit.Assert.assertEquals
 import org.junit.Test
 
 class AutoTransitionSuggestionTest {
-    @Test fun strongBrightnessChangeSuggestsFade() {
-        assertEquals("Fade", AutoTransitionSuggestion.suggest(0.5f, 0.1f))
-    }
+    private fun metrics(
+        luma: Float = 0.05f,
+        color: Float = 0.10f,
+        horizontal: Float = 0.05f,
+        vertical: Float = 0.05f,
+        center: Float = 0.05f,
+        edge: Float = 0.05f
+    ) = AutoTransitionSuggestion.VisualMetrics(luma, color, horizontal, vertical, center, edge)
 
     @Test fun strongBrightnessAndColorChangeSuggestsFlash() {
-        assertEquals("Flash", AutoTransitionSuggestion.suggest(0.32f, 0.6f))
+        assertEquals("Flash", AutoTransitionSuggestion.suggest(metrics(luma = 0.34f, color = 0.55f)))
     }
 
-    @Test fun strongColorChangeWithoutBrightnessSpikeSuggestsDissolve() {
-        assertEquals("Fade", AutoTransitionSuggestion.suggest(0.1f, 0.6f))
+    @Test fun strongBrightnessChangeSuggestsFade() {
+        assertEquals("Fade", AutoTransitionSuggestion.suggest(metrics(luma = 0.48f, color = 0.10f)))
     }
 
-    @Test fun moderateColorChangeSuggestsDissolve() {
-        assertEquals("Fade", AutoTransitionSuggestion.suggest(0.1f, 0.4f))
+    @Test fun dominantHorizontalChangeSuggestsSlide() {
+        assertEquals("Slide", AutoTransitionSuggestion.suggest(metrics(horizontal = 0.42f, vertical = 0.12f)))
     }
 
-    @Test fun moderateBrightnessChangeSuggestsDissolve() {
-        assertEquals("Fade", AutoTransitionSuggestion.suggest(0.25f, 0.1f))
+    @Test fun dominantVerticalChangeSuggestsSlide() {
+        assertEquals("Slide", AutoTransitionSuggestion.suggest(metrics(horizontal = 0.10f, vertical = 0.38f)))
     }
 
-    @Test fun similarFramesReceiveSubtleFallbackTransition() {
-        assertEquals("Fade", AutoTransitionSuggestion.suggest(0.05f, 0.1f))
+    @Test fun centerWeightedChangeSuggestsZoom() {
+        assertEquals("Zoom", AutoTransitionSuggestion.suggest(metrics(center = 0.42f, edge = 0.18f)))
     }
 
-    @Test fun invalidMetricsReceiveSafeFallbackTransition() {
-        assertEquals("Fade", AutoTransitionSuggestion.suggest(Float.NaN, Float.POSITIVE_INFINITY))
+    @Test fun ambiguousOrSimilarFramesFallBackToFade() {
+        assertEquals("Fade", AutoTransitionSuggestion.suggest(metrics()))
     }
 
-    @Test fun regenerationDoesNotForceAnUnsuitableAlternative() {
-        assertEquals(
-            AutoTransitionSuggestion.suggest(0.05f, 0.1f, 0),
-            AutoTransitionSuggestion.suggest(0.05f, 0.1f, 1)
-        )
+    @Test fun invalidMetricsFallBackSafelyToFade() {
+        assertEquals("Fade", AutoTransitionSuggestion.suggest(metrics(
+            luma = Float.NaN, color = Float.POSITIVE_INFINITY,
+            horizontal = Float.NaN, vertical = Float.NaN,
+            center = Float.NaN, edge = Float.NaN
+        )))
     }
 
-    @Test fun noneAndUnsupportedLegacyTransitionsNormalizeToFade() {
+    @Test fun unsupportedLegacyTransitionNamesNormalizeToFade() {
         assertEquals("Fade", AutoTransitionSuggestion.normalize("None"))
         assertEquals("Fade", AutoTransitionSuggestion.normalize("Dissolve"))
         assertEquals("Fade", AutoTransitionSuggestion.normalize("Unknown"))
