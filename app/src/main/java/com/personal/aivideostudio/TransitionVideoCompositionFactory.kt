@@ -31,6 +31,9 @@ internal object TransitionVideoCompositionFactory {
         val audioEffects: List<AudioProcessor>,
         val videoEffects: List<Effect>,
         val removeAudio: Boolean,
+        val separateAudio: Boolean,
+        val playbackSpeed: Float,
+        val speedCurve: String,
         val transitionName: String,
         val transitionDurationMs: Long
     )
