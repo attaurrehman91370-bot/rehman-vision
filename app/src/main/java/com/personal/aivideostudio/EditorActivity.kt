@@ -3296,6 +3296,7 @@ class EditorActivity : Activity() {
             Bitmap.createBitmap(1080, 1920, Bitmap.Config.ARGB_8888).also { Canvas(it).drawColor(if (fxPreset == "Fade") Color.BLACK else Color.WHITE) }
         } else null
         val videoItems = mutableListOf<EditedMediaItem>()
+        val transitionVideoSources = mutableListOf<TransitionVideoCompositionFactory.SourceSegment>()
         // Split source videos get a dedicated audio-only sequence. This reads the
         // original compressed audio samples directly, avoiding an intermediate
         // lossy transcode or changes to the user's separate Music/Voiceover tracks.
@@ -3531,6 +3532,18 @@ class EditorActivity : Activity() {
                     if (clipFadeIn > 0L || clipFadeOut > 0L) segmentAudioEffects.add(FadeEnvelopeProcessor(clipFadeIn,clipFadeOut,clipEnd-clipStart,timeOffsetMs=segmentStart-clipStart))
                 }
                 speedPair?.first?.let { segmentAudioEffects.add(it) }
+                transitionVideoSources.add(
+                    TransitionVideoCompositionFactory.SourceSegment(
+                        uri = uri,
+                        isVideo = isVideo,
+                        sourceStartMs = segmentStart,
+                        sourceEndMs = segmentEnd,
+                        durationMs = ((segmentEnd - segmentStart) / playbackSpeed.coerceIn(0.2f, 8f)).toLong().coerceAtLeast(1L),
+                        videoEffects = segmentEffects.toList(),
+                        transitionName = incomingName,
+                        transitionDurationMs = transitionInDuration
+                    )
+                )
                 val item = EditedMediaItem.Builder(mediaBuilder.build())
                     .setFrameRate(30)
                     .setRemoveAudio(isVideo && (audioMuted || separateSplitAudio))
@@ -3590,13 +3603,16 @@ class EditorActivity : Activity() {
             Toast.makeText(this, "No valid clips are available for export.", Toast.LENGTH_LONG).show()
             return
         }
-        // Keep an audio track across mixed image/video clips. Images and silent videos
-        // have no source audio, but later clips may; forcing the track prevents Media3
-        // from failing when a later item introduces audio into the same sequence.
-        val videoSequence = EditedMediaItemSequence.Builder(videoItems)
-            .experimentalSetForceAudioTrack(true)
-            .build()
-        val sequences = mutableListOf(videoSequence)
+        // Plan every exported segment, including manual split boundaries and imported
+        // clip boundaries, then create the real two-layer overlapping video lanes.
+        val transitionPlan = TransitionTimelinePlanner.plan(
+            transitionVideoSources.map { TransitionTimelinePlanner.ClipTiming(it.durationMs) },
+            transitionVideoSources.drop(1).map {
+                TransitionTimelinePlanner.TransitionRequest(it.transitionName, it.transitionDurationMs)
+            }
+        )
+        val transitionVideoLanes = TransitionVideoCompositionFactory.build(transitionVideoSources, transitionPlan)
+        val sequences = transitionVideoLanes.sequences.toMutableList()
         sequences.addAll(splitEmbeddedAudioSequences)
         overlayUri?.let { raw ->
             val overlay = Uri.parse(raw)
@@ -3696,7 +3712,9 @@ class EditorActivity : Activity() {
         }
         if (!audioUri.isNullOrBlank()) sequences.add(buildAudioSequence(audioUri!!, true, audioStartMs))
         if (!voiceUri.isNullOrBlank()) sequences.add(buildAudioSequence(voiceUri!!, false, voiceStartMs))
-        val composition = Composition.Builder(sequences).build()
+        val composition = Composition.Builder(sequences)
+            .setVideoCompositorSettings(transitionVideoLanes.compositorSettings)
+            .build()
 
         exportDialog = ProgressDialog(this).apply {
             setTitle("Exporting video")
