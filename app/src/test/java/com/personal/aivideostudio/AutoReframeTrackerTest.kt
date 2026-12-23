@@ -21,6 +21,18 @@ class AutoReframeTrackerTest {
         assertEquals(0.35f, points[1].x, 0.0001f)
     }
 
+    @Test fun medianFilterRejectsSingleFrameTrackingSpike() {
+        val points = AutoReframeTracker.smooth(
+            listOf(
+                AutoReframeTracker.Point(0, 0.2f, 0.5f),
+                AutoReframeTracker.Point(100, 0.95f, 0.5f),
+                AutoReframeTracker.Point(200, 0.22f, 0.5f)
+            ),
+            0.35f
+        )
+        assertEquals(0.2f, points[1].x, 0.0001f)
+    }
+
     @Test fun cropKeepsSubjectInsideHorizontalCropBounds() {
         val crop = AutoReframeTracker.crop(0.98f, 0.5f, 16f / 9f, 9f / 16f)
         assertEquals(16f / 9f / (9f / 16f), crop.scale, 0.0001f)
