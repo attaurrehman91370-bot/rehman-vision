@@ -3328,6 +3328,12 @@ class EditorActivity : Activity() {
             val splitPoints = if (isVideo) clipSplitPoints.filter { it > clipStart && it < clipEnd }.distinct().sorted() else emptyList()
             val boundaries = (listOf(clipStart) + splitPoints + listOf(clipEnd)).distinct().sorted()
             val hasSourceAudio = isVideo && hasAudioTrack(uri)
+            val separateSplitAudio = EmbeddedAudioSeparationPolicy.shouldSeparate(
+                isVideo = isVideo,
+                hasEmbeddedAudio = hasSourceAudio,
+                hasInternalSplits = splitPoints.isNotEmpty(),
+                muted = audioMuted
+            )
             for (segmentIndex in 0 until boundaries.size - 1) {
                 val segmentStart = boundaries[segmentIndex]
                 val segmentEnd = boundaries[segmentIndex + 1]
@@ -3527,12 +3533,12 @@ class EditorActivity : Activity() {
                 speedPair?.first?.let { segmentAudioEffects.add(it) }
                 val item = EditedMediaItem.Builder(mediaBuilder.build())
                     .setFrameRate(30)
-                    .setRemoveAudio(isVideo && (audioMuted || (hasSourceAudio && splitPoints.isNotEmpty())))
+                    .setRemoveAudio(isVideo && (audioMuted || separateSplitAudio))
                     .setEffects(Effects(segmentAudioEffects, segmentEffects))
                     .build()
                 videoItems.add(item)
             }
-            if (isVideo && hasSourceAudio && !audioMuted && splitPoints.isNotEmpty()) {
+            if (separateSplitAudio) {
                 // Keep the embedded audio as one continuous, independent lane for
                 // this split source. The source range and timeline offset exactly
                 // match the video clip; the audio is not split into duplicate
