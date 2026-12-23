@@ -181,10 +181,13 @@ internal object TransitionVideoCompositionFactory {
 internal object TransitionCompositorMath {
     data class Presentation(
         val alpha: Float,
-        val scale: Float = 1f,
+        val scaleX: Float = 1f,
+        val scaleY: Float = 1f,
         val anchorX: Float = 0f,
         val anchorY: Float = 0f
-    )
+    ) {
+        val scale: Float get() = (scaleX + scaleY) * 0.5f
+    }
 
     fun presentationForInput(
         inputId: Int,
@@ -197,11 +200,9 @@ internal object TransitionCompositorMath {
         val window = windows.firstOrNull { timeMs >= it.startMs && timeMs < it.endMs }
             ?: return Presentation(0f)
         val progress = ((timeMs - window.startMs).toFloat() / window.durationMs.coerceAtLeast(1L)).coerceIn(0f, 1f)
-        return when (window.name) {
-            "Slide" -> Presentation(alpha = 1f, anchorX = (1f - progress).coerceIn(0f, 1f))
-            "Zoom" -> Presentation(alpha = 1f, scale = 0.72f + 0.28f * progress)
-            else -> Presentation(alpha = progress)
-        }
+        val definition = TransitionCatalog.find(window.name) ?: TransitionCatalog.legacy("Fade")!!
+        val value = TransitionCatalog.evaluate(definition, progress)
+        return Presentation(value.alpha, value.scaleX, value.scaleY, value.anchorX, value.anchorY)
     }
 
     fun alphaForInput(
@@ -228,7 +229,7 @@ internal class TransitionVideoCompositorSettings(
         )
         return StaticOverlaySettings.Builder()
             .setAlphaScale(presentation.alpha)
-            .setScale(presentation.scale, presentation.scale)
+            .setScale(presentation.scaleX, presentation.scaleY)
             .setBackgroundFrameAnchor(presentation.anchorX, presentation.anchorY)
             .build()
     }
