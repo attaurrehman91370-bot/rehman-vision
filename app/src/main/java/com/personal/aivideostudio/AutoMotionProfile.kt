@@ -100,7 +100,7 @@ internal object AutoMotionProfile {
     fun progressAtSourceTime(sourceTimeMs: Long, clipStartMs: Long, clipDurationMs: Long): Float {
         require(clipStartMs >= 0L) { "Clip start cannot be negative." }
         require(clipDurationMs > 0L) { "Clip duration must be positive." }
-        val elapsedMs = (sourceTimeMs - clipStartMs).coerceAtLeast(0L)
+        val elapsedMs = if (sourceTimeMs <= clipStartMs) 0L else sourceTimeMs - clipStartMs
         return (elapsedMs.toDouble() / clipDurationMs.toDouble()).toFloat().coerceIn(0f, 1f)
     }
 
