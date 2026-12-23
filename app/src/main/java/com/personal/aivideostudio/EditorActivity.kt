@@ -175,6 +175,7 @@ class EditorActivity : Activity() {
     private var videoPlayer: MediaPlayer? = null
     private var splitPreviewAudioPlayer: MediaPlayer? = null
     private var splitPreviewAudioUri: String? = null
+    private var splitPreviewAudioClipIndex = -1
     private var splitPreviewAudioPrepared = false
     private var splitPreviewAudioPendingSeekMs = 0L
     private var splitPreviewAudioSourceStartMs = 0L
@@ -1440,6 +1441,7 @@ class EditorActivity : Activity() {
         }
         splitPreviewAudioPlayer = null
         splitPreviewAudioUri = null
+        splitPreviewAudioClipIndex = -1
         splitPreviewAudioPrepared = false
         splitPreviewAudioPendingSeekMs = 0L
         splitPreviewAudioSourceStartMs = 0L
@@ -1456,7 +1458,9 @@ class EditorActivity : Activity() {
             if (splitPreviewAudioPlayer != null) releaseSplitPreviewAudio()
             return
         }
-        if (splitPreviewAudioUri == uri.toString() && splitPreviewAudioPlayer != null) {
+        if (SplitPreviewAudioPolicy.canReuseSourcePlayer(
+                splitPreviewAudioUri, splitPreviewAudioClipIndex, uri.toString(), currentPreviewIndex
+            ) && splitPreviewAudioPlayer != null) {
             if (!previewPlaying) {
                 val trim = clipTrimFor(currentPreviewIndex)
                 splitPreviewAudioSourceStartMs = trim.startMs.toLong()
@@ -1472,6 +1476,7 @@ class EditorActivity : Activity() {
         val player = MediaPlayer()
         splitPreviewAudioPlayer = player
         splitPreviewAudioUri = uri.toString()
+        splitPreviewAudioClipIndex = currentPreviewIndex
         splitPreviewAudioPendingSeekMs = startAtMs.coerceAtLeast(0L)
         val sourceTrim = clipTrimFor(currentPreviewIndex)
         splitPreviewAudioSourceStartMs = sourceTrim.startMs.toLong()
