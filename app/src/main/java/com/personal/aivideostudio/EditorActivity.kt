@@ -4676,6 +4676,7 @@ class EditorActivity : Activity() {
         previewPlaying = false
         playbackHandler.removeCallbacks(playbackTicker)
         videoView?.pause()
+        splitPreviewAudioPlayer?.pause()
         displayPreviewMedia(currentPreviewIndex, false)
         saveDraft()
         render()
@@ -4691,6 +4692,7 @@ class EditorActivity : Activity() {
         previewOverlapVideoView?.pause()
         audioPlayer?.pause()
         voicePlayer?.pause()
+        splitPreviewAudioPlayer?.pause()
         currentPreviewIndex = index
         currentClipTimelineStartMs = (0 until index).sumOf { clipDurationMs(it) }
         playhead = currentClipTimelineStartMs
