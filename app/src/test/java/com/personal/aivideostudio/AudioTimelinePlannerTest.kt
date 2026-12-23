@@ -265,6 +265,54 @@ class AudioTimelinePlannerTest {
     }
 
     @Test
+    fun keepsAdjacentEmbeddedAudioContinuousAcrossPlaybackSpeedChanges() {
+        val lanes = AudioTimelinePlanner.groupContiguousSourceSegments(
+            listOf(
+                AudioTimelinePlanner.SplitSourceSegmentRequest(
+                    4, 0L, 2_000L, 0L, 2_000L, playbackSpeed = 1f
+                ),
+                AudioTimelinePlanner.SplitSourceSegmentRequest(
+                    4, 2_000L, 4_000L, 1_500L, 1_000L, playbackSpeed = 2f
+                )
+            )
+        )
+
+        assertEquals(2, lanes.size)
+        assertEquals(listOf(0L, 2_000L), lanes.map { it.timelineStartMs })
+        assertEquals(listOf(2_000L, 1_000L), lanes.map { it.outputDurationMs })
+        assertEquals(3_000L, lanes.last().timelineEndMs)
+    }
+
+    @Test
+    fun computesVisualTailFromFinalSpeedAdjustedAudioLane() {
+        val lanes = AudioTimelinePlanner.groupContiguousSourceSegments(
+            listOf(
+                AudioTimelinePlanner.SplitSourceSegmentRequest(
+                    4, 0L, 2_000L, 0L, 2_000L, playbackSpeed = 1f
+                ),
+                AudioTimelinePlanner.SplitSourceSegmentRequest(
+                    4, 2_000L, 4_000L, 1_500L, 1_000L, playbackSpeed = 2f
+                )
+            )
+        )
+
+        assertEquals(500L, AudioTimelinePlanner.requiredVideoTailDurationMs(2_500L, lanes))
+    }
+
+    @Test
+    fun noSplitEmbeddedAudioMeansNoVisualTail() {
+        assertEquals(0L, AudioTimelinePlanner.requiredVideoTailDurationMs(7_000L, emptyList()))
+    }
+
+    @Test(expected = IllegalArgumentException::class)
+    fun rejectsOverflowWhenFindingContinuousAudioEnd() {
+        val lane = AudioTimelinePlanner.ContinuousSourceAudioLane(
+            1, 0, 0, 0L, 1L, Long.MAX_VALUE, 1L, 1f, "None"
+        )
+        AudioTimelinePlanner.requiredVideoTailDurationMs(1_000L, listOf(lane))
+    }
+
+    @Test
     fun skipsMutedAndSilentSplitAudioWithoutCreatingLanes() {
         val lanes = AudioTimelinePlanner.groupContiguousSourceSegments(
             listOf(
