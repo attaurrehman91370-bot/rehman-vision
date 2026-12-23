@@ -3800,6 +3800,8 @@ class EditorActivity : Activity() {
                     val verificationFailure = verifyRenderedExport(
                         output,
                         videoTotalDurationMs,
+                        evenWidth,
+                        evenHeight,
                         minimumContinuousAudioEndMs,
                         expectRenderedAudio
                     )
@@ -3908,6 +3910,8 @@ class EditorActivity : Activity() {
     private fun verifyRenderedExport(
         file: File,
         expectedVideoDurationMs: Long,
+        expectedVideoWidth: Int,
+        expectedVideoHeight: Int,
         minimumAudioDurationMs: Long,
         expectAudioTrack: Boolean
     ): String? {
@@ -3920,6 +3924,8 @@ class EditorActivity : Activity() {
             var hasAudio = false
             var videoDurationUs = 0L
             var audioDurationUs = 0L
+            var actualVideoWidth = 0
+            var actualVideoHeight = 0
             for (index in 0 until extractor.trackCount) {
                 val format = extractor.getTrackFormat(index)
                 val mime = format.getString(MediaFormat.KEY_MIME).orEmpty()
@@ -3929,6 +3935,8 @@ class EditorActivity : Activity() {
                 if (mime.startsWith("video/")) {
                     hasVideo = true
                     videoDurationUs = maxOf(videoDurationUs, durationUs)
+                    if (format.containsKey(MediaFormat.KEY_WIDTH)) actualVideoWidth = format.getInteger(MediaFormat.KEY_WIDTH)
+                    if (format.containsKey(MediaFormat.KEY_HEIGHT)) actualVideoHeight = format.getInteger(MediaFormat.KEY_HEIGHT)
                 } else if (mime.startsWith("audio/")) {
                     hasAudio = true
                     audioDurationUs = maxOf(audioDurationUs, durationUs)
@@ -3941,13 +3949,17 @@ class EditorActivity : Activity() {
                 ?.toLongOrNull() ?: 0L
             val actualVideoDurationMs = if (videoDurationUs > 0L) videoDurationUs / 1_000L else metadataDurationMs
             if (actualVideoDurationMs <= 0L) return "The rendered video duration could not be read."
+            if (actualVideoWidth != expectedVideoWidth || actualVideoHeight != expectedVideoHeight) {
+                return "Export resolution mismatch. Requested ${expectedVideoWidth}×${expectedVideoHeight}, rendered ${actualVideoWidth}×${actualVideoHeight}."
+            }
             val durationToleranceMs = maxOf(1_500L, expectedVideoDurationMs / 100L)
             if (expectedVideoDurationMs > 0L &&
                 kotlin.math.abs(actualVideoDurationMs - expectedVideoDurationMs) > durationToleranceMs
             ) {
                 return "Rendered duration mismatch. Expected about ${expectedVideoDurationMs} ms, found ${actualVideoDurationMs} ms."
             }
-            if (minimumAudioDurationMs > 0L && audioDurationUs > 0L) {
+            if (minimumAudioDurationMs > 0L) {
+                if (audioDurationUs <= 0L) return "The continuous embedded audio duration could not be verified."
                 val actualAudioDurationMs = audioDurationUs / 1_000L
                 if (actualAudioDurationMs + 1_500L < minimumAudioDurationMs) {
                     return "The continuous embedded audio ends too early. Expected at least ${minimumAudioDurationMs} ms, found ${actualAudioDurationMs} ms."
