@@ -18,22 +18,29 @@ internal object TransitionPreviewPlanner {
         boundarySourceMs: Long,
         sourceEndMs: Long,
         playbackSpeed: Float,
-        requestedDurationMs: Long
+        requestedDurationMs: Long,
+        speedCurve: String = "None"
     ): Overlap? {
         if (sourceStartMs < 0L || boundarySourceMs <= sourceStartMs ||
             sourceEndMs <= boundarySourceMs || !playbackSpeed.isFinite() ||
             playbackSpeed <= 0f
         ) return null
         val speed = playbackSpeed.coerceIn(0.2f, 8f)
-        val leftDurationMs = ((boundarySourceMs - sourceStartMs) / speed).toLong()
-        val rightDurationMs = ((sourceEndMs - boundarySourceMs) / speed).toLong()
+        val leftDurationMs = TransitionSpeedTimeline.outputDurationMs(
+            sourceStartMs, boundarySourceMs, speed, speedCurve
+        )
+        val rightDurationMs = TransitionSpeedTimeline.outputDurationMs(
+            boundarySourceMs, sourceEndMs, speed, speedCurve
+        )
         val durationMs = minOf(
             requestedDurationMs.coerceIn(50L, 3_000L),
             leftDurationMs / 2L,
             rightDurationMs / 2L
         )
         if (durationMs <= 0L) return null
-        val sourceSpanMs = (durationMs * speed).toLong().coerceAtLeast(1L)
+        val sourceSpanMs = TransitionSpeedTimeline.sourceSpanForTrailingOutputDurationMs(
+            sourceStartMs, boundarySourceMs, speed, speedCurve, durationMs
+        ).coerceAtLeast(1L)
         return Overlap(
             durationMs = durationMs,
             sourceSpanMs = sourceSpanMs,
