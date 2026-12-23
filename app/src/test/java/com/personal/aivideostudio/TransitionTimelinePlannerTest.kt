@@ -212,4 +212,37 @@ class TransitionTimelinePlannerTest {
             maxOverlapMs = -1
         )
     }
+
+    @Test fun reportsBoundariesWhereNoPositiveOverlapCanFit() {
+        val plan = TransitionTimelinePlanner.plan(
+            listOf(
+                TransitionTimelinePlanner.ClipTiming(1L),
+                TransitionTimelinePlanner.ClipTiming(1L),
+                TransitionTimelinePlanner.ClipTiming(1_000L)
+            ),
+            emptyList()
+        )
+
+        assertEquals(listOf(0), plan.untransitionableBoundaryIndices)
+        assertEquals(listOf(1), plan.transitions.map { it.boundaryIndex })
+        assertEquals(1, plan.overlaySegments.size)
+        assertEquals(1_001L, plan.totalDurationMs)
+    }
+
+    @Test fun zeroMaximumOverlapReportsEveryBoundaryAsUntransitionable() {
+        val plan = TransitionTimelinePlanner.plan(
+            listOf(
+                TransitionTimelinePlanner.ClipTiming(1_000L),
+                TransitionTimelinePlanner.ClipTiming(1_000L)
+            ),
+            emptyList(),
+            maxOverlapMs = 0L
+        )
+
+        assertEquals(listOf(0), plan.untransitionableBoundaryIndices)
+        assertTrue(plan.transitions.isEmpty())
+        assertTrue(plan.overlaySegments.isEmpty())
+        assertEquals(2_000L, plan.totalDurationMs)
+    }
+
 }
