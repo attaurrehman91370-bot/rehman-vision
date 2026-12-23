@@ -1609,8 +1609,29 @@ class EditorActivity : Activity() {
                 boundaryCount++
             }
         }
-        if (boundaryCount == 0) panel.addView(label("Import at least two clips to set a transition between them.", 12, Color.LTGRAY))
-        panel.addView(label("Manual changes affect only the selected clip boundary. Other transitions remain unchanged.", 11, Color.LTGRAY))
+        previewMediaUris.forEachIndexed { mediaIndex, uri ->
+            val raw = uri.toString()
+            val isVideo = (resolvedMediaMimeType(uri) ?: "").startsWith("video/")
+            if (isVideo) {
+                val duration = mediaDurationMs(uri).toLong().coerceAtLeast(1L)
+                val trim = clipTrimFor(mediaIndex, duration)
+                clipSplits[raw].orEmpty().filter { it > trim.startMs && it < trim.endMs }.distinct().sorted().forEach { splitMs ->
+                    val key = segmentTransitionKey(mediaIndex, splitMs)
+                    val current = AutoTransitionSuggestion.normalize(transitions.optJSONObject(key)?.optString("name", "Fade"))
+                    panel.addView(label("Clip ${mediaIndex + 1} split at ${clock(splitMs)} · $current", 12, Color.WHITE), lp(-1, dp(28)))
+                    val choices = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
+                    listOf("Fade", "Slide", "Zoom", "Flash").forEach { choice ->
+                        choices.addView(button(if (current == choice) "✓ $choice" else choice, "Set transition at clip ${mediaIndex + 1} split ${clock(splitMs)} to $choice") {
+                            setAutoTransitionForBoundary(key, "Clip ${mediaIndex + 1} split at ${clock(splitMs)}", choice)
+                        }, LinearLayout.LayoutParams(dp(104), dp(44)).apply { setMargins(dp(2), 0, dp(2), 0) })
+                    }
+                    panel.addView(HorizontalScrollView(this).apply { isHorizontalScrollBarEnabled = false; addView(choices) }, lp(-1, dp(48)))
+                    boundaryCount++
+                }
+            }
+        }
+        if (boundaryCount == 0) panel.addView(label("Add at least one clip boundary or split point to set transitions.", 12, Color.LTGRAY))
+        panel.addView(label("Manual changes affect only the selected boundary. All other automatic and manual transitions remain unchanged.", 11, Color.LTGRAY))
     }
 
     private fun setAutoTransitionForBoundary(boundaryKey: String, description: String, name: String) {
