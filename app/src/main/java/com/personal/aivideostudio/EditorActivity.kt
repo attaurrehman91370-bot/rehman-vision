@@ -192,6 +192,7 @@ class EditorActivity : Activity() {
     private val selfieSegmenter by selfieSegmenterLazy
     private var overlayVideoView: VideoView? = null
     private var previewOverlapPlayer: MediaPlayer? = null
+    private var previewOverlapImageView: ImageView? = null
     private var previewOverlapNextIndex = -1
     private var previewOverlapDurationMs = 0L
     private var previewOverlapStartElapsedMs = 0L
@@ -309,7 +310,9 @@ class EditorActivity : Activity() {
                 playbackHandler.postDelayed(this, 200L)
                 return
             } else if (imagePreviewView != null) {
-                playhead = imagePreviewBaseTime + (android.os.SystemClock.elapsedRealtime() - imagePreviewStartedAt)
+                val imageElapsedMs = android.os.SystemClock.elapsedRealtime() - imagePreviewStartedAt
+                playhead = imagePreviewBaseTime + imageElapsedMs
+                updatePreviewOverlap(-1L, imageElapsedMs)
                 if (playhead >= imagePreviewBaseTime + clipDurationMs(currentPreviewIndex)) {
                     advancePreviewMedia()
                     return
@@ -4240,6 +4243,7 @@ class EditorActivity : Activity() {
         overlayVideoView?.stopPlayback()
         overlayVideoView = null
         previewOverlapPlayer = null
+        previewOverlapImageView = null
         previewOverlapNextIndex = -1
         previewOverlapDurationMs = 0L
         videoView?.alpha = 1f
@@ -4331,33 +4335,34 @@ class EditorActivity : Activity() {
             val transitionDuration = previewOverlapDurationMs.coerceAtLeast(1L)
             val transitionStartElapsed = (clipDurationMs(currentPreviewIndex) - transitionDuration).coerceAtLeast(0L)
             val progress = ((clipElapsedMs - transitionStartElapsed).toFloat() / transitionDuration).coerceIn(0f, 1f)
-            val incoming = overlayVideoView ?: return
+            val incoming: View = overlayVideoView ?: previewOverlapImageView ?: return
+            val outgoing: View? = videoView ?: imagePreviewView
             when (previewOverlapName) {
                 "Slide" -> {
                     incoming.alpha = 1f
                     incoming.translationX = dp(72).toFloat() * (1f - progress)
-                    videoView?.alpha = 1f
+                    outgoing?.alpha = 1f
                 }
                 "Zoom" -> {
                     incoming.alpha = progress
                     incoming.scaleX = 0.72f + 0.28f * progress
                     incoming.scaleY = 0.72f + 0.28f * progress
-                    videoView?.alpha = 1f - progress
+                    outgoing?.alpha = 1f - progress
                 }
                 "Flash" -> {
                     incoming.alpha = progress
-                    videoView?.alpha = 1f - progress
+                    outgoing?.alpha = 1f - progress
                     flashOverlay?.alpha = if (progress in 0.42f..0.58f) 0.75f else 0f
                 }
                 else -> {
                     incoming.alpha = progress
-                    videoView?.alpha = 1f - progress
+                    outgoing?.alpha = 1f - progress
                 }
             }
             if (progress >= 1f) promotePreviewOverlap(previewOverlapNextIndex)
             return
         }
-        if (overlayVideoView != null || previewOverlapNextIndex >= 0) return
+        if (overlayVideoView != null || previewOverlapImageView != null || previewOverlapNextIndex >= 0) return
         val next = currentPreviewIndex + 1
         val transition = toolSettings.optJSONObject("edit.auto_transitions")?.optJSONObject(currentPreviewIndex.toString()) ?: return
         val duration = transition.optLong("durationMs", 250L).coerceIn(50L, 3000L)
@@ -4366,8 +4371,28 @@ class EditorActivity : Activity() {
         val overlap = minOf(duration, currentDuration / 2L, nextDuration / 2L)
         if (overlap < 1L || clipElapsedMs < currentDuration - overlap) return
         val nextUri = previewMediaUris[next]
-        if (!(resolvedMediaMimeType(nextUri) ?: "").startsWith("video/")) return
+        val nextType = resolvedMediaMimeType(nextUri) ?: return
+        if (!nextType.startsWith("video/") && !nextType.startsWith("image/")) return
         val target = canvasContainer ?: preview
+        if (nextType.startsWith("image/")) {
+            val bitmap = runCatching {
+                contentResolver.openInputStream(nextUri)?.use { stream ->
+                    BitmapFactory.decodeStream(stream, null, BitmapFactory.Options().apply { inSampleSize = 4 })
+                }
+            }.getOrNull() ?: return
+            val incomingImage = ImageView(this).apply {
+                alpha = 0f
+                setImageBitmap(bitmap)
+                scaleType = ImageView.ScaleType.FIT_CENTER
+                contentDescription = "Incoming image transition preview for clip ${next + 1}"
+            }
+            previewOverlapNextIndex = next
+            previewOverlapDurationMs = overlap
+            previewOverlapName = AutoTransitionSuggestion.normalize(transition.optString("name", "Fade"))
+            previewOverlapImageView = incomingImage
+            target.addView(incomingImage, FrameLayout.LayoutParams(-1, -1))
+            return
+        }
         val incoming = VideoView(this).apply {
             alpha = 0f
             setOnPreparedListener { player ->
@@ -4401,30 +4426,45 @@ class EditorActivity : Activity() {
     }
 
     private fun promotePreviewOverlap(next: Int) {
-        val incoming = overlayVideoView ?: return
+        val incomingVideo = overlayVideoView
+        val incomingImage = previewOverlapImageView
+        val incoming: View = incomingVideo ?: incomingImage ?: return
         if (next !in previewMediaUris.indices || previewOverlapNextIndex != next) return
         val target = canvasContainer ?: preview
-        val old = videoView
-        old?.setOnCompletionListener(null)
-        old?.stopPlayback()
-        old?.let { (it.parent as? ViewGroup)?.removeView(it) }
+        val oldVideo = videoView
+        oldVideo?.setOnCompletionListener(null)
+        oldVideo?.stopPlayback()
+        oldVideo?.let { (it.parent as? ViewGroup)?.removeView(it) }
+        imagePreviewView?.let { (it.parent as? ViewGroup)?.removeView(it) }
         (incoming.parent as? ViewGroup)?.removeView(incoming)
         incoming.alpha = 1f
         incoming.translationX = 0f
         incoming.scaleX = 1f
         incoming.scaleY = 1f
-        videoView = incoming
-        overlayVideoView = null
-        videoPlayer = previewOverlapPlayer
-        previewOverlapPlayer?.setVolume(if (audioMuted) 0f else 1f, if (audioMuted) 0f else 1f)
-        previewOverlapPlayer?.let { applyClipAudioEffects(it) }
         currentPreviewIndex = next
         val previousDuration = clipDurationMs(next - 1)
         currentClipTimelineStartMs += (previousDuration - previewOverlapDurationMs).coerceAtLeast(0L)
-        val trim = clipTrimFor(next, (previewOverlapPlayer?.duration ?: mediaDurationMs(previewMediaUris[next]).toInt()).toLong())
-        currentPreviewSourceStartMs = trim.startMs.toLong()
-        currentPreviewSourceEndMs = trim.endMs.toLong()
         playhead = currentClipTimelineStartMs + previewOverlapDurationMs
+        if (incomingVideo != null) {
+            videoView = incomingVideo
+            imagePreviewView = null
+            videoPlayer = previewOverlapPlayer
+            previewOverlapPlayer?.setVolume(if (audioMuted) 0f else 1f, if (audioMuted) 0f else 1f)
+            previewOverlapPlayer?.let { applyClipAudioEffects(it) }
+            val trim = clipTrimFor(next, (previewOverlapPlayer?.duration ?: mediaDurationMs(previewMediaUris[next]).toInt()).toLong())
+            currentPreviewSourceStartMs = trim.startMs.toLong()
+            currentPreviewSourceEndMs = trim.endMs.toLong()
+        } else {
+            videoView = null
+            imagePreviewView = incomingImage
+            videoPlayer = null
+            currentPreviewSourceStartMs = 0L
+            currentPreviewSourceEndMs = mediaDurationMs(previewMediaUris[next])
+            imagePreviewBaseTime = playhead
+            imagePreviewStartedAt = android.os.SystemClock.elapsedRealtime()
+        }
+        overlayVideoView = null
+        previewOverlapImageView = null
         previewOverlapPlayer = null
         previewOverlapNextIndex = -1
         previewOverlapDurationMs = 0L
@@ -4432,7 +4472,7 @@ class EditorActivity : Activity() {
         timeLabel?.text = clock(playhead)
         timelineScrubber?.progress = playhead.coerceAtMost(Int.MAX_VALUE.toLong()).toInt()
         target.addView(incoming, FrameLayout.LayoutParams(-1, -1, Gravity.CENTER))
-        if (previewPlaying && !incoming.isPlaying) incoming.start()
+        if (incomingVideo != null && previewPlaying && !incomingVideo.isPlaying) incomingVideo.start()
     }
 
     private fun advancePreviewMedia() {
