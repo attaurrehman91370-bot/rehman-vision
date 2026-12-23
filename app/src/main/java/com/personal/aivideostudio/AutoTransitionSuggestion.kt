@@ -1,29 +1,27 @@
 package com.personal.aivideostudio
 
 internal object AutoTransitionSuggestion {
-    private fun baseChoice(luminanceDifference: Float, colorDifference: Float): String {
+    /**
+     * Chooses only effects supported by the measured boundary difference.
+     * A clean/near-identical cut is intentionally left without a transition.
+     * The current lightweight analyzer measures luminance and RGB difference;
+     * it does not infer camera motion or subject scale, so it must not guess
+     * Slide or Zoom from those unsupported signals.
+     */
+    fun suggest(luminanceDifference: Float, colorDifference: Float, variation: Int = 0): String {
         val luminance = luminanceDifference.takeIf { it.isFinite() }?.coerceIn(0f, 1f) ?: 0f
         val color = colorDifference.takeIf { it.isFinite() }?.coerceIn(0f, 1f) ?: 0f
-        return when {
-            luminance > 0.38f -> "Fade"
-            color > 0.48f -> "Flash"
-            color > 0.30f -> "Dissolve"
-            luminance > 0.18f -> "Slide"
-            else -> "Zoom"
-        }
-    }
 
-    fun suggest(luminanceDifference: Float, colorDifference: Float, variation: Int = 0): String {
-        val base = baseChoice(luminanceDifference, colorDifference)
-        // Regeneration offers visually related alternatives instead of cycling blindly
-        // (which could turn a calm cut into an abrupt flash).
-        val alternatives = when (base) {
-            "Fade" -> listOf("Fade", "Dissolve", "Slide")
-            "Flash" -> listOf("Flash", "Fade", "Dissolve")
-            "Dissolve" -> listOf("Dissolve", "Fade", "Slide")
-            "Slide" -> listOf("Slide", "Dissolve", "Zoom")
-            else -> listOf("Zoom", "Slide", "Dissolve")
+        return when {
+            // A pronounced exposure/luminance jump benefits from a soft fade.
+            luminance >= 0.38f -> "Fade"
+            // Flash is reserved for very strong changes in both brightness
+            // and color, avoiding an aggressive flash on color-only changes.
+            luminance >= 0.28f && color >= 0.48f -> "Flash"
+            // Moderate overall visual change is better blended than pushed.
+            color >= 0.30f || luminance >= 0.18f -> "Dissolve"
+            // Do not add motion to a boundary without evidence that it helps.
+            else -> "None"
         }
-        return alternatives[Math.floorMod(variation, alternatives.size)]
     }
 }
