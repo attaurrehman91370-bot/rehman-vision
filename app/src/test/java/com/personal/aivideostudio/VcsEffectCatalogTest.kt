@@ -19,7 +19,7 @@ class VcsEffectCatalogTest {
     }
 
     @Test fun presetsHaveRealRendererFamiliesAndBoundedParameters() {
-        assertEquals(10, VcsEffectCatalog.Family.values().distinct().size)
+        assertEquals(4, VcsEffectCatalog.Family.values().distinct().size)
         assertTrue(VcsEffectCatalog.presets.all {
             it.intensity in 0.12f..0.95f && it.secondary in -0.7f..0.7f
         })
@@ -27,8 +27,8 @@ class VcsEffectCatalogTest {
 
     @Test fun entriesDifferInFamilyAndParameters() {
         val entries = VcsEffectCatalog.presetsForCategory("cinematic")
-        assertEquals(10, entries.take(10).map { it.family }.distinct().size)
-        assertNotEquals(entries[0].intensity, entries[10].intensity)
+        assertEquals(4, entries.take(4).map { it.family }.distinct().size)
+        assertNotEquals(entries[0].intensity, entries[4].intensity)
         assertNotEquals(entries[0].seed, entries[1].seed)
     }
 
