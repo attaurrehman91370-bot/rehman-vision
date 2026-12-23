@@ -262,6 +262,13 @@ class EditorActivity : Activity() {
     private var timeLabel: TextView? = null
     private var timelineScrubber: SeekBar? = null
     private var pendingPreviewSeekMs: Long? = null
+    private var pendingTimelineSeekMs: Long = -1L
+    private val timelineSeekRunnable = object : Runnable {
+        override fun run() {
+            val target = pendingTimelineSeekMs
+            if (target >= 0L && !previewPlaying) seekToProjectTime(target, finalize = false)
+        }
+    }
     private val playbackHandler = Handler(Looper.getMainLooper())
     private var previewMediaUris: List<Uri> = emptyList()
     private var savedMediaOrder: List<String> = emptyList()
@@ -575,10 +582,28 @@ class EditorActivity : Activity() {
             progress = playhead.coerceIn(0L, max.toLong()).toInt()
             contentDescription = "Project timeline position. Drag to seek the video preview."
             setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
-                override fun onProgressChanged(seekBar: SeekBar?, progress: Int, fromUser: Boolean) {}
-                override fun onStartTrackingTouch(seekBar: SeekBar?) {}
+                override fun onProgressChanged(seekBar: SeekBar?, progress: Int, fromUser: Boolean) {
+                    if (!fromUser) return
+                    pendingTimelineSeekMs = progress.toLong()
+                    playbackHandler.removeCallbacks(timelineSeekRunnable)
+                    playbackHandler.postDelayed(timelineSeekRunnable, 90L)
+                }
+                override fun onStartTrackingTouch(seekBar: SeekBar?) {
+                    previewPlaying = false
+                    playbackHandler.removeCallbacks(playbackTicker)
+                    playbackHandler.removeCallbacks(timelineSeekRunnable)
+                    videoView?.pause()
+                    overlayVideoView?.pause()
+                    audioPlayer?.pause()
+                    voicePlayer?.pause()
+                    playButton?.text = "▶"
+                    playButton?.contentDescription = "Play preview"
+                }
                 override fun onStopTrackingTouch(seekBar: SeekBar?) {
-                    seekBar?.let { seekToProjectTime(it.progress.toLong()) }
+                    playbackHandler.removeCallbacks(timelineSeekRunnable)
+                    val target = seekBar?.progress?.toLong() ?: pendingTimelineSeekMs
+                    pendingTimelineSeekMs = -1L
+                    if (target >= 0L) seekToProjectTime(target)
                 }
             })
         }
@@ -3741,7 +3766,7 @@ class EditorActivity : Activity() {
         timelineScrubber?.progress = playhead.coerceAtMost(Int.MAX_VALUE.toLong()).toInt()
         timeLabel?.text=clock(playhead);applyInterpolatedTransform();applyFadeEffect();saveDraft();announce("Playhead "+clock(playhead))
     }
-    private fun seekToProjectTime(requestedTimeMs: Long) {
+    private fun seekToProjectTime(requestedTimeMs: Long, finalize: Boolean = true) {
         if (previewMediaUris.isEmpty()) return
         previewPlaying = false
         playbackHandler.removeCallbacks(playbackTicker)
@@ -3800,8 +3825,10 @@ class EditorActivity : Activity() {
         timelineScrubber?.progress = playhead.coerceAtMost(Int.MAX_VALUE.toLong()).toInt()
         applyInterpolatedTransform()
         applyFadeEffect()
-        saveDraft()
-        announce("Playhead " + clock(playhead))
+        if (finalize) {
+            saveDraft()
+            announce("Playhead " + clock(playhead))
+        }
         // Refresh transforms after Android has presented the newly-seeked video frame.
         playbackHandler.postDelayed({
             if (!previewPlaying && currentPreviewIndex == targetIndex) {
