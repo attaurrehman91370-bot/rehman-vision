@@ -239,6 +239,32 @@ class AudioTimelinePlannerTest {
     }
 
     @Test
+    fun extendsVisualTailOnlyWhenContinuousSplitAudioOutlastsVideo() {
+        val lane = AudioTimelinePlanner.ContinuousSourceAudioLane(
+            sourceGroupId = 1, firstSegmentIndex = 0, lastSegmentIndex = 1,
+            sourceStartMs = 0L, sourceEndMs = 5_000L, timelineStartMs = 0L,
+            outputDurationMs = 5_000L, playbackSpeed = 1f, speedCurve = "None"
+        )
+        assertEquals(500L, AudioTimelinePlanner.requiredVideoTailDurationMs(4_500L, listOf(lane)))
+        assertEquals(0L, AudioTimelinePlanner.requiredVideoTailDurationMs(5_000L, listOf(lane)))
+        assertEquals(0L, AudioTimelinePlanner.requiredVideoTailDurationMs(5_500L, listOf(lane)))
+        assertEquals(0L, AudioTimelinePlanner.requiredVideoTailDurationMs(4_500L, emptyList()))
+    }
+
+    @Test
+    fun usesLatestEndAcrossMultipleContinuousAudioLanes() {
+        val lanes = listOf(
+            AudioTimelinePlanner.ContinuousSourceAudioLane(
+                1, 0, 1, 0L, 5_000L, 0L, 5_000L, 1f, "None"
+            ),
+            AudioTimelinePlanner.ContinuousSourceAudioLane(
+                2, 2, 3, 0L, 4_000L, 3_000L, 4_000L, 1f, "None"
+            )
+        )
+        assertEquals(2_500L, AudioTimelinePlanner.requiredVideoTailDurationMs(4_500L, lanes))
+    }
+
+    @Test
     fun skipsMutedAndSilentSplitAudioWithoutCreatingLanes() {
         val lanes = AudioTimelinePlanner.groupContiguousSourceSegments(
             listOf(
