@@ -4311,7 +4311,7 @@ class EditorActivity : Activity() {
             if (!key.startsWith("segment:$mediaIndex:")) return@mapNotNull null
             val start = key.substringAfterLast(':').toLongOrNull() ?: return@mapNotNull null
             val value = motionMap.optJSONObject(key) ?: return@mapNotNull null
-            Triple(start, value.optLong("sceneDurationMs", Long.MAX_VALUE).coerceAtLeast(1L), value)
+            Triple(start, value.optLong("clipDurationMs", Long.MAX_VALUE).coerceAtLeast(1L), value)
         }.toList()
         val selected = candidates.firstOrNull { sourceTime >= it.first && sourceTime < it.first + it.second }
             ?: candidates.filter { it.first <= sourceTime }.maxByOrNull { it.first }
