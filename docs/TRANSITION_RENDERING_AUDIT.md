@@ -1,73 +1,43 @@
-# Transition Rendering Architecture Audit
+# Auto Transition Rendering Audit
 
-Date: 2026-12-23  
-Branch: `feature/edit-17-category-layout`  
-Media3 version in the app: `1.11.2`
+Date: 2026-12-23
+Branch: `feature/edit-17-category-layout`
+Media3: `1.11.2`
 
-## Current implementation findings
+## Current implementation
 
-- The editor preview's `previewTransition()` animates the current canvas view. It does not decode and blend the outgoing and incoming clip frames together.
-- The export path currently places the edited clips and split segments into one sequential `EditedMediaItemSequence`. Items in one sequence do not overlap in time.
-- Existing per-item fade/slide/zoom/flash transforms affect frames belonging to one clip. They do not by themselves create a true clip-to-clip overlap.
-- Internal scene-change detection has been removed. Auto Motion now generates one motion profile per imported clip. Auto Transition compares only the end frame of one imported clip with the start frame of the next.
+- `TransitionTimelinePlanner` plans the actual exported segment list, including manual video splits and imported image/video clips. It clamps overlap to the requested duration, configured maximum, and half of both adjacent segment durations. Overlap shortens the combined video timeline; it does not append time.
+- `TransitionVideoCompositionFactory` builds the production main video sequence and a second incoming-head sequence. `EditorActivity.exportProject()` passes these sequences to the production `Composition` with time-based `VideoCompositorSettings`.
+- Fade uses an incoming-layer alpha ramp over the stable main layer. Slide moves the incoming layer from the right edge to center. Zoom scales the incoming layer from 0.72 to full size. Flash uses the existing timed white bitmap overlay on the clip transition window.
+- The transition name and duration are stored per boundary. Manually changing one boundary writes only that boundary's entry; other automatic/manual choices are retained.
+- Auto analysis compares adjacent imported clip end/start frames and frames immediately around each saved video split. It uses bounded 512px frame sampling and an 8x8 metric grid; if frame extraction is unavailable it records a Fade fallback and marks analysis unavailable. This is a visual heuristic, not semantic scene recognition.
+- Preview uses a dual-decoder overlap path on Android 14+ for imported clip boundaries and manually split video boundaries. It supports video/video, video/image, and image/video combinations. It falls back to the existing sequential preview on older API levels. Preview styles use matching Fade, Slide, Zoom, and Flash curves.
+- For a manually split source video with embedded audio, export routes its original source audio into audio-only Media3 sequences from the same URI. No intermediate audio file or pre-export lossy extraction is created. Separately imported Music and Voiceover tracks remain independent.
 
-## Media3 1.11.2 findings
+## Automated coverage
 
-1. `EditedMediaItemSequence` is sequential. Its items do not overlap.
-2. `Composition` can contain multiple sequences that overlap in composition time. `VideoCompositorSettings.getOverlaySettings(inputId, presentationTimeUs)` can vary alpha, scale, position, and rotation over time.
-3. `EditedMediaItemSequence.Builder.addGap(durationUs)` can align streams by adding a blank interval. An AndroidX Media3 contributor described a low-level transition layout using two sequences: sequence A contains clip A followed by a gap; sequence B contains a gap followed by clip B. A custom compositor-settings implementation controls each input during the overlap.
-4. The workaround is not a high-level transition API. Media3's public Composition guide still lists crossfading video/audio tracks as unsupported. The low-level sequence/gap/compositor route therefore needs a working export prototype and must not be treated as production-ready without tests.
-5. Media3's `CompositionPlayer` is experimental. Its current documentation lists single-sequence preview and a single video sequence plus one audio sequence as supported use cases, while multi-asset preview remains in active development. The 1.11.2 source exposes `setVideoGraphFactory`, and `MultipleInputVideoGraph.Factory` supports multiple video inputs, but that alone does not prove reliable transition preview on target devices.
-6. Media3's current effect/shader interfaces do not provide a general custom GLSL shader that samples two independent video streams at once. Simple alpha/position/scale/rotation transitions are plausible with compositor settings; complex two-input wipes or shader transitions need a separate compositor implementation or a rendered intermediate segment.
+- Planner tests cover empty/single/multiple clips, overlap bounds, short clips, adjacent transition windows, mixed durations, 100+ clip timelines, invalid durations, and time conversion overflow.
+- Compositor tests cover incoming alpha timing, Slide position, Zoom scale, hidden overlay intervals, and unrelated overlay inputs.
+- Audio planner and embedded-audio policy tests cover timeline mapping and the split-video routing conditions.
+- Latest CI result must be checked against the current branch head before claiming validation.
 
-## Recommended implementation sequence
+## Remaining gates and known risks
 
-### A. Platform-independent transition schedule
+- Device-level export, media-file playback, audio-sync, and preview lifecycle tests are intentionally deferred until the user is ready to test on the handset. They are not marked complete.
+- The export compositor currently supports distinct Fade, Slide, and Zoom compositor curves; Flash uses the timed white bitmap overlay in the per-clip effects path. These paths still require rendered-file visual comparison to confirm no black frames, edge gaps, or double-applied transforms.
+- The dual-decoder preview currently uses Android 14+ SurfaceView composition. Older supported Android versions use hard-cut preview; preview/export parity is therefore not established across the full minSdk range.
+- Preview split-boundary timing and clip-level boundary timing are implemented separately and need automated state/timeline regression coverage.
+- Audio sync across overlapping imported clips and split segments requires media-file validation, especially when speed curves or duration-changing audio processors are active. Do not claim lossless final export; the final export pipeline may encode audio.
+- The requested 400-entry transition catalog and category/search UI are not implemented. Do not count aliases or name-only variants as transitions.
+- Export Flash, Slide, and Zoom still need representative encoded-output validation; preview alone is not evidence of export parity.
 
-Create a pure Kotlin transition planner before changing the export path. It should calculate:
-- each clip's source in/out range and timeline start/end;
-- overlap start/end and duration for each adjacent clip pair;
-- aligned sequence gaps and per-input visibility/alpha/transform;
-- duration clamps for short clips;
-- stable timing for image/video mixtures, split clips, playback speed, and 100+ clips.
+## Status
 
-Add unit tests for no-transition projects, one clip, mixed image/video, short clips, adjacent transitions, split segments, duration clamping, cumulative timeline offsets, and invalid/zero durations.
-
-### B. Transformer export prototype
-
-Use two short test clips first. Build two aligned video sequences with a single transition window and custom `VideoCompositorSettings`. Verify:
-- both source frames are visible during the overlap;
-- alpha/position/scale curves use composition timestamps, not clip-local timestamps;
-- no black gap, duplicate frame, or unintended duration change appears;
-- source audio remains continuous and synchronized;
-- the output file is playable and its duration matches the planned timeline.
-
-Only expand to more clips after this prototype passes.
-
-### C. Preview prototype
-
-Test the same Composition with `CompositionPlayer` and `MultipleInputVideoGraph.Factory`. Verify playback, pause, seeking, scrubbing, surface lifecycle, audio, and memory use. The app currently uses a single-video preview path, so preview integration requires an explicit architecture change; do not claim preview/export parity until the same transition schedule is rendered and compared in both paths.
-
-### D. Fallback decision
-
-If multi-sequence CompositionPlayer preview is unstable or unsupported on target devices, evaluate either:
-- a synchronized dual-decoder EGL preview compositor; or
-- rendering only the short transition windows to temporary clips and concatenating them during export.
-
-Benchmark memory, export time, battery/thermal impact, cancellation, and temporary-file cleanup before choosing. Do not add a third-party paid SDK or cloud dependency.
-
-### E. Catalog gate
-
-Do not create or count the requested 400 transitions until the renderer is proven. Each catalog entry must map to a real, parameterized rendering configuration. Variations that only rename the same effect do not count as distinct transitions.
-
-## Current status
-
-- Architecture audit: complete.
-- Internal scene-detection removal and clip-level Auto Motion refactor: committed separately on the active branch.
-- Transition schedule model: implemented in `TransitionTimelinePlanner.kt`, with unit coverage for timing, clamping, and adjacent windows.
-- Isolated video-only Media3 composition prototype: added in `TransitionVideoCompositionFactory.kt`. It builds a main video sequence plus an aligned incoming-video sequence and applies a time-based alpha ramp through `VideoCompositorSettings`.
-- The prototype is not connected to `EditorActivity` and is not production export integration. It intentionally strips source audio from its video sequences; source-audio continuity, overlap/mixing, and sync still require a separate design and media-file verification.
-- True overlapping transition preview: not implemented. Preview/export parity is not established.
-- Prototype unit tests cover compositor alpha timing; CI validation is pending.
-- Device verification: not performed.
-- APK: not built.
+Production overlap export wiring: implemented, CI-gated.
+Per-boundary manual settings: implemented, CI-gated.
+Auto boundary analysis: implemented with heuristic metrics, CI-gated.
+Split embedded-audio routing: implemented for export, media-level sync not yet verified.
+Dual-layer preview: implemented for supported Android 14+ path, CI-gated.
+400 distinct transition catalog: not implemented.
+Device validation: deferred by user.
+APK: not built.
