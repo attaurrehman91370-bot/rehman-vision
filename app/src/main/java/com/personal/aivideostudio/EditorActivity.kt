@@ -4485,6 +4485,10 @@ class EditorActivity : Activity() {
         seekAudioPlayersToPlayhead()
         target.addView(incoming, 1, FrameLayout.LayoutParams(-1, -1, Gravity.CENTER))
         if (incomingVideo != null && previewPlaying && !incomingVideo.isPlaying) incomingVideo.start()
+        if (previewPlaying) {
+            playbackHandler.removeCallbacks(playbackTicker)
+            playbackHandler.post(playbackTicker)
+        }
     }
 
     private fun advancePreviewMedia() {
