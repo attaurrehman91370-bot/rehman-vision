@@ -312,8 +312,8 @@ class EditorActivity : Activity() {
                 }
                 val clipElapsedMs = ((video.currentPosition - currentPreviewSourceStartMs).coerceAtLeast(0) / playbackSpeed.coerceIn(0.2f, 8f)).toLong()
                 playhead = currentClipTimelineStartMs + clipElapsedMs
-                updatePreviewOverlap(video.currentPosition.toLong(), clipElapsedMs)
                 syncSplitPreviewAudioToVideo(video.currentPosition.toLong())
+                updatePreviewOverlap(video.currentPosition.toLong(), clipElapsedMs)
             } else if (video != null) {
                 // VideoView prepares asynchronously. Keep the explicit Play request alive until it starts.
                 playbackHandler.postDelayed(this, 200L)
@@ -4971,11 +4971,12 @@ class EditorActivity : Activity() {
             imagePreviewView = null
             releaseClipAudioEffects()
             videoPlayer = previewOverlapPlayer
-            previewOverlapPlayer?.setVolume(if (audioMuted) 0f else 1f, if (audioMuted) 0f else 1f)
-            previewOverlapPlayer?.let { applyClipAudioEffects(it) }
             val trim = clipTrimFor(next, (previewOverlapPlayer?.duration ?: mediaDurationMs(previewMediaUris[next]).toInt()).toLong())
             currentPreviewSourceStartMs = trim.startMs.toLong()
             currentPreviewSourceEndMs = trim.endMs.toLong()
+            val incomingHasSplitAudio = hasSplitEmbeddedAudio(previewMediaUris[next])
+            previewOverlapPlayer?.setVolume(if (incomingHasSplitAudio || audioMuted) 0f else 1f, if (incomingHasSplitAudio || audioMuted) 0f else 1f)
+            if (!incomingHasSplitAudio) previewOverlapPlayer?.let { applyClipAudioEffects(it) }
             ensureSplitPreviewAudio(previewMediaUris[next], trim.startMs.toLong())
         } else {
             videoView = null
