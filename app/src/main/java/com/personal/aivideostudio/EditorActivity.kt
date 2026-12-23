@@ -1093,9 +1093,9 @@ class EditorActivity : Activity() {
         saveDraft()
         updatePreviewOverlays()
     }
-    private fun previewTransition(name:String){
+    private fun previewTransition(name:String, durationOverrideMs:Long?=null){
         val view=canvasContainer?:return
-        val duration=(toolSettings.optInt("fx.transition_duration",5)*100L).coerceIn(100L,3000L)
+        val duration=(durationOverrideMs ?: toolSettings.optInt("fx.transition_duration",5)*100L).coerceIn(100L,3000L)
         view.animate().cancel();view.alpha=1f;view.translationX=0f;view.scaleX=1f;view.scaleY=1f
         when(name){
             "Fade","Dissolve"->{view.alpha=0f;view.animate().alpha(1f).setDuration(duration).start()}
@@ -4192,6 +4192,11 @@ class EditorActivity : Activity() {
         playhead = currentClipTimelineStartMs
         currentPreviewIndex = next
         displayPreviewMedia(currentPreviewIndex, true)
+        val transition = toolSettings.optJSONObject("edit.auto_transitions")?.optJSONObject((next - 1).toString())
+        val transitionName = transition?.optString("name", "None") ?: "None"
+        if (transitionName != "None") {
+            previewTransition(transitionName, transition.optLong("durationMs", 500L))
+        }
     }
 
     private fun startPreviewAudio() {
