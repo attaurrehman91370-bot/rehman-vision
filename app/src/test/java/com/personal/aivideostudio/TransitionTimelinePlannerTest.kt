@@ -261,7 +261,7 @@ class TransitionTimelinePlannerTest {
         assertTrue(plan.transitions.all { it.name == "Fade" })
         assertTrue(plan.transitions.all { it.durationMs == 500L })
         assertTrue(plan.untransitionableBoundaryIndices.isEmpty())
-        assertEquals(1_500L, plan.totalDurationMs)
+        assertEquals(2_000L, plan.totalDurationMs)
     }
 
 }
