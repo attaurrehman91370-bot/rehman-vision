@@ -606,6 +606,7 @@ class EditorActivity : Activity() {
                     playbackHandler.removeCallbacks(timelineSeekRunnable)
                     videoView?.pause()
                     overlayVideoView?.pause()
+                    previewOverlapVideoView?.pause()
                     audioPlayer?.pause()
                     voicePlayer?.pause()
                     playButton?.text = "▶"
@@ -3031,6 +3032,7 @@ class EditorActivity : Activity() {
         val target = canvasContainer ?: preview
         target.removeAllViews()
         overlayVideoView?.stopPlayback();overlayVideoView=null
+        previewOverlapVideoView?.stopPlayback();previewOverlapVideoView=null
         previewOverlapImageView=null
         previewOverlapPlayer=null
         previewOverlapNextIndex=-1
@@ -4193,6 +4195,7 @@ class EditorActivity : Activity() {
         playbackHandler.removeCallbacks(playbackTicker)
         videoView?.pause()
         overlayVideoView?.pause()
+        previewOverlapVideoView?.pause()
         audioPlayer?.pause()
         voicePlayer?.pause()
         currentPreviewIndex = index
@@ -4397,7 +4400,7 @@ class EditorActivity : Activity() {
             previewOverlapDurationMs = overlap
             previewOverlapName = AutoTransitionSuggestion.normalize(transition?.optString("name", "Fade") ?: "Fade")
             previewOverlapImageView = incomingImage
-            target.addView(incomingImage, FrameLayout.LayoutParams(-1, -1))
+            target.addView(incomingImage, 1, FrameLayout.LayoutParams(-1, -1))
             return
         }
         val incoming = VideoView(this).apply {
@@ -4427,7 +4430,7 @@ class EditorActivity : Activity() {
         previewOverlapName = AutoTransitionSuggestion.normalize(transition?.optString("name", "Fade") ?: "Fade")
         previewOverlapStartElapsedMs = android.os.SystemClock.elapsedRealtime()
         previewOverlapVideoView = incoming
-        target.addView(incoming, FrameLayout.LayoutParams(-1, -1, Gravity.CENTER))
+        target.addView(incoming, 1, FrameLayout.LayoutParams(-1, -1, Gravity.CENTER))
         incoming.setVideoURI(nextUri)
         if (sourcePositionMs < 0L) previewOverlapStartElapsedMs = 0L
     }
@@ -4480,7 +4483,7 @@ class EditorActivity : Activity() {
         timeLabel?.text = clock(playhead)
         timelineScrubber?.progress = playhead.coerceAtMost(Int.MAX_VALUE.toLong()).toInt()
         seekAudioPlayersToPlayhead()
-        target.addView(incoming, FrameLayout.LayoutParams(-1, -1, Gravity.CENTER))
+        target.addView(incoming, 1, FrameLayout.LayoutParams(-1, -1, Gravity.CENTER))
         if (incomingVideo != null && previewPlaying && !incomingVideo.isPlaying) incomingVideo.start()
     }
 
@@ -4965,7 +4968,7 @@ class EditorActivity : Activity() {
     private fun dp(v:Int)=(v*resources.displayMetrics.density).toInt()
     private fun clock(ms:Long)=String.format(java.util.Locale.US,"%02d:%02d.%03d",ms/60000,(ms/1000)%60,ms%1000)
     private fun announce(s:String){if(getSharedPreferences("vcs_settings",MODE_PRIVATE).getBoolean("accessibility.announcements",true))root.announceForAccessibility(s)}
-    override fun onPause(){if(isVoiceRecording)stopVoiceRecording(false);stopSfxPreview();previewPlaying=false;playbackHandler.removeCallbacks(playbackTicker);videoView?.pause();overlayVideoView?.pause();audioPlayer?.pause();voicePlayer?.pause();playButton?.text="▶";playButton?.contentDescription="Play preview";saveDraft();super.onPause()}
+    override fun onPause(){if(isVoiceRecording)stopVoiceRecording(false);stopSfxPreview();previewPlaying=false;playbackHandler.removeCallbacks(playbackTicker);videoView?.pause();overlayVideoView?.pause();previewOverlapVideoView?.pause();audioPlayer?.pause();voicePlayer?.pause();playButton?.text="▶";playButton?.contentDescription="Play preview";saveDraft();super.onPause()}
     override fun onDestroy(){ autoReframeThread?.interrupt();autoReframeThread=null;autoReframeDialog?.setOnCancelListener(null);autoReframeDialog?.dismiss();autoReframeDialog=null;if(isVoiceRecording)stopVoiceRecording(false);releaseClipAudioEffects();videoPlayer=null;runCatching{activeDenoiseTransformer?.cancel()};activeDenoiseTransformer=null;denoiseDialog?.dismiss();denoiseDialog=null;shakeAnimator?.cancel();stopSfxPreview();playbackHandler.removeCallbacks(playbackTicker);exportProgressHandler.removeCallbacks(exportProgressTask);videoView?.stopPlayback();videoView=null;releaseAudioEffects(false);releaseAudioEffects(true);audioPlayer?.release();audioPlayer=null;voicePlayer?.release();voicePlayer=null;runCatching{voiceRecorder?.release()};voiceRecorder=null;speechRecognizer?.destroy();speechRecognizer=null;recordingHandler.removeCallbacksAndMessages(null);if(selfieSegmenterLazy.isInitialized())runCatching{selfieSegmenter.close()};backgroundRemovedBitmap?.recycle();super.onDestroy()}
     override fun onBackPressed(){if(sheet!=null)closeSheet()else{saveDraft();super.onBackPressed()}}
 }
