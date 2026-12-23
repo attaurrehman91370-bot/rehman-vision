@@ -3710,22 +3710,18 @@ class EditorActivity : Activity() {
                         }
                     })))
                 }
-                val speedPair = if (isVideo && (playbackSpeed != 1f || toolSettings.optString("speed.speed_curve", "None") != "None") && !audioMuted && hasSourceAudio) {
+                val speedCurveName = toolSettings.optString("speed.speed_curve", "None")
+                val speedPair = if (isVideo && (playbackSpeed != 1f || speedCurveName != "None")) {
                     Effects.createExperimentalSpeedChangingEffect(object : SpeedProvider {
-                        override fun getSpeed(timeUs: Long):Float {
-                            val base=playbackSpeed.coerceIn(0.2f,8f)
-                            val curve=toolSettings.optString("speed.speed_curve","None")
-                            val phase=((timeUs/1_000_000L)%4L).toInt()
-                            val factor=when(curve){"Montage"->if(phase%2==0)1.8f else 0.65f;"Hero"->when(phase){0->0.45f;1,2->1f;else->0.55f};"Jump Cut"->if(phase%2==0)2.2f else 0.8f;else->1f}
-                            return (base*factor).coerceIn(0.2f,8f)
-                        }
-                        override fun getNextSpeedChangeTimeUs(timeUs: Long):Long {
-                            return if(toolSettings.optString("speed.speed_curve","None")=="None")C.TIME_UNSET else ((timeUs/1_000_000L)+1L)*1_000_000L
-                        }
+                        override fun getSpeed(timeUs: Long): Float =
+                            TransitionSpeedTimeline.speedAt(segmentStart, timeUs, playbackSpeed, speedCurveName)
+
+                        override fun getNextSpeedChangeTimeUs(timeUs: Long): Long =
+                            if (speedCurveName == "None") C.TIME_UNSET
+                            else TransitionSpeedTimeline.nextSpeedChangeTimeUs(segmentStart, timeUs)
                     })
                 } else null
                 if (speedPair != null) segmentEffects.add(speedPair.second)
-                if (isVideo && playbackSpeed != 1f && (audioMuted || !hasSourceAudio)) segmentEffects.add(SpeedChangeEffect(playbackSpeed.coerceIn(0.2f, 8f)))
                 val segmentAudioEffects = mutableListOf<AudioProcessor>()
                 if (isVideo && hasSourceAudio && !audioMuted) {
                     if (silenceRemovalEnabled(raw)) segmentAudioEffects.add(SilenceRemovalAudioProcessor(silenceKeepDurationMs(raw)))
@@ -3753,7 +3749,7 @@ class EditorActivity : Activity() {
                     val clipFadeOut = (toolSettings.optInt("audio.fade_out",0) * 1000L).coerceAtLeast(0L)
                     if (clipFadeIn > 0L || clipFadeOut > 0L) segmentAudioEffects.add(FadeEnvelopeProcessor(clipFadeIn,clipFadeOut,clipEnd-clipStart,timeOffsetMs=segmentStart-clipStart))
                 }
-                speedPair?.first?.let { segmentAudioEffects.add(it) }
+                if (hasSourceAudio && !audioMuted) speedPair?.first?.let { segmentAudioEffects.add(it) }
                 transitionVideoSources.add(
                     TransitionVideoCompositionFactory.SourceSegment(
                         uri = uri,
@@ -3761,7 +3757,7 @@ class EditorActivity : Activity() {
                         isVideo = isVideo,
                         sourceStartMs = segmentStart,
                         sourceEndMs = segmentEnd,
-                        durationMs = ((segmentEnd - segmentStart) / playbackSpeed.coerceIn(0.2f, 8f)).toLong().coerceAtLeast(1L),
+                        durationMs = if (isVideo) TransitionSpeedTimeline.outputDurationMs(segmentStart, segmentEnd, playbackSpeed, speedCurveName) else ((segmentEnd - segmentStart) / playbackSpeed.coerceIn(0.2f, 8f)).toLong().coerceAtLeast(1L),
                         audioEffects = segmentAudioEffects.toList(),
                         videoEffects = segmentEffects.toList(),
                         removeAudio = isVideo && (audioMuted || separateSplitAudio),
@@ -3779,7 +3775,7 @@ class EditorActivity : Activity() {
                     .build()
                 videoItems.add(item)
             }
-            sequenceOffsetMs += ((clipEnd - clipStart) / playbackSpeed.coerceIn(0.2f, 8f)).toLong()
+            sequenceOffsetMs += if (isVideo) TransitionSpeedTimeline.outputDurationMs(clipStart, clipEnd, playbackSpeed, toolSettings.optString("speed.speed_curve", "None")) else ((clipEnd - clipStart) / playbackSpeed.coerceIn(0.2f, 8f)).toLong()
         }
         if (videoItems.isEmpty()) {
             Toast.makeText(this, "No valid clips are available for export.", Toast.LENGTH_LONG).show()
