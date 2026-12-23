@@ -92,6 +92,18 @@ internal object AutoMotionProfile {
         return available[family * variations.size + variation.coerceIn(0, variations.lastIndex)]
     }
 
+    /**
+     * Returns normalized progress using absolute source-media timestamps.
+     * Preview and export both call this helper so trims and manual splits
+     * cannot restart or accelerate an automatically applied clip motion.
+     */
+    fun progressAtSourceTime(sourceTimeMs: Long, clipStartMs: Long, clipDurationMs: Long): Float {
+        require(clipStartMs >= 0L) { "Clip start cannot be negative." }
+        require(clipDurationMs > 0L) { "Clip duration must be positive." }
+        val elapsedMs = (sourceTimeMs - clipStartMs).coerceAtLeast(0L)
+        return (elapsedMs.toDouble() / clipDurationMs.toDouble()).toFloat().coerceIn(0f, 1f)
+    }
+
     fun evaluate(style: String, progress: Float, intensity: Float): Transform {
         val effect = effectById(style)
         if (effect != null) return evaluateEffect(effect, progress, intensity)
