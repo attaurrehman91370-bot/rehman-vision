@@ -40,4 +40,11 @@ class SplitPreviewAudioPolicyTest {
         assertTrue(SplitPreviewAudioPolicy.clipFadeFactor(8_500L, 1_000L, 9_000L, 1_000L, 1_000L) == 0.5f)
     }
 
+    @Test fun continuousAudioPlayerReuseRequiresSameImportedClipInstance() {
+        assertTrue(SplitPreviewAudioPolicy.canReuseSourcePlayer("content://video/1", 2, "content://video/1", 2))
+        assertFalse(SplitPreviewAudioPolicy.canReuseSourcePlayer("content://video/1", 2, "content://video/1", 3))
+        assertFalse(SplitPreviewAudioPolicy.canReuseSourcePlayer("content://video/1", 2, "content://video/2", 2))
+        assertFalse(SplitPreviewAudioPolicy.canReuseSourcePlayer(null, -1, "content://video/1", 2))
+    }
+
 }
