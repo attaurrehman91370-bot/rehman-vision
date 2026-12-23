@@ -1,6 +1,13 @@
 package com.personal.aivideostudio
 
 internal object SplitPreviewAudioPolicy {
+    fun canReuseSourcePlayer(
+        existingUri: String?,
+        existingClipIndex: Int,
+        requestedUri: String,
+        requestedClipIndex: Int
+    ): Boolean = existingUri == requestedUri && existingClipIndex == requestedClipIndex
+
     fun useContinuousSourceAudio(hasEmbeddedAudio: Boolean, splitCount: Int): Boolean =
         hasEmbeddedAudio && splitCount > 0
 
