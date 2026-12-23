@@ -155,20 +155,37 @@ internal object TransitionVideoCompositionFactory {
 }
 
 internal object TransitionCompositorMath {
+    data class Presentation(
+        val alpha: Float,
+        val scale: Float = 1f,
+        val anchorX: Float = 0f,
+        val anchorY: Float = 0f
+    )
+
+    fun presentationForInput(
+        inputId: Int,
+        presentationTimeUs: Long,
+        windows: List<TransitionTimelinePlanner.TransitionWindow>,
+        hasTransitionOverlay: Boolean = true
+    ): Presentation {
+        if (inputId != 1 || !hasTransitionOverlay) return Presentation(1f)
+        val timeMs = presentationTimeUs.coerceAtLeast(0L) / 1_000L
+        val window = windows.firstOrNull { timeMs >= it.startMs && timeMs < it.endMs }
+            ?: return Presentation(0f)
+        val progress = ((timeMs - window.startMs).toFloat() / window.durationMs.coerceAtLeast(1L)).coerceIn(0f, 1f)
+        return when (window.name) {
+            "Slide" -> Presentation(alpha = 1f, anchorX = (1f - progress).coerceIn(0f, 1f))
+            "Zoom" -> Presentation(alpha = 1f, scale = 0.72f + 0.28f * progress)
+            else -> Presentation(alpha = progress)
+        }
+    }
+
     fun alphaForInput(
         inputId: Int,
         presentationTimeUs: Long,
         windows: List<TransitionTimelinePlanner.TransitionWindow>,
         hasTransitionOverlay: Boolean = true
-    ): Float {
-        if (inputId > 1 || (inputId == 1 && !hasTransitionOverlay)) return 1f
-        val timeMs = presentationTimeUs.coerceAtLeast(0L) / 1_000L
-        val window = windows.firstOrNull { timeMs >= it.startMs && timeMs < it.endMs }
-        if (inputId == 1) return if (window == null) 0f else 1f
-        if (window == null || window.durationMs <= 0L) return 1f
-        val progress = (timeMs - window.startMs).toFloat() / window.durationMs.toFloat()
-        return (1f - progress).coerceIn(0f, 1f)
-    }
+    ): Float = presentationForInput(inputId, presentationTimeUs, windows, hasTransitionOverlay).alpha
 }
 
 @androidx.media3.common.util.UnstableApi
@@ -182,8 +199,13 @@ internal class TransitionVideoCompositorSettings(
     }
 
     override fun getOverlaySettings(inputId: Int, presentationTimeUs: Long): OverlaySettings {
+        val presentation = TransitionCompositorMath.presentationForInput(
+            inputId, presentationTimeUs, windows, hasTransitionOverlay
+        )
         return StaticOverlaySettings.Builder()
-            .setAlphaScale(TransitionCompositorMath.alphaForInput(inputId, presentationTimeUs, windows, hasTransitionOverlay))
+            .setAlphaScale(presentation.alpha)
+            .setScale(presentation.scale, presentation.scale)
+            .setBackgroundFrameAnchor(presentation.anchorX, presentation.anchorY)
             .build()
     }
 }
