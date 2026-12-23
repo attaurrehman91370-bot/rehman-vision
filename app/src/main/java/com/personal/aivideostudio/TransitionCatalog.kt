@@ -112,13 +112,13 @@ internal object TransitionCatalog {
     }
 
     fun legacy(name: String): Definition? {
-        val familyId = when (name.trim().lowercase()) {
-            "fade" -> "fade"
-            "flash" -> "flash"
-            "slide" -> "slide_left"
-            "zoom" -> "zoom_in"
-            else -> return null
-        }
+        val normalized = name.trim().lowercase()
+        val familyId = families.firstOrNull { it.title.lowercase() == normalized }?.id
+            ?: when (normalized) {
+                "slide" -> "slide_left"
+                "zoom" -> "zoom_in"
+                else -> return null
+            }
         return all.first { it.familyId == familyId && it.variant == 7 }
     }
 
