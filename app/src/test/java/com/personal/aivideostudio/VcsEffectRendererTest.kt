@@ -20,6 +20,18 @@ class VcsEffectRendererTest {
         }
     }
 
+    @Test fun clipEffectOverridesProjectAndPreviewOverridesBoth() {
+        val presets = VcsEffectCatalog.presets
+        val project = presets[0].id
+        val clip = presets[1].id
+        val preview = presets[2].id
+        assertEquals(project, VcsEffectRenderer.effectivePresetId(project, null))
+        assertEquals(clip, VcsEffectRenderer.effectivePresetId(project, clip))
+        assertEquals(preview, VcsEffectRenderer.effectivePresetId(project, clip, preview))
+        assertEquals(project, VcsEffectRenderer.effectivePresetId(project, "missing"))
+        assertEquals("", VcsEffectRenderer.effectivePresetId(null, "missing"))
+    }
+
     @Test fun parameterizedPresetsHaveDifferentSettings() {
         val presets = VcsEffectCatalog.presetsForCategory("cinematic")
         assertTrue(presets.map { it.intensity }.distinct().size > 10)
