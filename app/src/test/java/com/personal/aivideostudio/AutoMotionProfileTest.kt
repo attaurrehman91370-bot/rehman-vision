@@ -70,4 +70,38 @@ class AutoMotionProfileTest {
         assertTrue(AutoMotionProfile.styles.contains("Ken Burns"))
         assertTrue(AutoMotionProfile.styles.contains("Subtle Handheld"))
     }
+
+    @Test
+    fun sourceTimeProgressIsContinuousAcrossManualSplitSegments() {
+        val clipStartMs = 1_000L
+        val clipDurationMs = 8_000L
+        val splitAtMs = 4_500L
+
+        val beforeSplit = AutoMotionProfile.progressAtSourceTime(splitAtMs - 1L, clipStartMs, clipDurationMs)
+        val afterSplit = AutoMotionProfile.progressAtSourceTime(splitAtMs, clipStartMs, clipDurationMs)
+
+        assertEquals(0.437375f, beforeSplit, 0.00001f)
+        assertEquals(0.4375f, afterSplit, 0.00001f)
+        assertTrue(afterSplit > beforeSplit)
+    }
+
+    @Test
+    fun sourceTimeProgressUsesTheWholeTrimmedClipForEachSegment() {
+        val wholeClipProgress = AutoMotionProfile.progressAtSourceTime(6_000L, 2_000L, 8_000L)
+        val splitSegmentProgress = AutoMotionProfile.progressAtSourceTime(6_000L, 2_000L, 8_000L)
+
+        assertEquals(0.5f, wholeClipProgress, 0.00001f)
+        assertEquals(wholeClipProgress, splitSegmentProgress, 0.00001f)
+    }
+
+    @Test
+    fun sourceTimeProgressClampsOutsideClipAndRejectsInvalidDuration() {
+        assertEquals(0f, AutoMotionProfile.progressAtSourceTime(500L, 1_000L, 2_000L), 0f)
+        assertEquals(1f, AutoMotionProfile.progressAtSourceTime(4_000L, 1_000L, 2_000L), 0f)
+    }
+
+    @Test(expected = IllegalArgumentException::class)
+    fun sourceTimeProgressRejectsZeroDuration() {
+        AutoMotionProfile.progressAtSourceTime(1_000L, 1_000L, 0L)
+    }
 }
