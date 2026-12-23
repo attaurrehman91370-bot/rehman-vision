@@ -234,6 +234,8 @@ class AudioTimelinePlannerTest {
             )
         )
         assertEquals(2, lanes.size)
+        assertEquals(0L, lanes[0].timelineStartMs)
+        assertEquals(1_000L, lanes[1].timelineStartMs)
     }
 
     @Test
