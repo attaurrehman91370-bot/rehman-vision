@@ -148,13 +148,13 @@ internal object TransitionCatalog {
                 anchorX = 0f; anchorY = 0f
             }
             "zoom_in", "iris_in" -> {
-                val start = if (definition.familyId == "iris_in") 0.18f else 0.72f - 0.22f * strength
+                val start = if (definition.familyId == "iris_in") 0.18f + (1.3f - strength) * 0.25f else 0.72f - 0.22f * strength
                 scaleX = start + (1f - start) * easeOut
                 scaleY = scaleX
                 anchorX = 0f; anchorY = 0f
             }
             "zoom_out", "iris_out" -> {
-                val end = if (definition.familyId == "iris_out") 0.18f else 1.28f + 0.22f * strength
+                val end = if (definition.familyId == "iris_out") 0.35f + strength * 0.45f else 1.28f + 0.22f * strength
                 scaleX = end + (1f - end) * easeIn
                 scaleY = scaleX
                 anchorX = 0f; anchorY = 0f
