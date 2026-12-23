@@ -1591,7 +1591,7 @@ class EditorActivity : Activity() {
         panel.addView(button("Regenerate Auto Transitions", "Reanalyze clip and split boundaries while preserving manual choices") {
             analyzeAndApplyAutoTransitions(true)
         }, lp(-1, dp(46)))
-        panel.addView(numericStepper("Transition Duration", "edit.auto_transition_duration", 500, 100, 3000, "ms", listOf(100, 250, 500)))
+        panel.addView(numericStepper("Default Auto Transition Duration", "edit.auto_transition_duration", 250, 50, 3000, "ms", listOf(100, 200, 250, 500)))
         val transitions = toolSettings.optJSONObject("edit.auto_transitions") ?: JSONObject()
         var boundaryCount = 0
         previewMediaUris.forEachIndexed { mediaIndex, _ ->
@@ -1640,7 +1640,7 @@ class EditorActivity : Activity() {
         val existing = transitions.optJSONObject(boundaryKey) ?: JSONObject()
         val normalizedName = AutoTransitionSuggestion.normalize(name)
         existing.put("name", normalizedName)
-        existing.put("durationMs", toolSettings.optInt("edit.auto_transition_duration", 500).coerceIn(100, 3000))
+        existing.put("durationMs", toolSettings.optInt("edit.auto_transition_duration.$boundaryKey", existing.optInt("durationMs", toolSettings.optInt("edit.auto_transition_duration", 250))).coerceIn(50, 3000))
         existing.put("source", "manual")
         transitions.put(boundaryKey, existing)
         toolSettings.put("edit.auto_transitions", transitions)
@@ -1773,7 +1773,7 @@ class EditorActivity : Activity() {
         activeAutoTransitions = true
         announce(if (regenerate) "Regenerating transitions at every clip and split boundary." else "Analyzing every clip and split boundary.")
         val previous = runCatching { JSONObject(toolSettings.optJSONObject("edit.auto_transitions")?.toString() ?: "{}") }.getOrDefault(JSONObject())
-        val durationMs = toolSettings.optInt("edit.auto_transition_duration", 500).coerceIn(100, 3000)
+        val durationMs = toolSettings.optInt("edit.auto_transition_duration", 250).coerceIn(50, 3000)
         val progress = ProgressDialog(this).apply {
             setTitle("Auto Transitions")
             setMessage("Analyzing boundaries · 0%")
@@ -1805,7 +1805,7 @@ class EditorActivity : Activity() {
                         val suggestion = metric?.let { AutoTransitionSuggestion.suggest(it) } ?: "Fade"
                         val result = JSONObject()
                             .put("name", suggestion)
-                            .put("durationMs", durationMs)
+                            .put("durationMs", toolSettings.optInt("edit.auto_transition_duration.${task.key}", durationMs).coerceIn(50, 3000))
                             .put("source", "auto")
                             .put("analysisAvailable", metric != null)
                         metric?.let {
@@ -4270,7 +4270,7 @@ class EditorActivity : Activity() {
         displayPreviewMedia(currentPreviewIndex, true)
         val transition = toolSettings.optJSONObject("edit.auto_transitions")?.optJSONObject((next - 1).toString())
         val transitionName = AutoTransitionSuggestion.normalize(transition?.optString("name", "Fade"))
-        previewTransition(transitionName, transition?.optLong("durationMs", 500L) ?: 500L)
+        previewTransition(transitionName, transition?.optLong("durationMs", 250L) ?: 250L)
     }
 
     private fun startPreviewAudio() {
