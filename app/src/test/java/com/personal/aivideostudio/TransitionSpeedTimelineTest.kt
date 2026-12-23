@@ -1,0 +1,47 @@
+package com.personal.aivideostudio
+
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+class TransitionSpeedTimelineTest {
+    @Test fun noneCurveRetainsConstantSpeedMath() {
+        assertEquals(2_000L, TransitionSpeedTimeline.outputDurationMs(0L, 4_000L, 2f, "None"))
+        assertEquals(1_000L, TransitionSpeedTimeline.sourceOffsetMsForOutputMs(0L, 4_000L, 2f, "None", 500L))
+    }
+
+    @Test fun montageDurationIntegratesEachOneSecondSourcePhase() {
+        val duration = TransitionSpeedTimeline.outputDurationMs(0L, 4_000L, 1f, "Montage")
+        assertEquals(4_189L, duration)
+    }
+
+    @Test fun sourceOffsetInvertsTheIntegratedMontageTimeline() {
+        val sourceOffset = TransitionSpeedTimeline.sourceOffsetMsForOutputMs(
+            0L, 4_000L, 1f, "Montage", 1_000L
+        )
+        assertEquals(1_289L, sourceOffset)
+    }
+
+    @Test fun speedCurvePhaseIsAnchoredToOriginalSourceTimeAcrossSplits() {
+        assertEquals(1.8f, TransitionSpeedTimeline.speedAt(0L, 0L, 1f, "Montage"), 0f)
+        assertEquals(0.65f, TransitionSpeedTimeline.speedAt(0L, 1_000_000L, 1f, "Montage"), 0f)
+        assertEquals(0.65f, TransitionSpeedTimeline.speedAt(1_000L, 0L, 1f, "Montage"), 0f)
+        assertEquals(1.8f, TransitionSpeedTimeline.speedAt(2_000L, 0L, 1f, "Montage"), 0f)
+    }
+
+    @Test fun nextChangeTimeUsesOriginalSourceClock() {
+        assertEquals(500_000L, TransitionSpeedTimeline.nextSpeedChangeTimeUs(500L, 0L))
+        assertEquals(1_500_000L, TransitionSpeedTimeline.nextSpeedChangeTimeUs(500L, 1_000_000L))
+    }
+
+    @Test fun durationAndInverseMappingStayBoundedForHeroAndJumpCut() {
+        listOf("Hero", "Jump Cut").forEach { curve ->
+            val duration = TransitionSpeedTimeline.outputDurationMs(250L, 5_250L, 1.25f, curve)
+            assertTrue(duration > 0L)
+            val source = TransitionSpeedTimeline.sourceOffsetMsForOutputMs(
+                250L, 5_250L, 1.25f, curve, duration / 2L
+            )
+            assertTrue(source in 0L..5_000L)
+        }
+    }
+}
