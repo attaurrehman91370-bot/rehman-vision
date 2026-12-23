@@ -3611,8 +3611,9 @@ class EditorActivity : Activity() {
         val transitionTailFrameUri = if (splitAudioTailMs > 0L) {
             val lastVisual = transitionVideoSources.last()
             if (lastVisual.isVideo) {
-                transitionTailFrameFile = createTransitionTailFrame(lastVisual)
-                Uri.fromFile(transitionTailFrameFile)
+                val tailFile = createTransitionTailFrame(lastVisual)
+                transitionTailFrameFile = tailFile
+                Uri.fromFile(tailFile)
             } else {
                 lastVisual.uri
             }
