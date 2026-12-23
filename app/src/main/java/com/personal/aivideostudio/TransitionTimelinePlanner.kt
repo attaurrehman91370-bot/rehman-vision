@@ -45,6 +45,11 @@ internal object TransitionTimelinePlanner {
         val durationMs: Long get() = endMs - startMs
     }
 
+    companion object {
+        const val DEFAULT_AUTO_TRANSITION_DURATION_MS = 500L
+        const val DEFAULT_AUTO_TRANSITION_NAME = "Fade"
+    }
+
     data class Plan(
         val mainSegments: List<MainTrackSegment>,
         val overlaySegments: List<OverlaySegment>,
@@ -65,9 +70,11 @@ internal object TransitionTimelinePlanner {
         }
 
         val overlaps = List((clips.size - 1).coerceAtLeast(0)) { boundary ->
-            val requested = requests.getOrNull(boundary)?.durationMs ?: 0L
+            val requested = requests.getOrNull(boundary)?.durationMs
+                ?.takeIf { it > 0L }
+                ?: DEFAULT_AUTO_TRANSITION_DURATION_MS
             minOf(
-                requested.coerceAtLeast(0L),
+                requested,
                 maxOverlapMs,
                 clips[boundary].durationMs / 2L,
                 clips[boundary + 1].durationMs / 2L
@@ -115,7 +122,9 @@ internal object TransitionTimelinePlanner {
                 windows.add(
                     TransitionWindow(
                         boundaryIndex = boundary,
-                        name = requests.getOrNull(boundary)?.name?.takeIf { it.isNotBlank() } ?: "Fade",
+                        name = requests.getOrNull(boundary)?.name
+                            ?.takeIf { it.isNotBlank() && !it.equals("None", ignoreCase = true) }
+                            ?: DEFAULT_AUTO_TRANSITION_NAME,
                         startMs = start,
                         endMs = checkedAdd(start, overlap)
                     )
