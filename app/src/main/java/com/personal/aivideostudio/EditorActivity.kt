@@ -1598,7 +1598,7 @@ class EditorActivity : Activity() {
     private fun segmentTransitionKey(mediaIndex: Int, boundaryMs: Long) = "segment:$mediaIndex:$boundaryMs"
 
     private fun addAutoTransitionControls(panel: LinearLayout) {
-        panel.addView(label("Auto Transitions analyzes every adjacent clip boundary and every saved video split. It does not use semantic scene detection.", 11, Color.LTGRAY), lp(-1, dp(48)))
+        panel.addView(label("400 rendered transition profiles in 5 categories. Search or browse by category. Auto selection uses low-resolution visual-change analysis, not semantic scene detection.", 11, Color.LTGRAY), lp(-1, dp(58)))
         panel.addView(button("Analyze & Apply Clip Transitions", "Compare the ending and starting frames of adjacent clips and choose transitions") {
             analyzeAndApplyAutoTransitions(false)
         }, lp(-1, dp(48)))
@@ -1620,6 +1620,9 @@ class EditorActivity : Activity() {
                     }, LinearLayout.LayoutParams(dp(104), dp(44)).apply { setMargins(dp(2), 0, dp(2), 0) })
                 }
                 panel.addView(HorizontalScrollView(this).apply { isHorizontalScrollBarEnabled = false; addView(choices) }, lp(-1, dp(48)))
+                panel.addView(button("Browse 400 transitions", "Search and choose a transition from five categories") {
+                    showTransitionCatalogPicker(key, "Clip ${mediaIndex + 1} to ${mediaIndex + 2}", current)
+                }, lp(-1, dp(44)))
                 panel.addView(numericStepper("Clip boundary duration", "edit.auto_transition_duration.$key", transitions.optJSONObject(key)?.optInt("durationMs", toolSettings.optInt("edit.auto_transition_duration", 250)) ?: toolSettings.optInt("edit.auto_transition_duration", 250), 50, 3000, "ms", listOf(50, 100, 200, 250, 500)), lp(-1, dp(112)))
                 boundaryCount++
             }
@@ -1641,6 +1644,9 @@ class EditorActivity : Activity() {
                         }, LinearLayout.LayoutParams(dp(104), dp(44)).apply { setMargins(dp(2), 0, dp(2), 0) })
                     }
                     panel.addView(HorizontalScrollView(this).apply { isHorizontalScrollBarEnabled = false; addView(choices) }, lp(-1, dp(48)))
+                    panel.addView(button("Browse 400 transitions", "Search and choose a transition from five categories") {
+                        showTransitionCatalogPicker(key, "Clip ${mediaIndex + 1} split at ${clock(splitMs)}", current)
+                    }, lp(-1, dp(44)))
                     panel.addView(numericStepper("Split boundary duration", "edit.auto_transition_duration.$key", transitions.optJSONObject(key)?.optInt("durationMs", toolSettings.optInt("edit.auto_transition_duration", 250)) ?: toolSettings.optInt("edit.auto_transition_duration", 250), 50, 3000, "ms", listOf(50, 100, 200, 250, 500)), lp(-1, dp(112)))
                     boundaryCount++
                 }
@@ -1650,12 +1656,77 @@ class EditorActivity : Activity() {
         panel.addView(label("Manual changes affect only the selected boundary. All other automatic and manual transitions remain unchanged.", 11, Color.LTGRAY))
     }
 
+    private fun showTransitionCatalogPicker(boundaryKey: String, description: String, currentName: String) {
+        var selectedCategory = "all"
+        val content = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(12), dp(8), dp(12), dp(8))
+        }
+        val search = EditText(this).apply {
+            hint = "Search 400 transitions"
+            singleLine = true
+            inputType = InputType.TYPE_CLASS_TEXT
+            contentDescription = "Search transition catalog"
+        }
+        content.addView(search, lp(-1, dp(48)))
+        val categoryScroll = HorizontalScrollView(this).apply { isHorizontalScrollBarEnabled = false }
+        val categoryRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+        categoryScroll.addView(categoryRow)
+        content.addView(categoryScroll, lp(-1, dp(48)))
+        val results = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        val resultsScroll = ScrollView(this).apply { addView(results) }
+        content.addView(resultsScroll, LinearLayout.LayoutParams(-1, dp(360)))
+        lateinit var dialog: AlertDialog
+        fun renderCategories() {
+            categoryRow.removeAllViews()
+            val options = listOf(TransitionCatalog.Category("all", "All")) + TransitionCatalog.categories
+            options.forEach { category ->
+                categoryRow.addView(button(
+                    if (selectedCategory == category.id) "✓ ${category.title}" else category.title,
+                    "Filter transitions by ${category.title}"
+                ) {
+                    selectedCategory = category.id
+                    renderCategories()
+                    renderResults()
+                }, LinearLayout.LayoutParams(-2, dp(42)).apply { setMargins(dp(2), 0, dp(2), 0) })
+            }
+        }
+        fun renderResults() {
+            results.removeAllViews()
+            val matches = TransitionCatalog.search(search.text?.toString().orEmpty(), selectedCategory)
+            matches.take(60).forEach { definition ->
+                results.addView(button(
+                    if (definition.name == currentName) "✓ ${definition.name}" else definition.name,
+                    "Use ${definition.name} at $description"
+                ) {
+                    dialog.dismiss()
+                    setAutoTransitionForBoundary(boundaryKey, description, definition.name)
+                }, lp(-1, dp(42)))
+            }
+            val status = if (matches.size > 60) "Showing 60 of ${matches.size} matches. Refine search." else "${matches.size} transitions found."
+            results.addView(label(status, 11, Color.LTGRAY), lp(-1, dp(32)))
+        }
+        search.addTextChangedListener(object : android.text.TextWatcher {
+            override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) = Unit
+            override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) { renderResults() }
+            override fun afterTextChanged(s: android.text.Editable?) = Unit
+        })
+        renderCategories()
+        renderResults()
+        dialog = AlertDialog.Builder(this)
+            .setTitle("Transition Library · 400")
+            .setView(content)
+            .setNegativeButton("Close", null)
+            .create()
+        dialog.show()
+    }
+
     private fun setAutoTransitionForBoundary(boundaryKey: String, description: String, name: String) {
         val transitions = toolSettings.optJSONObject("edit.auto_transitions") ?: JSONObject()
         saveSnapshot()
         val existing = transitions.optJSONObject(boundaryKey) ?: JSONObject()
-        val normalizedName = AutoTransitionSuggestion.normalize(name)
-        existing.put("name", normalizedName)
+        val normalizedName = AutoTransitionSuggestion.normalize(name)\n        val definition = TransitionCatalog.find(normalizedName)
+        existing.put("name", normalizedName)\n        definition?.let { existing.put("transitionId", it.id).put("categoryId", it.categoryId) }
         existing.put("durationMs", toolSettings.optInt("edit.auto_transition_duration.$boundaryKey", existing.optInt("durationMs", toolSettings.optInt("edit.auto_transition_duration", 250))).coerceIn(50, 3000))
         existing.put("source", "manual")
         transitions.put(boundaryKey, existing)
