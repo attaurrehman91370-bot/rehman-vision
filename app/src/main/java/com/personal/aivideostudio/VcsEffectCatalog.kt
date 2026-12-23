@@ -7,8 +7,7 @@ package com.personal.aivideostudio
 internal object VcsEffectCatalog {
     data class Category(val id: String, val title: String)
     enum class Family {
-        COLOR_GRADE, CONTRAST, SOFT_BLUR, VIGNETTE, FILM_GRAIN,
-        LIGHT_LEAK, GLITCH, MONOCHROME, WARMTH, COOL_TONE
+        COLOR_GRADE, CONTRAST, SOFT_BLUR, MONOCHROME
     }
     data class Preset(
         val id: String,
