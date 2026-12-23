@@ -102,7 +102,7 @@ This is the single source of truth for remaining implementation. A checkbox may 
 - Implemented in the current feature branch: 400 parameterized profiles (20 families × 20 profiles), five categories, search/picker, boundary-specific manual overrides, bounded auto-analysis with Fade fallback, overlap timeline planning, production Media3 compositor, and Flash family rendering.
 - Implemented continuous embedded-audio preview/export for manually split source video. Export coalesces contiguous source ranges; preview uses a single audio-only player. Duplicate imports are now distinguished by clip instance.
 - Added shared source-anchored speed-curve calculations for Montage, Hero, and Jump Cut across video export duration, speed-provider timing, transition source mapping, live preview playback/seeking, and continuous split-audio duration.
-- Validation: CI run #958 passed Unit Tests and Android Lint on commit 922785b, before the later speed-curve and duplicate-import changes. Current PR head cab551a has no reported CI run/status yet. Do not treat the new changes as validated until CI passes.
+- Validation: CI run #958 passed Unit Tests and Android Lint on commit 922785b, before the later speed-curve and duplicate-import changes. The latest feature-branch commits have no reported CI run/status yet. Do not treat the new changes as validated until CI passes.
 - Still incomplete: Android 12/13 use sequential transition preview, so cross-version preview/export parity is not established. Duration-changing audio processors and rendered-media duration/sync checks need further modelling and validation. Device playback checks remain deferred.
 - No APK was built and no Android manual/emulator tests were run for this work.
 
