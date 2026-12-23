@@ -84,16 +84,22 @@ internal class TransitionVideoCompositorSettings(
 }
 
 internal object TransitionCompositorMath {
+    /**
+     * The main sequence is registered first and is the compositor's top layer.
+     * Fade that top layer out while the incoming sequence remains opaque beneath it.
+     * Fading the lower layer in would leave the opaque main layer covering it.
+     */
     fun alphaForInput(
         inputId: Int,
         presentationTimeUs: Long,
         windows: List<TransitionTimelinePlanner.TransitionWindow>
     ): Float {
-        if (inputId == 0) return 1f
-        if (inputId != 1) return 0f
+        if (inputId !in 0..1) return 0f
         val timeMs = presentationTimeUs.coerceAtLeast(0L) / 1_000L
-        val window = windows.firstOrNull { timeMs >= it.startMs && timeMs < it.endMs } ?: return 0f
-        if (window.durationMs <= 0L) return 0f
-        return ((timeMs - window.startMs).toFloat() / window.durationMs.toFloat()).coerceIn(0f, 1f)
+        val window = windows.firstOrNull { timeMs >= it.startMs && timeMs < it.endMs }
+        if (inputId == 1) return 1f
+        if (window == null || window.durationMs <= 0L) return 1f
+        val progress = (timeMs - window.startMs).toFloat() / window.durationMs.toFloat()
+        return (1f - progress).coerceIn(0f, 1f)
     }
 }
