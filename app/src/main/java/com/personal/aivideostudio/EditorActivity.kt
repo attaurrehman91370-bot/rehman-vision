@@ -1478,6 +1478,7 @@ class EditorActivity : Activity() {
             splitPreviewAudioSourceStartMs = trim.startMs.toLong()
             splitPreviewAudioSourceEndMs = trim.endMs.toLong()
             if (!previewPlaying) {
+                runCatching { splitPreviewAudioPlayer?.pause() }
                 splitPreviewAudioPendingSeekMs = startAtMs.coerceAtLeast(0L)
                 if (splitPreviewAudioPrepared) {
                     runCatching { splitPreviewAudioPlayer?.seekTo(splitPreviewAudioPendingSeekMs.coerceAtMost(Int.MAX_VALUE.toLong()).toInt()) }
@@ -4449,6 +4450,7 @@ class EditorActivity : Activity() {
         videoView?.pause()
         audioPlayer?.pause()
         voicePlayer?.pause()
+        splitPreviewAudioPlayer?.pause()
         playButton?.text = "▶"
         playButton?.contentDescription = "Play preview"
         val total = previewMediaUris.indices.sumOf { clipDurationMs(it) }.coerceAtLeast(1L)
