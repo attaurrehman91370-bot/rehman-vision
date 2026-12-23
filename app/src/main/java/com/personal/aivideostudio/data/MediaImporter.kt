@@ -10,6 +10,7 @@ import android.graphics.Rect
 import android.media.MediaMetadataRetriever
 import android.net.Uri
 import android.os.Build
+import com.personal.aivideostudio.BitmapDecodeSizing
 import java.io.File
 import java.io.FileOutputStream
 import java.text.SimpleDateFormat
@@ -74,7 +75,8 @@ class MediaImporter(
         val source = (if (isVideo) videoFrame(uri) else decodeImage(uri)) ?: return null
         var output: Bitmap? = null
         return try {
-            output = Bitmap.createBitmap(THUMB_W, THUMB_H, Bitmap.Config.ARGB_8888)
+            val thumbnail = Bitmap.createBitmap(THUMB_W, THUMB_H, Bitmap.Config.ARGB_8888)
+            output = thumbnail
             val targetRatio = THUMB_W.toFloat() / THUMB_H.toFloat()
             val w = source.width
             val h = source.height
@@ -87,10 +89,10 @@ class MediaImporter(
                 val top = (h - cropH) / 2
                 Rect(0, top, w, top + cropH)
             }
-            Canvas(output).drawBitmap(source, srcRect, Rect(0, 0, THUMB_W, THUMB_H), Paint(Paint.FILTER_BITMAP_FLAG))
+            Canvas(thumbnail).drawBitmap(source, srcRect, Rect(0, 0, THUMB_W, THUMB_H), Paint(Paint.FILTER_BITMAP_FLAG))
             thumbsDir.mkdirs()
             val file = File(thumbsDir, "$id.jpg")
-            FileOutputStream(file).use { output.compress(Bitmap.CompressFormat.JPEG, 85, it) }
+            FileOutputStream(file).use { thumbnail.compress(Bitmap.CompressFormat.JPEG, 85, it) }
             file.absolutePath
         } catch (e: Exception) {
             null
