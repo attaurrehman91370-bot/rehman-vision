@@ -3296,6 +3296,10 @@ class EditorActivity : Activity() {
             Bitmap.createBitmap(1080, 1920, Bitmap.Config.ARGB_8888).also { Canvas(it).drawColor(if (fxPreset == "Fade") Color.BLACK else Color.WHITE) }
         } else null
         val videoItems = mutableListOf<EditedMediaItem>()
+        // Split source videos get a dedicated audio-only sequence. This reads the
+        // original compressed audio samples directly, avoiding an intermediate
+        // lossy transcode or changes to the user's separate Music/Voiceover tracks.
+        val splitEmbeddedAudioSequences = mutableListOf<EditedMediaItemSequence>()
         var videoTotalDurationMs = 0L
         var sequenceOffsetMs = 0L
         mediaSources.forEachIndexed { mediaIndex, raw ->
@@ -3523,10 +3527,56 @@ class EditorActivity : Activity() {
                 speedPair?.first?.let { segmentAudioEffects.add(it) }
                 val item = EditedMediaItem.Builder(mediaBuilder.build())
                     .setFrameRate(30)
-                    .setRemoveAudio(isVideo && audioMuted)
+                    .setRemoveAudio(isVideo && (audioMuted || (hasSourceAudio && splitPoints.isNotEmpty())))
                     .setEffects(Effects(segmentAudioEffects, segmentEffects))
                     .build()
                 videoItems.add(item)
+            }
+            if (isVideo && hasSourceAudio && !audioMuted && splitPoints.isNotEmpty()) {
+                // Keep the embedded audio as one continuous, independent lane for
+                // this split source. The source range and timeline offset exactly
+                // match the video clip; the audio is not split into duplicate
+                // overlapping fragments at visual transition boundaries.
+                val audioMedia = MediaItem.Builder().setUri(uri).setClippingConfiguration(
+                    MediaItem.ClippingConfiguration.Builder()
+                        .setStartPositionMs(clipStart)
+                        .setEndPositionMs(clipEnd)
+                        .build()
+                ).build()
+                val audioProcessors = mutableListOf<AudioProcessor>()
+                val speedCurve = toolSettings.optString("speed.speed_curve", "None")
+                if (playbackSpeed != 1f || speedCurve != "None") {
+                    val speedAudioPair = Effects.createExperimentalSpeedChangingEffect(object : SpeedProvider {
+                        override fun getSpeed(timeUs: Long): Float {
+                            val base = playbackSpeed.coerceIn(0.2f, 8f)
+                            val phase = ((timeUs / 1_000_000L) % 4L).toInt()
+                            val factor = when (speedCurve) {
+                                "Montage" -> if (phase % 2 == 0) 1.8f else 0.65f
+                                "Hero" -> when (phase) { 0 -> 0.45f; 1, 2 -> 1f; else -> 0.55f }
+                                "Jump Cut" -> if (phase % 2 == 0) 2.2f else 0.8f
+                                else -> 1f
+                            }
+                            return (base * factor).coerceIn(0.2f, 8f)
+                        }
+                        override fun getNextSpeedChangeTimeUs(timeUs: Long): Long {
+                            return if (speedCurve == "None") C.TIME_UNSET else ((timeUs / 1_000_000L) + 1L) * 1_000_000L
+                        }
+                    })
+                    audioProcessors.add(speedAudioPair.first)
+                }
+                val extractedAudioItem = EditedMediaItem.Builder(audioMedia)
+                    .setRemoveVideo(true)
+                    .setEffects(Effects(audioProcessors, emptyList()))
+                    .build()
+                val audioSequenceBuilder = if (clipTimelineOffset > 0L) {
+                    val silenceItem = EditedMediaItem.Builder(
+                        MediaItem.fromUri(Uri.fromFile(createSilenceWav(clipTimelineOffset)))
+                    ).setRemoveVideo(true).build()
+                    EditedMediaItemSequence.Builder(silenceItem).addItem(extractedAudioItem)
+                } else {
+                    EditedMediaItemSequence.Builder(extractedAudioItem)
+                }
+                splitEmbeddedAudioSequences.add(audioSequenceBuilder.build())
             }
             sequenceOffsetMs += ((clipEnd - clipStart) / playbackSpeed.coerceIn(0.2f, 8f)).toLong()
         }
@@ -3541,6 +3591,7 @@ class EditorActivity : Activity() {
             .experimentalSetForceAudioTrack(true)
             .build()
         val sequences = mutableListOf(videoSequence)
+        sequences.addAll(splitEmbeddedAudioSequences)
         overlayUri?.let { raw ->
             val overlay = Uri.parse(raw)
             if (resolvedMediaMimeType(overlay)?.startsWith("video/") == true) {
