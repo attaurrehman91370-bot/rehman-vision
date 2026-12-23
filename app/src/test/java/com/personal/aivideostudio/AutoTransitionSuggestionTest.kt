@@ -24,12 +24,12 @@ class AutoTransitionSuggestionTest {
         assertEquals("Dissolve", AutoTransitionSuggestion.suggest(0.25f, 0.1f))
     }
 
-    @Test fun similarFramesKeepNaturalCutWithoutForcedTransition() {
-        assertEquals("None", AutoTransitionSuggestion.suggest(0.05f, 0.1f))
+    @Test fun similarFramesReceiveSubtleFallbackTransition() {
+        assertEquals("Fade", AutoTransitionSuggestion.suggest(0.05f, 0.1f))
     }
 
-    @Test fun invalidMetricsAreHandledSafelyWithoutInventingMotion() {
-        assertEquals("None", AutoTransitionSuggestion.suggest(Float.NaN, Float.POSITIVE_INFINITY))
+    @Test fun invalidMetricsReceiveSafeFallbackTransition() {
+        assertEquals("Fade", AutoTransitionSuggestion.suggest(Float.NaN, Float.POSITIVE_INFINITY))
     }
 
     @Test fun regenerationDoesNotForceAnUnsuitableAlternative() {
