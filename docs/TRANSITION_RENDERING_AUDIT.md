@@ -29,7 +29,7 @@ Media3: `1.11.2`
 
 ## Remaining work
 
-- Split-video preview audio continuity is not complete. During a manually split transition, the outgoing video player remains audible while the incoming split player is muted. On promotion, the incoming player's audio is enabled after it has advanced through the overlap. That can skip the incoming overlap source samples in preview. Export's continuous split-audio lane is implemented separately; preview needs a continuous audio-only source timeline with correct pause, seek, speed, volume, and cleanup handling.
+- Split-video preview now routes embedded source audio through one continuous audio-only MediaPlayer for the entire imported source. Both the outgoing and incoming split VideoViews are muted, the audio player is not restarted at split boundaries, and it is synchronized to the video clock with bounded drift correction. Pause/resume, source seeking, playback speed, clip fades/volume, mute, source changes, decoder errors, and Activity cleanup are handled. Unit tests cover the routing policy and drift threshold. Actual handset timing and audio-quality verification remain pending.
 - Android 12/13 still use sequential preview, so preview/export parity is not established across all supported Android versions.
 - Flash white-overlay export parity remains open.
 - Device-level playback, rendered transition appearance, audio continuity/sync, low-memory behaviour, and final export need handset verification when the user is ready. Emulator tests remain intentionally skipped.
