@@ -3321,6 +3321,7 @@ class EditorActivity : Activity() {
                 val motionSettings=toolSettings.optJSONObject("edit.auto_motion_segments")?.optJSONObject(segmentTransitionKey(mediaIndex,clipStart))
                 val motionStyle=motionSettings?.optString("style","Static") ?: "Static"
                 val motionIntensity=motionSettings?.optDouble("intensity",0.55)?.toFloat()?.coerceIn(0f,1f) ?: 0f
+                val motionClipDurationMs = motionSettings?.optLong("clipDurationMs", clipEnd - clipStart)?.coerceAtLeast(1L) ?: (clipEnd - clipStart).coerceAtLeast(1L)
                 segmentEffects.add(object : MatrixTransformation {
                     override fun getMatrix(presentationTimeUs: Long): Matrix {
                         val localMs=presentationTimeUs/1000L
@@ -3343,7 +3344,8 @@ class EditorActivity : Activity() {
                         if(incomingName=="Zoom"&&transitionIn&&localMs<transitionInDuration)transitionScale=0.65f+0.35f*(localMs.toFloat()/transitionInDuration).coerceIn(0f,1f)
                         if(outgoingName=="Zoom"&&transitionOut&&localMs>clipDurationMs-transitionOutDuration)transitionScale=0.65f+0.35f*((clipDurationMs-localMs).toFloat()/transitionOutDuration).coerceIn(0f,1f)
                         val transform=toolSettings.optString("edit.transform","None")
-                        val motion=AutoMotionProfile.evaluate(motionStyle,(segmentStart-clipStart+localMs).toFloat()/clipDurationMs.toFloat(),motionIntensity)
+                        val motionProgress=AutoMotionProfile.progressAtSourceTime(segmentStart+localMs,clipStart,motionClipDurationMs)
+                        val motion=AutoMotionProfile.evaluate(motionStyle,motionProgress,motionIntensity)
                         return Matrix().apply {
                             val reframeScale=if(toolSettings.optBoolean("edit.center_reframe",false))1.12f else 1f
                             val subjectPoint = if (toolSettings.optBoolean("ratio.auto_reframe_all", false)) AutoReframeTracker.at(autoReframePoints, segmentStart + localMs) else null
@@ -4361,7 +4363,7 @@ class EditorActivity : Activity() {
         val selected = candidates.firstOrNull { sourceTime >= it.first && sourceTime < it.first + it.second }
             ?: candidates.filter { it.first <= sourceTime }.maxByOrNull { it.first }
             ?: return AutoMotionProfile.Transform(1f, 0f, 0f, 0f)
-        val progress = ((sourceTime - selected.first).toFloat() / selected.second.toFloat()).coerceIn(0f, 1f)
+        val progress = AutoMotionProfile.progressAtSourceTime(sourceTime, selected.first, selected.second)
         val style = selected.third.optString("style", "Static")
         val intensity = selected.third.optDouble("intensity", 0.55).toFloat().coerceIn(0f, 1f)
         return AutoMotionProfile.evaluate(style, progress, intensity)
