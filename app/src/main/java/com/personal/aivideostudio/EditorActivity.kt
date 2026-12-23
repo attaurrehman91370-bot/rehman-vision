@@ -1919,7 +1919,23 @@ class EditorActivity : Activity() {
             val retriever = MediaMetadataRetriever()
             try {
                 retriever.setDataSource(this, uri)
-                retriever.getFrameAtTime(timestampMs.coerceAtLeast(0L) * 1000L, MediaMetadataRetriever.OPTION_CLOSEST_SYNC)
+                val sourceWidth = retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_VIDEO_WIDTH)
+                    ?.toIntOrNull()?.takeIf { it > 0 } ?: 640
+                val sourceHeight = retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_VIDEO_HEIGHT)
+                    ?.toIntOrNull()?.takeIf { it > 0 } ?: 640
+                val rotation = retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_VIDEO_ROTATION)
+                    ?.toIntOrNull() ?: 0
+                val width = if (rotation == 90 || rotation == 270) sourceHeight else sourceWidth
+                val height = if (rotation == 90 || rotation == 270) sourceWidth else sourceHeight
+                val scale = minOf(1f, 640f / maxOf(width, height).toFloat())
+                val targetWidth = (width * scale).toInt().coerceAtLeast(1)
+                val targetHeight = (height * scale).toInt().coerceAtLeast(1)
+                retriever.getScaledFrameAtTime(
+                    timestampMs.coerceAtLeast(0L) * 1000L,
+                    MediaMetadataRetriever.OPTION_CLOSEST_SYNC,
+                    targetWidth,
+                    targetHeight
+                )
             } finally {
                 retriever.release()
             }
