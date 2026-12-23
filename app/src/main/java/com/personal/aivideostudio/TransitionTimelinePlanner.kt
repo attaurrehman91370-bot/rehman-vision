@@ -150,13 +150,8 @@ internal object TransitionTimelinePlanner {
         return milliseconds * 1_000L
     }
 
-    private fun normalizeTransitionName(name: String?): String = when (name?.trim()?.lowercase()) {
-        "fade" -> "Fade"
-        "flash" -> "Flash"
-        "slide" -> "Slide"
-        "zoom" -> "Zoom"
-        else -> DEFAULT_AUTO_TRANSITION_NAME
-    }
+    private fun normalizeTransitionName(name: String?): String =
+        TransitionCatalog.find(name)?.name ?: DEFAULT_AUTO_TRANSITION_NAME
 
     private fun checkedAdd(left: Long, right: Long): Long {
         require(left >= 0L && right >= 0L && left <= Long.MAX_VALUE - right) {
