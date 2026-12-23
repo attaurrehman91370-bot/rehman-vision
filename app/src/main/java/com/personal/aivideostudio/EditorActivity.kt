@@ -3901,10 +3901,12 @@ class EditorActivity : Activity() {
         } finally {
             retriever.release()
         }
-        val file = File(cacheDir, "vcs-transition-tail-${System.nanoTime()}.jpg")
+        // Keep the hold frame lossless before the user's selected export encoder
+        // applies the project's output resolution and bitrate settings.
+        val file = File(cacheDir, "vcs-transition-tail-${System.nanoTime()}.png")
         try {
             FileOutputStream(file).use { stream ->
-                if (!bitmap.compress(Bitmap.CompressFormat.JPEG, 94, stream)) {
+                if (!bitmap.compress(Bitmap.CompressFormat.PNG, 100, stream)) {
                     throw IllegalStateException("Could not write the final video frame.")
                 }
                 stream.flush()
