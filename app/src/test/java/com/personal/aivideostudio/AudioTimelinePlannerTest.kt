@@ -181,4 +181,74 @@ class AudioTimelinePlannerTest {
             videoPlan
         )
     }
+
+    @Test
+    fun coalescesSplitEmbeddedAudioWithoutApplyingTransitionOverlapToSourceTimeline() {
+        val lanes = AudioTimelinePlanner.groupContiguousSourceSegments(
+            listOf(
+                AudioTimelinePlanner.SplitSourceSegmentRequest(
+                    sourceGroupId = 7, sourceStartMs = 0L, sourceEndMs = 2_000L,
+                    timelineStartMs = 0L, outputDurationMs = 2_000L
+                ),
+                AudioTimelinePlanner.SplitSourceSegmentRequest(
+                    sourceGroupId = 7, sourceStartMs = 2_000L, sourceEndMs = 5_000L,
+                    timelineStartMs = 1_500L, outputDurationMs = 3_000L
+                )
+            )
+        )
+
+        val lane = lanes.single()
+        assertEquals(7, lane.sourceGroupId)
+        assertEquals(0, lane.firstSegmentIndex)
+        assertEquals(1, lane.lastSegmentIndex)
+        assertEquals(0L, lane.sourceStartMs)
+        assertEquals(5_000L, lane.sourceEndMs)
+        assertEquals(0L, lane.timelineStartMs)
+        assertEquals(5_000L, lane.outputDurationMs)
+        assertEquals(5_000L, lane.timelineEndMs)
+    }
+
+    @Test
+    fun doesNotMergeDifferentImportedSourcesOrDiscontinuousRanges() {
+        val lanes = AudioTimelinePlanner.groupContiguousSourceSegments(
+            listOf(
+                AudioTimelinePlanner.SplitSourceSegmentRequest(1, 0L, 1_000L, 0L, 1_000L),
+                AudioTimelinePlanner.SplitSourceSegmentRequest(1, 1_100L, 2_000L, 1_000L, 900L),
+                AudioTimelinePlanner.SplitSourceSegmentRequest(2, 0L, 1_000L, 1_900L, 1_000L)
+            )
+        )
+        assertEquals(3, lanes.size)
+        assertEquals(listOf(1, 1, 2), lanes.map { it.sourceGroupId })
+    }
+
+    @Test
+    fun doesNotMergeSegmentsWithDifferentSpeedCurves() {
+        val lanes = AudioTimelinePlanner.groupContiguousSourceSegments(
+            listOf(
+                AudioTimelinePlanner.SplitSourceSegmentRequest(
+                    1, 0L, 1_000L, 0L, 1_000L, playbackSpeed = 1f, speedCurve = "None"
+                ),
+                AudioTimelinePlanner.SplitSourceSegmentRequest(
+                    1, 1_000L, 2_000L, 750L, 1_000L, playbackSpeed = 1f, speedCurve = "Hero"
+                )
+            )
+        )
+        assertEquals(2, lanes.size)
+    }
+
+    @Test
+    fun skipsMutedAndSilentSplitAudioWithoutCreatingLanes() {
+        val lanes = AudioTimelinePlanner.groupContiguousSourceSegments(
+            listOf(
+                AudioTimelinePlanner.SplitSourceSegmentRequest(
+                    1, 0L, 1_000L, 0L, 1_000L, hasAudio = false
+                ),
+                AudioTimelinePlanner.SplitSourceSegmentRequest(
+                    2, 0L, 1_000L, 0L, 1_000L, muted = true
+                )
+            )
+        )
+        assertTrue(lanes.isEmpty())
+    }
+
 }
