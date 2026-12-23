@@ -1847,6 +1847,64 @@ class EditorActivity : Activity() {
         }.start()
     }
 
+    private fun addVideoEffectsControls(panel: LinearLayout) {
+        val categoryId = toolSettings.optString("fx.effect_category", "cinematic")
+        val selectedCategory = VcsEffectCatalog.categories.firstOrNull { it.id == categoryId }
+            ?: VcsEffectCatalog.categories.first()
+        panel.addView(label("EFFECT CATEGORIES · REAL-TIME EXPORT RENDERERS", 11, Color.LTGRAY))
+        VcsEffectCatalog.categories.forEach { category ->
+            panel.addView(button(
+                if (category.id == selectedCategory.id) "✓  ${category.title}" else category.title,
+                "Show ${category.title} effects"
+            ) {
+                toolSettings.put("fx.effect_category", category.id)
+                toolSettings.put("fx.effect_page", 0)
+                saveDraft()
+                openTool("FX")
+            }, lp(-1, dp(42)))
+        }
+        val allPresets = VcsEffectCatalog.presetsForCategory(selectedCategory.id)
+        val page = toolSettings.optInt("fx.effect_page", 0).coerceIn(0, 9)
+        val visiblePresets = allPresets.drop(page * 15).take(15)
+        panel.addView(label("${selectedCategory.title.uppercase()} · ${allPresets.size} EFFECTS · PAGE ${page + 1}/10", 11, Color.WHITE))
+        visiblePresets.forEach { preset ->
+            val selected = toolSettings.optString("fx.effect_id", "") == preset.id
+            panel.addView(button(
+                (if (selected) "✓  " else "") + preset.name,
+                "Preview selection and apply ${preset.name} on export"
+            ) {
+                saveSnapshot()
+                toolSettings.put("fx.effect_id", preset.id)
+                toolSettings.put("fx.effect_category", selectedCategory.id)
+                saveDraft()
+                updatePreviewOverlays()
+                announce("${preset.name} selected. It will be applied by the video export renderer.")
+                openTool("FX")
+            }, lp(-1, dp(42)))
+        }
+        val pageRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+        pageRow.addView(button("Previous", "Previous effects page") {
+            toolSettings.put("fx.effect_page", (page - 1).coerceAtLeast(0))
+            saveDraft()
+            openTool("FX")
+        }, LinearLayout.LayoutParams(0, dp(42), 1f))
+        pageRow.addView(button("Next", "Next effects page") {
+            toolSettings.put("fx.effect_page", (page + 1).coerceAtMost(9))
+            saveDraft()
+            openTool("FX")
+        }, LinearLayout.LayoutParams(0, dp(42), 1f))
+        panel.addView(pageRow, lp(-1, dp(44)))
+        panel.addView(button("Reset Applied Effect", "Remove the selected catalog effect") {
+            saveSnapshot()
+            toolSettings.remove("fx.effect_id")
+            saveDraft()
+            updatePreviewOverlays()
+            announce("Catalog effect removed from export.")
+            openTool("FX")
+        }, lp(-1, dp(44)))
+        panel.addView(label("Effect is saved to the project and rendered during export. Live video-preview rendering is not yet connected.", 11, Color.LTGRAY))
+    }
+
     private fun addAutoMotionControls(panel: LinearLayout) {
         panel.addView(label("Smart mode analyzes each image or video scene and chooses from all six categories. You can also lock one category manually.", 12, Color.LTGRAY), lp(-1, dp(66)))
         val categoryId = toolSettings.optString("edit.auto_motion_category", "auto")
@@ -2314,7 +2372,7 @@ class EditorActivity : Activity() {
                 if (fxMode == "Auto Motion") {
                     addAutoMotionControls(panel)
                 } else {
-                    pick("Video FX","None","Neon Glow","Blur","Glitch","Shake","Grain","Light Leak","Fade","Flash","Vignette")
+                    addVideoEffectsControls(panel)
                     pick("Transition","None","Fade","Dissolve","Slide","Zoom","Flash")
                     num("Transition Duration",5,1,30,"×0.1s",listOf(1,2,5))
                 }
@@ -3044,6 +3102,10 @@ class EditorActivity : Activity() {
             if (kotlin.math.abs(contrastAmount) > 0.001f) videoEffects.add(Contrast(contrastAmount))
         }
         if (fxPreset == "Blur") videoEffects.add(GaussianBlur(12f))
+        val selectedEffectId = toolSettings.optString("fx.effect_id", "")
+        VcsEffectCatalog.find(selectedEffectId)?.let { selectedEffect ->
+            videoEffects.addAll(VcsEffectRenderer.effectsFor(selectedEffect))
+        }
         if (contrast != 100 || saturation != 100 || brightness != 0) {
             videoEffects.add(HslAdjustment.Builder()
                 .adjustSaturation((saturation - 100).coerceIn(-100, 100).toFloat())
