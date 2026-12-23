@@ -12,7 +12,7 @@ class TransitionTimelinePlannerTest {
         assertEquals(0L, plan.totalDurationMs)
     }
 
-    @Test fun noTransitionsPreservesSequentialDurations() {
+    @Test fun missingTransitionsAddsFadeFallbackAtEveryBoundary() {
         val plan = TransitionTimelinePlanner.plan(
             listOf(
                 TransitionTimelinePlanner.ClipTiming(1_000),
@@ -20,10 +20,12 @@ class TransitionTimelinePlannerTest {
             ),
             emptyList()
         )
-        assertEquals(3_000L, plan.totalDurationMs)
-        assertEquals(listOf(0L, 1_000L), plan.clipTimelineStartsMs)
-        assertTrue(plan.overlaySegments.isEmpty())
-        assertEquals(0L, plan.mainSegments[1].sourceStartMs)
+        assertEquals(2_500L, plan.totalDurationMs)
+        assertEquals(listOf(0L, 500L), plan.clipTimelineStartsMs)
+        assertEquals(1, plan.overlaySegments.size)
+        assertEquals("Fade", plan.transitions.single().name)
+        assertEquals(500L, plan.transitions.single().durationMs)
+        assertEquals(500L, plan.mainSegments[1].sourceStartMs)
         assertEquals(1_000L, plan.mainSegments[1].timelineStartMs)
     }
 
