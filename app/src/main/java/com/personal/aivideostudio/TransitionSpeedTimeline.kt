@@ -72,6 +72,34 @@ internal object TransitionSpeedTimeline {
         return outputMs.roundToLong().coerceAtLeast(1L)
     }
 
+    /** Finds the source span ending at a boundary that represents an output-time duration. */
+    fun sourceSpanForTrailingOutputDurationMs(
+        lowerSourceBoundMs: Long,
+        boundarySourceMs: Long,
+        baseSpeed: Float,
+        curve: String,
+        outputDurationMs: Long
+    ): Long {
+        require(lowerSourceBoundMs >= 0L && boundarySourceMs > lowerSourceBoundMs) {
+            "Source boundary range must be positive and non-negative."
+        }
+        require(outputDurationMs > 0L) { "Output duration must be positive." }
+        val available = outputDurationMs(lowerSourceBoundMs, boundarySourceMs, baseSpeed, curve)
+        if (available <= outputDurationMs) return boundarySourceMs - lowerSourceBoundMs
+        var low = lowerSourceBoundMs
+        var high = boundarySourceMs
+        while (low < high) {
+            val middle = low + (high - low) / 2L
+            val candidateDuration = outputDurationMs(middle, boundarySourceMs, baseSpeed, curve)
+            if (candidateDuration > outputDurationMs) low = middle + 1L else high = middle
+        }
+        val candidates = listOf(low, (low - 1L).coerceAtLeast(lowerSourceBoundMs))
+        val bestStart = candidates.minBy { candidate ->
+            kotlin.math.abs(outputDurationMs(candidate, boundarySourceMs, baseSpeed, curve) - outputDurationMs)
+        }
+        return boundarySourceMs - bestStart
+    }
+
     /** Maps an output-time offset back to the corresponding source-time offset. */
     fun sourceOffsetMsForOutputMs(
         sourceStartMs: Long,
