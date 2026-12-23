@@ -1406,7 +1406,14 @@ class EditorActivity : Activity() {
             if(fadeIn>0L && elapsed<fadeIn)clipFade=(elapsed.toFloat()/fadeIn).coerceIn(0f,1f)
             if(fadeOut>0L && elapsed>clipDuration-fadeOut)clipFade=minOf(clipFade,((clipDuration-elapsed).toFloat()/fadeOut).coerceIn(0f,1f))
             val clipGain=if(audioMuted)0f else (toolSettings.optInt("audio.clip_volume",100)/100f*audioNormalizationGain(selected.toString())*clipFade).coerceIn(0f,1f)
-            runCatching{player.setVolume(clipGain,clipGain)}
+            if (splitPreviewAudioPlayer === player) {
+                runCatching { player.setVolume(clipGain, clipGain) }
+            } else if (splitPreviewAudioPlayer != null) {
+                runCatching { player.setVolume(0f, 0f) }
+                splitPreviewAudioPlayer?.let { runCatching { it.setVolume(clipGain, clipGain) } }
+            } else {
+                runCatching { player.setVolume(clipGain, clipGain) }
+            }
         }
     }
     private fun releaseClipAudioEffects(){
@@ -1434,7 +1441,7 @@ class EditorActivity : Activity() {
 
     private fun ensureSplitPreviewAudio(uri: Uri, startAtMs: Long) {
         if (!hasSplitEmbeddedAudio(uri)) {
-            if (splitPreviewAudioUri != uri.toString()) releaseSplitPreviewAudio()
+            if (splitPreviewAudioPlayer != null) releaseSplitPreviewAudio()
             return
         }
         if (splitPreviewAudioUri == uri.toString() && splitPreviewAudioPlayer != null) {
@@ -4456,6 +4463,10 @@ class EditorActivity : Activity() {
         }
         seek(audioPlayer, audioStartMs)
         seek(voicePlayer, voiceStartMs)
+        val splitPosition = videoView?.let { runCatching { it.currentPosition.toLong() }.getOrNull() }
+        if (splitPosition != null && splitPreviewAudioPrepared) {
+            runCatching { splitPreviewAudioPlayer?.seekTo(splitPosition.coerceAtMost(Int.MAX_VALUE.toLong()).toInt()) }
+        }
     }
 
     private fun resolvedMediaMimeType(uri: Uri): String {
@@ -4965,6 +4976,7 @@ class EditorActivity : Activity() {
             val trim = clipTrimFor(next, (previewOverlapPlayer?.duration ?: mediaDurationMs(previewMediaUris[next]).toInt()).toLong())
             currentPreviewSourceStartMs = trim.startMs.toLong()
             currentPreviewSourceEndMs = trim.endMs.toLong()
+            ensureSplitPreviewAudio(previewMediaUris[next], trim.startMs.toLong())
         } else {
             videoView = null
             imagePreviewView = incomingImage
