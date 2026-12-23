@@ -3552,6 +3552,7 @@ class EditorActivity : Activity() {
                 transitionVideoSources.add(
                     TransitionVideoCompositionFactory.SourceSegment(
                         uri = uri,
+                        sourceGroupId = mediaIndex,
                         isVideo = isVideo,
                         sourceStartMs = segmentStart,
                         sourceEndMs = segmentEnd,
@@ -3591,28 +3592,41 @@ class EditorActivity : Activity() {
         videoTotalDurationMs = transitionPlan.totalDurationMs
         val transitionVideoLanes = TransitionVideoCompositionFactory.build(transitionVideoSources, transitionPlan)
         val sequences = transitionVideoLanes.sequences.toMutableList()
-        transitionVideoSources.forEachIndexed { sourceIndex, source ->
-            if (!source.separateAudio) return@forEachIndexed
-            val audioStartMs = source.sourceStartMs
-            val audioEndMs = source.sourceEndMs
-            val audioTimelineStartMs = transitionPlan.clipTimelineStartsMs[sourceIndex]
-            if (audioEndMs <= audioStartMs) return@forEachIndexed
+        val continuousSplitAudioLanes = AudioTimelinePlanner.groupContiguousSourceSegments(
+            transitionVideoSources.mapIndexed { index, source ->
+                AudioTimelinePlanner.SplitSourceSegmentRequest(
+                    sourceGroupId = source.sourceGroupId,
+                    sourceStartMs = source.sourceStartMs,
+                    sourceEndMs = source.sourceEndMs,
+                    timelineStartMs = transitionPlan.clipTimelineStartsMs[index],
+                    outputDurationMs = source.durationMs,
+                    playbackSpeed = source.playbackSpeed,
+                    speedCurve = source.speedCurve,
+                    hasAudio = source.separateAudio,
+                    muted = !source.separateAudio
+                )
+            }
+        )
+        continuousSplitAudioLanes.forEach { lane ->
+            val source = transitionVideoSources[lane.firstSegmentIndex]
             val audioMedia = MediaItem.Builder().setUri(source.uri).setClippingConfiguration(
                 MediaItem.ClippingConfiguration.Builder()
-                    .setStartPositionMs(audioStartMs)
-                    .setEndPositionMs(audioEndMs)
+                    .setStartPositionMs(lane.sourceStartMs)
+                    .setEndPositionMs(lane.sourceEndMs)
                     .build()
             ).build()
-            val audioProcessors = source.audioEffects.toMutableList()
+            // One original-source read per imported clip keeps split audio continuous.
+            // The transition planner's overlapping video start offsets are deliberately
+            // not applied to the audio samples, so an internal split cannot replay them.
             val audioItem = EditedMediaItem.Builder(audioMedia)
                 .setRemoveVideo(true)
-                .setEffects(Effects(audioProcessors, emptyList()))
+                .setEffects(Effects(source.audioEffects.toList(), emptyList()))
                 .build()
             val silence = EditedMediaItem.Builder(
-                MediaItem.fromUri(Uri.fromFile(createSilenceWav(audioTimelineStartMs)))
+                MediaItem.fromUri(Uri.fromFile(createSilenceWav(lane.timelineStartMs)))
             ).setRemoveVideo(true).build()
             sequences.add(
-                if (audioTimelineStartMs > 0L) EditedMediaItemSequence.Builder(silence).addItem(audioItem).build()
+                if (lane.timelineStartMs > 0L) EditedMediaItemSequence.Builder(silence).addItem(audioItem).build()
                 else EditedMediaItemSequence.Builder(audioItem).build()
             )
         }
