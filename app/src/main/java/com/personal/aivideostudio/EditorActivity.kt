@@ -4346,7 +4346,8 @@ class EditorActivity : Activity() {
             val transitionDuration = previewOverlapDurationMs.coerceAtLeast(1L)
             val progress = if (previewOverlapIsSplit) {
                 val sourceSpanMs = (previewOverlapDurationMs * playbackSpeed.coerceIn(0.2f, 8f)).toLong().coerceAtLeast(1L)
-                ((sourcePositionMs - previewOverlapSplitSourceMs).toFloat() / sourceSpanMs).coerceIn(0f, 1f)
+                val transitionStartSourceMs = previewOverlapSplitSourceMs - sourceSpanMs
+                ((sourcePositionMs - transitionStartSourceMs).toFloat() / (sourceSpanMs * 2f)).coerceIn(0f, 1f)
             } else {
                 val transitionStartElapsed = (clipDurationMs(currentPreviewIndex) - transitionDuration).coerceAtLeast(0L)
                 ((clipElapsedMs - transitionStartElapsed).toFloat() / transitionDuration).coerceIn(0f, 1f)
