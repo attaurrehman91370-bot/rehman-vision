@@ -128,6 +128,12 @@ class TransitionTimelinePlannerTest {
     }
 
     @Test(expected = IllegalArgumentException::class)
+    fun rejectsMoreThanOneHundredClips() {
+        val clips = List(101) { TransitionTimelinePlanner.ClipTiming(1_000L) }
+        TransitionTimelinePlanner.plan(clips, emptyList())
+    }
+
+    @Test(expected = IllegalArgumentException::class)
     fun rejectsZeroOrNegativeClipDuration() {
         TransitionTimelinePlanner.plan(
             listOf(TransitionTimelinePlanner.ClipTiming(0)),
