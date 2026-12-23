@@ -2717,6 +2717,8 @@ class EditorActivity : Activity() {
         if (params == null || params.width != canvasW || params.height != canvasH || params.gravity != Gravity.CENTER) {
             container.layoutParams = FrameLayout.LayoutParams(canvasW.coerceAtLeast(1), canvasH.coerceAtLeast(1), Gravity.CENTER)
         }
+        // Recalculate subject framing after the canvas has its new measured dimensions.
+        container.post { if (container.isAttachedToWindow) applyTransform() }
     }
 
     private fun configurePreviewGestures() {
