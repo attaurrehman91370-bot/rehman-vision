@@ -16,6 +16,12 @@ class TransitionCompositorMathTest {
         assertEquals(0f, TransitionCompositorMath.alphaForInput(1, 5_000_000L, windows), 0f)
     }
 
+    @Test fun flashUsesIncomingCrossfadeWhileClipEffectSuppliesWhiteFlash() {
+        val windows = listOf(window("Flash"))
+        assertEquals(1f, TransitionCompositorMath.alphaForInput(0, 4_500_000L, windows), 0f)
+        assertEquals(0.5f, TransitionCompositorMath.alphaForInput(1, 4_500_000L, windows), 0.0001f)
+    }
+
     @Test fun slideMovesIncomingLayerFromRightToCenter() {
         val windows = listOf(window("Slide"))
         val start = TransitionCompositorMath.presentationForInput(1, 4_000_000L, windows)
