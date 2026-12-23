@@ -44,7 +44,9 @@ internal object TransitionVideoCompositionFactory {
 
     fun build(
         segments: List<SourceSegment>,
-        plan: TransitionTimelinePlanner.Plan
+        plan: TransitionTimelinePlanner.Plan,
+        tailFrameUri: Uri? = null,
+        tailDurationMs: Long = 0L
     ): VideoLanes {
         require(segments.isNotEmpty()) { "At least one segment is required." }
         require(segments.size == plan.clipTimelineStartsMs.size) {
@@ -54,6 +56,10 @@ internal object TransitionVideoCompositionFactory {
             it.uri != Uri.EMPTY && it.durationMs > 0L &&
                 (it.isVideo && it.sourceEndMs > it.sourceStartMs || !it.isVideo)
         }) { "A transition segment has an invalid source range." }
+        require(tailDurationMs >= 0L && ((tailDurationMs == 0L && tailFrameUri == null) ||
+            (tailDurationMs > 0L && tailFrameUri != null && tailFrameUri != Uri.EMPTY))) {
+            "A tail frame URI and positive duration must be supplied together."
+        }
 
         val mainBuilder = EditedMediaItemSequence.Builder(setOf(C.TRACK_TYPE_AUDIO, C.TRACK_TYPE_VIDEO))
         plan.mainSegments.forEach { planned ->
@@ -72,6 +78,19 @@ internal object TransitionVideoCompositionFactory {
                     effectOffsetMs = overlapOutputMs,
                     removeAudio = source.removeAudio
                 )
+            )
+        } 
+        tailFrameUri?.let { uri ->
+            val tailImage = MediaItem.Builder()
+                .setUri(uri)
+                .setImageDurationMs(tailDurationMs)
+                .build()
+            mainBuilder.addItem(
+                EditedMediaItem.Builder(tailImage)
+                    .setFrameRate(30)
+                    .setRemoveAudio(true)
+                    .setEffects(Effects(emptyList(), emptyList()))
+                    .build()
             )
         }
 
