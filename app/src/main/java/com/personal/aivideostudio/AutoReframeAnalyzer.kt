@@ -1,0 +1,139 @@
+package com.personal.aivideostudio
+
+import android.content.Context
+import android.graphics.Bitmap
+import android.graphics.BitmapFactory
+import android.media.MediaMetadataRetriever
+import android.net.Uri
+import com.google.android.gms.tasks.Tasks
+import com.google.mlkit.vision.common.InputImage
+import com.google.mlkit.vision.segmentation.Segmenter
+import java.util.concurrent.TimeUnit
+import kotlin.math.ceil
+
+internal object AutoReframeAnalyzer {
+    data class Result(
+        val sourceRatio: Float,
+        val points: List<AutoReframeTracker.Point>,
+        val detectedSubject: Boolean
+    )
+
+    fun analyze(
+        context: Context,
+        uri: Uri,
+        segmenter: Segmenter,
+        startMs: Long = 0L,
+        endMs: Long? = null,
+        progress: (Int) -> Unit = {}
+    ): Result {
+        val type = context.contentResolver.getType(uri).orEmpty()
+        return if (type.startsWith("video/")) {
+            analyzeVideo(context, uri, segmenter, startMs, endMs, progress)
+        } else {
+            analyzeImage(context, uri, segmenter, progress)
+        }
+    }
+
+    private fun analyzeImage(
+        context: Context,
+        uri: Uri,
+        segmenter: Segmenter,
+        progress: (Int) -> Unit
+    ): Result {
+        val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+        context.contentResolver.openInputStream(uri)?.use { BitmapFactory.decodeStream(it, null, bounds) }
+        require(bounds.outWidth > 0 && bounds.outHeight > 0) { "Could not read image dimensions." }
+        var sample = 1
+        while (maxOf(bounds.outWidth, bounds.outHeight) / sample > 1280) sample *= 2
+        val bitmap = context.contentResolver.openInputStream(uri)?.use {
+            BitmapFactory.decodeStream(it, null, BitmapFactory.Options().apply { inSampleSize = sample })
+        } ?: error("Could not decode the selected image.")
+        try {
+            val point = detectCenter(segmenter, bitmap)
+            progress(100)
+            return Result(
+                bitmap.width.toFloat() / bitmap.height.coerceAtLeast(1),
+                point?.let { listOf(AutoReframeTracker.Point(0L, it.first, it.second)) }.orEmpty(),
+                point != null
+            )
+        } finally {
+            bitmap.recycle()
+        }
+    }
+
+    private fun analyzeVideo(
+        context: Context,
+        uri: Uri,
+        segmenter: Segmenter,
+        startMs: Long,
+        endMs: Long?,
+        progress: (Int) -> Unit
+    ): Result {
+        val retriever = MediaMetadataRetriever()
+        try {
+            retriever.setDataSource(context, uri)
+            val width = retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_VIDEO_WIDTH)?.toIntOrNull() ?: 0
+            val height = retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_VIDEO_HEIGHT)?.toIntOrNull() ?: 0
+            require(width > 0 && height > 0) { "Could not read video dimensions." }
+            val rotation = retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_VIDEO_ROTATION)?.toIntOrNull() ?: 0
+            val ratio = if (rotation % 180 == 90) height.toFloat() / width else width.toFloat() / height
+            val duration = retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_DURATION)?.toLongOrNull() ?: 0L
+            val from = startMs.coerceIn(0L, duration)
+            val to = (endMs ?: duration).coerceIn(from, duration)
+            val span = (to - from).coerceAtLeast(1L)
+            val count = ceil(span / 1000.0).toInt().coerceIn(2, 24)
+            val points = mutableListOf<AutoReframeTracker.Point>()
+            for (index in 0 until count) {
+                check(!Thread.currentThread().isInterrupted) { "Auto Reframe cancelled." }
+                val timeMs = from + (span * index / (count - 1))
+                val frame = retriever.getFrameAtTime(timeMs * 1000L, MediaMetadataRetriever.OPTION_CLOSEST)
+                if (frame != null) {
+                    try {
+                        detectCenter(segmenter, frame)?.let { (x, y) ->
+                            points.add(AutoReframeTracker.Point(timeMs, x, y))
+                        }
+                    } finally {
+                        frame.recycle()
+                    }
+                }
+                progress(((index + 1) * 100 / count).coerceIn(0, 100))
+            }
+            return Result(ratio, AutoReframeTracker.smooth(points), points.isNotEmpty())
+        } finally {
+            retriever.release()
+        }
+    }
+
+    private fun detectCenter(
+        segmenter: Segmenter,
+        bitmap: Bitmap
+    ): Pair<Float, Float>? {
+        check(!Thread.currentThread().isInterrupted) { "Auto Reframe cancelled." }
+        val mask = Tasks.await(
+            segmenter.process(InputImage.fromBitmap(bitmap, 0)),
+            30,
+            TimeUnit.SECONDS
+        )
+        val width = mask.width
+        val height = mask.height
+        if (width <= 0 || height <= 0) return null
+        val values = mask.buffer.duplicate().order(java.nio.ByteOrder.nativeOrder()).asFloatBuffer()
+        var weightedX = 0.0
+        var weightedY = 0.0
+        var total = 0.0
+        for (y in 0 until height) {
+            if (Thread.currentThread().isInterrupted) throw InterruptedException("Auto Reframe cancelled.")
+            for (x in 0 until width) {
+                val confidence = values.get(y * width + x).coerceIn(0f, 1f)
+                if (confidence >= 0.55f) {
+                    weightedX += (x + 0.5) * confidence
+                    weightedY += (y + 0.5) * confidence
+                    total += confidence
+                }
+            }
+        }
+        if (total < width.toDouble() * height * 0.008) return null
+        return (weightedX / total / width).toFloat().coerceIn(0f, 1f) to
+            (weightedY / total / height).toFloat().coerceIn(0f, 1f)
+    }
+}
