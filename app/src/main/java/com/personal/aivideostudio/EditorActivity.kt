@@ -1584,11 +1584,11 @@ class EditorActivity : Activity() {
     private fun segmentTransitionKey(mediaIndex: Int, boundaryMs: Long) = "segment:$mediaIndex:$boundaryMs"
 
     private fun addAutoTransitionControls(panel: LinearLayout) {
-        panel.addView(label("Auto Transitions only compares adjacent imported clips. Internal scene detection is disabled.", 11, Color.LTGRAY), lp(-1, dp(48)))
+        panel.addView(label("Auto Transitions analyzes every adjacent clip boundary and every saved video split. It does not use semantic scene detection.", 11, Color.LTGRAY), lp(-1, dp(48)))
         panel.addView(button("Analyze & Apply Clip Transitions", "Compare the ending and starting frames of adjacent clips and choose transitions") {
             analyzeAndApplyAutoTransitions(false)
         }, lp(-1, dp(48)))
-        panel.addView(button("Regenerate Clip Transitions", "Recompare adjacent clip boundaries and choose alternative transitions") {
+        panel.addView(button("Regenerate Auto Transitions", "Reanalyze clip and split boundaries while preserving manual choices") {
             analyzeAndApplyAutoTransitions(true)
         }, lp(-1, dp(46)))
         panel.addView(numericStepper("Transition Duration", "edit.auto_transition_duration", 500, 100, 3000, "ms", listOf(100, 250, 500)))
