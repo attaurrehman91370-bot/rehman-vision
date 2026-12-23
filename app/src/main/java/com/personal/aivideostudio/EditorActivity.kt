@@ -4402,8 +4402,15 @@ class EditorActivity : Activity() {
             if (nearest != null && kotlin.math.abs(nearest - playhead) <= 120L) playhead = nearest.coerceIn(lower, upper)
         }
         if (videoView != null && imagePreviewView == null) {
-            val sourceOffset = ((playhead - lower) * playbackSpeed.coerceIn(0.2f, 8f)).toLong()
+            val sourceOffset = TransitionSpeedTimeline.sourceOffsetMsForOutputMs(
+                currentPreviewSourceStartMs,
+                currentPreviewSourceEndMs,
+                playbackSpeed,
+                toolSettings.optString("speed.speed_curve", "None"),
+                (playhead - lower).coerceAtLeast(0L)
+            )
             videoView?.seekTo((currentPreviewSourceStartMs + sourceOffset).toInt())
+            applyPreviewPlaybackSpeed(videoPlayer, currentPreviewSourceStartMs + sourceOffset)
         } else if (imagePreviewView != null) {
             imagePreviewBaseTime = playhead
             imagePreviewStartedAt = android.os.SystemClock.elapsedRealtime()
@@ -4441,10 +4448,18 @@ class EditorActivity : Activity() {
         val trim = clipTrimFor(targetIndex)
         trimStartMs = trim.startMs
         trimEndMs = trim.endMs
-        val sourcePosition = (trim.startMs.toLong() +
-            (localTimeline * playbackSpeed.coerceIn(0.2f, 8f)).toLong())
-            .coerceIn(trim.startMs.toLong(), (trim.endMs - 1).coerceAtLeast(trim.startMs).toLong())
         val targetIsVideo = (resolvedMediaMimeType(previewMediaUris[targetIndex]) ?: "").startsWith("video/")
+        val sourceOffset = if (targetIsVideo) {
+            TransitionSpeedTimeline.sourceOffsetMsForOutputMs(
+                trim.startMs.toLong(),
+                trim.endMs.toLong(),
+                playbackSpeed,
+                toolSettings.optString("speed.speed_curve", "None"),
+                localTimeline
+            )
+        } else (localTimeline * playbackSpeed.coerceIn(0.2f, 8f)).toLong()
+        val sourcePosition = (trim.startMs.toLong() + sourceOffset)
+            .coerceIn(trim.startMs.toLong(), (trim.endMs - 1).coerceAtLeast(trim.startMs).toLong())
         if (clipChanged) {
             pendingPreviewSeekMs = sourcePosition
             videoPlayer = null
