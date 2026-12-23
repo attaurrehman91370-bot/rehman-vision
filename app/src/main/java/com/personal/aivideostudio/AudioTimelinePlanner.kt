@@ -144,7 +144,7 @@ internal object AudioTimelinePlanner {
         val playbackSpeed: Float,
         val speedCurve: String
     ) {
-        val timelineEndMs: Long get() = timelineStartMs + outputDurationMs
+        val timelineEndMs: Long get() = checkedAdd(timelineStartMs, outputDurationMs)
     }
 
     /**
