@@ -4547,6 +4547,7 @@ class EditorActivity : Activity() {
         previewOverlapDurationMs = 0L
         videoView?.alpha = 1f
         target.removeAllViews()
+        transitionFlashOverlay = null
         imagePreviewView = null
         releaseClipAudioEffects()
         videoPlayer = null
