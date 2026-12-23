@@ -143,6 +143,17 @@ class TransitionTimelinePlannerTest {
     }
 
     @Test(expected = IllegalArgumentException::class)
+    fun rejectsTimelineDurationOverflowInsteadOfWrappingNegative() {
+        TransitionTimelinePlanner.plan(
+            listOf(
+                TransitionTimelinePlanner.ClipTiming(Long.MAX_VALUE),
+                TransitionTimelinePlanner.ClipTiming(1L)
+            ),
+            emptyList()
+        )
+    }
+
+    @Test(expected = IllegalArgumentException::class)
     fun rejectsZeroOrNegativeClipDuration() {
         TransitionTimelinePlanner.plan(
             listOf(TransitionTimelinePlanner.ClipTiming(0)),
