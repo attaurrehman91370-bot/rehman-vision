@@ -289,6 +289,10 @@ class EditorActivity : Activity() {
                     return
                 }
                 playhead = currentClipTimelineStartMs + ((video.currentPosition - currentPreviewSourceStartMs).coerceAtLeast(0) / playbackSpeed.coerceIn(0.2f, 8f)).toLong()
+            } else if (video != null) {
+                // VideoView prepares asynchronously. Keep the explicit Play request alive until it starts.
+                playbackHandler.postDelayed(this, 200L)
+                return
             } else if (imagePreviewView != null) {
                 playhead = imagePreviewBaseTime + (android.os.SystemClock.elapsedRealtime() - imagePreviewStartedAt)
                 if (playhead >= imagePreviewBaseTime + clipDurationMs(currentPreviewIndex)) {
@@ -509,9 +513,13 @@ class EditorActivity : Activity() {
             }
             if (i == 0 && previewMediaUris.isNotEmpty()) {
                 val clipButtons = LinearLayout(this@EditorActivity).apply { gravity = Gravity.CENTER_VERTICAL }
-                previewMediaUris.forEachIndexed { clipIndex, _ ->
+                var videoNumber = 0
+                var photoNumber = 0
+                previewMediaUris.forEachIndexed { clipIndex, clipUri ->
+                    val isVideoClip = resolvedMediaMimeType(clipUri).startsWith("video/")
+                    val mediaLabel = if (isVideoClip) "Video ${++videoNumber}" else "Photo ${++photoNumber}"
                     val group = LinearLayout(this@EditorActivity).apply { gravity = Gravity.CENTER_VERTICAL; setPadding(0,0,0,0); clipChildren = false; clipToPadding = false }
-                    val chip = button("Clip ${clipIndex + 1}" + if (clipIndex == currentPreviewIndex) " ✓" else "", "Select clip ${clipIndex + 1}") {
+                    val chip = button(mediaLabel + if (clipIndex == currentPreviewIndex) " ✓" else "", "Select ${if (isVideoClip) "video" else "photo"} clip ${clipIndex + 1}") {
                         selectPreviewClip(clipIndex)
                     }
                     chip.background = shape(if (clipIndex == currentPreviewIndex) 0xff315b45.toInt() else 0xff303038.toInt())
@@ -3908,6 +3916,7 @@ class EditorActivity : Activity() {
         previewPlaying = false
         playbackHandler.removeCallbacks(playbackTicker)
         videoView?.pause()
+        overlayVideoView?.pause()
         audioPlayer?.pause()
         voicePlayer?.pause()
         currentPreviewIndex = index
@@ -3960,6 +3969,8 @@ class EditorActivity : Activity() {
         val type = resolvedMediaMimeType(uri) ?: return false
         val target = canvasContainer ?: preview
         videoView?.pause()
+        overlayVideoView?.stopPlayback()
+        overlayVideoView = null
         target.removeAllViews()
         imagePreviewView = null
         releaseClipAudioEffects()
@@ -4041,16 +4052,16 @@ class EditorActivity : Activity() {
         val next = currentPreviewIndex + 1
         if (next >= previewMediaUris.size) {
             previewPlaying = false
+            videoView?.pause()
+            overlayVideoView?.pause()
             audioPlayer?.pause()
             voicePlayer?.pause()
             playButton?.text = "▶"
             playButton?.contentDescription = "Play preview"
-            currentPreviewIndex = 0
-            currentClipTimelineStartMs = 0L
-            playhead = 0L
-            displayPreviewMedia(0, false)
+            playhead = (currentClipTimelineStartMs + clipDurationMs(currentPreviewIndex)).coerceAtLeast(0L)
             timeLabel?.text = clock(playhead)
-            announce("Preview finished.")
+            timelineScrubber?.progress = playhead.coerceAtMost(Int.MAX_VALUE.toLong()).toInt()
+            announce("Preview finished. Press Play to replay from the beginning.")
             return
         }
         val completedDuration = clipDurationMs(currentPreviewIndex)
@@ -4091,18 +4102,29 @@ class EditorActivity : Activity() {
             voicePlayer?.pause()
             playbackHandler.removeCallbacks(playbackTicker)
         } else {
+            val totalDuration = previewMediaUris.indices.sumOf { clipDurationMs(it) }
+            val replayFromStart = totalDuration > 0L && playhead >= totalDuration
+            if (replayFromStart) {
+                currentPreviewIndex = 0
+                currentClipTimelineStartMs = 0L
+                playhead = 0L
+            }
             previewPlaying = true
-            overlayVideoView?.start()
-            if (imagePreviewView != null) {
-                imagePreviewBaseTime = playhead
-                imagePreviewStartedAt = android.os.SystemClock.elapsedRealtime()
-                startPreviewAudio()
-            } else if (videoView?.isPlaying != true) {
-                if (videoView != null) {
-                    videoView?.start()
+            if (replayFromStart) {
+                displayPreviewMedia(0, true)
+            } else {
+                overlayVideoView?.start()
+                if (imagePreviewView != null) {
+                    imagePreviewBaseTime = playhead
+                    imagePreviewStartedAt = android.os.SystemClock.elapsedRealtime()
                     startPreviewAudio()
-                } else {
-                    displayPreviewMedia(currentPreviewIndex, true)
+                } else if (videoView?.isPlaying != true) {
+                    if (videoView != null) {
+                        videoView?.start()
+                        startPreviewAudio()
+                    } else {
+                        displayPreviewMedia(currentPreviewIndex, true)
+                    }
                 }
             }
             playbackHandler.post(playbackTicker)
@@ -4472,7 +4494,7 @@ class EditorActivity : Activity() {
     private fun dp(v:Int)=(v*resources.displayMetrics.density).toInt()
     private fun clock(ms:Long)=String.format(java.util.Locale.US,"%02d:%02d.%03d",ms/60000,(ms/1000)%60,ms%1000)
     private fun announce(s:String){if(getSharedPreferences("vcs_settings",MODE_PRIVATE).getBoolean("accessibility.announcements",true))root.announceForAccessibility(s)}
-    override fun onPause(){if(isVoiceRecording)stopVoiceRecording(false);stopSfxPreview();previewPlaying=false;playbackHandler.removeCallbacks(playbackTicker);videoView?.pause();audioPlayer?.pause();voicePlayer?.pause();playButton?.text="▶";playButton?.contentDescription="Play preview";saveDraft();super.onPause()}
+    override fun onPause(){if(isVoiceRecording)stopVoiceRecording(false);stopSfxPreview();previewPlaying=false;playbackHandler.removeCallbacks(playbackTicker);videoView?.pause();overlayVideoView?.pause();audioPlayer?.pause();voicePlayer?.pause();playButton?.text="▶";playButton?.contentDescription="Play preview";saveDraft();super.onPause()}
     override fun onDestroy(){ autoReframeThread?.interrupt();autoReframeThread=null;autoReframeDialog?.setOnCancelListener(null);autoReframeDialog?.dismiss();autoReframeDialog=null;if(isVoiceRecording)stopVoiceRecording(false);releaseClipAudioEffects();videoPlayer=null;runCatching{activeDenoiseTransformer?.cancel()};activeDenoiseTransformer=null;denoiseDialog?.dismiss();denoiseDialog=null;shakeAnimator?.cancel();stopSfxPreview();playbackHandler.removeCallbacks(playbackTicker);exportProgressHandler.removeCallbacks(exportProgressTask);videoView?.stopPlayback();videoView=null;releaseAudioEffects(false);releaseAudioEffects(true);audioPlayer?.release();audioPlayer=null;voicePlayer?.release();voicePlayer=null;runCatching{voiceRecorder?.release()};voiceRecorder=null;speechRecognizer?.destroy();speechRecognizer=null;recordingHandler.removeCallbacksAndMessages(null);if(selfieSegmenterLazy.isInitialized())runCatching{selfieSegmenter.close()};backgroundRemovedBitmap?.recycle();super.onDestroy()}
     override fun onBackPressed(){if(sheet!=null)closeSheet()else{saveDraft();super.onBackPressed()}}
 }
