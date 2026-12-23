@@ -4639,28 +4639,16 @@ class EditorActivity : Activity() {
             }
             val incoming: View = previewOverlapVideoView ?: previewOverlapImageView ?: return
             val outgoing: View? = videoView ?: imagePreviewView
-            when (previewOverlapName) {
-                "Slide" -> {
-                    incoming.alpha = 1f
-                    incoming.translationX = ((canvasContainer ?: preview).width.coerceAtLeast(1)).toFloat() * (1f - progress)
-                    outgoing?.alpha = 1f
-                }
-                "Zoom" -> {
-                    incoming.alpha = 1f
-                    incoming.scaleX = 0.72f + 0.28f * progress
-                    incoming.scaleY = 0.72f + 0.28f * progress
-                    outgoing?.alpha = 1f
-                }
-                "Flash" -> {
-                    incoming.alpha = progress
-                    outgoing?.alpha = 1f
-                    flashOverlay?.alpha = if (progress in 0.42f..0.58f) 0.9f else 0f
-                }
-                else -> {
-                    incoming.alpha = progress
-                    outgoing?.alpha = 1f
-                }
-            }
+            val definition = TransitionCatalog.find(previewOverlapName) ?: TransitionCatalog.legacy("Fade")!!
+            val presentation = TransitionCatalog.evaluate(definition, progress)
+            incoming.alpha = presentation.alpha
+            incoming.scaleX = presentation.scaleX
+            incoming.scaleY = presentation.scaleY
+            val surface = (canvasContainer ?: preview)
+            incoming.translationX = presentation.anchorX * surface.width.coerceAtLeast(1)
+            incoming.translationY = presentation.anchorY * surface.height.coerceAtLeast(1)
+            outgoing?.alpha = 1f
+            flashOverlay?.alpha = if (definition.familyId == "flash" && progress in 0.42f..0.58f) 0.9f else 0f
             if (progress >= 1f) promotePreviewOverlap(previewOverlapNextIndex)
             return
         }
