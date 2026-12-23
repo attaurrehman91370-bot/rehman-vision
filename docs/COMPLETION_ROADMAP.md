@@ -104,6 +104,7 @@ This is the single source of truth for remaining implementation. A checkbox may 
 - [ ] Fade in/out, mute, and supported audio processing.
 - [ ] Original video audio, music, SFX, and voiceover mix correctly.
 - [ ] Sync remains correct during seek, speed changes, clip transitions, and export.
+- [x] Coalesce manually split embedded audio from the same source into a continuous lane and calculate the visual hold needed when overlap-shortened video ends first (unit-tested planner; rendered verification pending).
 - [ ] No audio drift, unintended silence, clipping, or repeated segments.
 - [ ] Preview/export audio parity and tests.
 
