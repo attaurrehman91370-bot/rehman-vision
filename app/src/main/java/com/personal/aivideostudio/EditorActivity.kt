@@ -4356,23 +4356,23 @@ class EditorActivity : Activity() {
             when (previewOverlapName) {
                 "Slide" -> {
                     incoming.alpha = 1f
-                    incoming.translationX = dp(72).toFloat() * (1f - progress)
+                    incoming.translationX = (target.width.coerceAtLeast(1)).toFloat() * (1f - progress)
                     outgoing?.alpha = 1f
                 }
                 "Zoom" -> {
-                    incoming.alpha = progress
+                    incoming.alpha = 1f
                     incoming.scaleX = 0.72f + 0.28f * progress
                     incoming.scaleY = 0.72f + 0.28f * progress
-                    outgoing?.alpha = 1f - progress
+                    outgoing?.alpha = 1f
                 }
                 "Flash" -> {
                     incoming.alpha = progress
-                    outgoing?.alpha = 1f - progress
-                    flashOverlay?.alpha = if (progress in 0.42f..0.58f) 0.75f else 0f
+                    outgoing?.alpha = 1f
+                    flashOverlay?.alpha = if (progress in 0.42f..0.58f) 0.9f else 0f
                 }
                 else -> {
                     incoming.alpha = progress
-                    outgoing?.alpha = 1f - progress
+                    outgoing?.alpha = 1f
                 }
             }
             if (progress >= 1f) promotePreviewOverlap(previewOverlapNextIndex)
