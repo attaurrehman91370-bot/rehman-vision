@@ -3668,7 +3668,7 @@ class EditorActivity : Activity() {
                 }
                 if (overlays.isNotEmpty()) segmentEffects.add(OverlayEffect(overlays))
                 segmentEffects.add(OverlayEffect(listOf(object : BitmapOverlay() {
-                    override fun getBitmap(presentationTimeUs: Long) = if((incomingName=="Flash"&&transitionIn)||(outgoingName=="Flash"&&transitionOut))transitionFlashBitmap else opacityBitmap
+                    override fun getBitmap(presentationTimeUs: Long) = if(((TransitionCatalog.find(incomingName)?.familyId=="flash")&&transitionIn)||((TransitionCatalog.find(outgoingName)?.familyId=="flash")&&transitionOut))transitionFlashBitmap else opacityBitmap
                     override fun getOverlaySettings(presentationTimeUs: Long): OverlaySettings {
                         val values = transformAt(clipTimelineOffset + segmentStart + presentationTimeUs / 1000L)
                         val localMs=presentationTimeUs/1000L
