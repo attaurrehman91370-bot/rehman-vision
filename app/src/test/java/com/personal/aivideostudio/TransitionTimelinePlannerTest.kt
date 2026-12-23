@@ -43,7 +43,7 @@ class TransitionTimelinePlannerTest {
         assertEquals(5_000L, plan.mainSegments[1].timelineStartMs)
         assertEquals(0L, plan.overlaySegments.single().sourceStartMs)
         assertEquals(4_000L, plan.overlaySegments.single().timelineStartMs)
-        assertEquals("Dissolve", plan.transitions.single().name)
+        assertEquals("Fade", plan.transitions.single().name)
         assertEquals(1_000L, plan.transitions.single().durationMs)
     }
 
@@ -98,6 +98,13 @@ class TransitionTimelinePlannerTest {
         assertEquals(2_000L, plan.totalDurationMs)
     }
 
+    @Test fun unsupportedTransitionNamesUseFadeFallback() {
+        val plan = TransitionTimelinePlanner.plan(
+            listOf(TransitionTimelinePlanner.ClipTiming(1_000), TransitionTimelinePlanner.ClipTiming(1_000)),
+            listOf(TransitionTimelinePlanner.TransitionRequest("None", 300))
+        )
+        assertEquals("Fade", plan.transitions.single().name)
+    }
     @Test fun missingBoundaryRequestUsesFadeFallback() {
         val plan = TransitionTimelinePlanner.plan(
             listOf(
@@ -132,7 +139,7 @@ class TransitionTimelinePlannerTest {
 
     @Test fun oneHundredClipsKeepCumulativeTimingAndAdjacentWindowsValid() {
         val clips = List(100) { TransitionTimelinePlanner.ClipTiming(1_000L) }
-        val requests = List(99) { TransitionTimelinePlanner.TransitionRequest("Dissolve", 100L) }
+        val requests = List(99) { TransitionTimelinePlanner.TransitionRequest("Fade", 100L) }
 
         val plan = TransitionTimelinePlanner.plan(clips, requests)
 
