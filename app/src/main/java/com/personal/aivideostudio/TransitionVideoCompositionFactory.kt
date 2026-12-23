@@ -1,6 +1,5 @@
 package com.personal.aivideostudio
 
-import android.graphics.PointF
 import android.net.Uri
 import androidx.media3.common.util.Size
 import androidx.media3.common.C
@@ -9,7 +8,6 @@ import androidx.media3.common.VideoCompositorSettings
 import androidx.media3.effect.Effect
 import androidx.media3.effect.MatrixTransformation
 import androidx.media3.effect.StaticOverlaySettings
-import androidx.media3.transformer.Composition
 import androidx.media3.transformer.EditedMediaItem
 import androidx.media3.transformer.EditedMediaItemSequence
 import androidx.media3.transformer.Effects
@@ -56,7 +54,7 @@ internal object TransitionVideoCompositionFactory {
                 (it.isVideo && it.sourceEndMs > it.sourceStartMs || !it.isVideo)
         }) { "A transition segment has an invalid source range." }
 
-        val mainBuilder = EditedMediaItemSequence.Builder(setOf(C.TRACK_TYPE_VIDEO))
+        val mainBuilder = EditedMediaItemSequence.Builder(setOf(C.TRACK_TYPE_AUDIO, C.TRACK_TYPE_VIDEO))
         plan.mainSegments.forEach { planned ->
             val source = segments[planned.clipIndex]
             val overlapOutputMs = planned.sourceStartMs
