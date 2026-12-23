@@ -1,7 +1,6 @@
 package com.personal.aivideostudio
 
 import kotlin.math.PI
-import kotlin.math.abs
 import kotlin.math.cos
 import kotlin.math.pow
 import kotlin.math.sin
@@ -133,7 +132,7 @@ internal object TransitionCatalog {
         val overshoot = (p + sin(p * PI.toFloat() * 2f) * 0.045f * strength).coerceIn(0f, 1.08f)
         val alpha = when (definition.familyId) {
             "fade" -> p.toDouble().pow((1.8f - strength * 0.55f).toDouble()).toFloat()
-            "dissolve" -> smooth
+            "dissolve" -> p.toDouble().pow((0.72f + (1.55f - strength) * 0.55f).toDouble()).toFloat()
             "flash" -> (p * (1f + strength * 0.35f)).coerceIn(0f, 1f)
             "cross_zoom" -> smooth
             else -> 1f
