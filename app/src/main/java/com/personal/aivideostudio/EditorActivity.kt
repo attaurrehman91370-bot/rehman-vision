@@ -3762,6 +3762,10 @@ class EditorActivity : Activity() {
         val composition = Composition.Builder(sequences)
             .setVideoCompositorSettings(transitionVideoLanes.compositorSettings)
             .build()
+        val expectRenderedAudio = continuousSplitAudioLanes.isNotEmpty() ||
+            !audioUri.isNullOrBlank() || !voiceUri.isNullOrBlank() ||
+            transitionVideoSources.any { it.isVideo && !it.removeAudio }
+        val minimumContinuousAudioEndMs = continuousSplitAudioLanes.maxOfOrNull { it.timelineEndMs } ?: 0L
 
         exportDialog = ProgressDialog(this).apply {
             setTitle("Exporting video")
@@ -3790,7 +3794,27 @@ class EditorActivity : Activity() {
                 exportProgressHandler.removeCallbacks(exportProgressTask)
                 exportDialog?.dismiss()
                 exportDialog = null
-                publishExport(output)
+                Thread({
+                    val verificationFailure = verifyRenderedExport(
+                        output,
+                        videoTotalDurationMs,
+                        minimumContinuousAudioEndMs,
+                        expectRenderedAudio
+                    )
+                    runOnUiThread {
+                        if (verificationFailure != null) {
+                            output.delete()
+                            ExportService.finish(applicationContext)
+                            showExportFailureDialog(
+                                "Rendered export verification failed",
+                                verificationFailure,
+                                IllegalStateException(verificationFailure)
+                            )
+                        } else {
+                            publishExport(output)
+                        }
+                    }
+                }, "vcs-rendered-export-check").start()
             }
             override fun onError(composition: androidx.media3.transformer.Composition, exportResult: ExportResult, exportException: ExportException) {
                 activeTransformer = null
@@ -3870,6 +3894,79 @@ class EditorActivity : Activity() {
             throw failure
         } finally {
             bitmap.recycle()
+        }
+    }
+
+    /**
+     * Performs a bounded post-render inspection before the output is published.
+     * This verifies the MP4 tracks, duration, continuous split-audio coverage,
+     * and decodability of representative frames. It does not claim visual
+     * transition-quality or sample-perfect audio verification.
+     */
+    private fun verifyRenderedExport(
+        file: File,
+        expectedVideoDurationMs: Long,
+        minimumAudioDurationMs: Long,
+        expectAudioTrack: Boolean
+    ): String? {
+        if (!file.exists() || file.length() <= 0L) return "The rendered MP4 is missing or empty."
+        val extractor = MediaExtractor()
+        val retriever = MediaMetadataRetriever()
+        return try {
+            extractor.setDataSource(file.absolutePath)
+            var hasVideo = false
+            var hasAudio = false
+            var videoDurationUs = 0L
+            var audioDurationUs = 0L
+            for (index in 0 until extractor.trackCount) {
+                val format = extractor.getTrackFormat(index)
+                val mime = format.getString(MediaFormat.KEY_MIME).orEmpty()
+                val durationUs = if (format.containsKey(MediaFormat.KEY_DURATION)) {
+                    format.getLong(MediaFormat.KEY_DURATION).coerceAtLeast(0L)
+                } else 0L
+                if (mime.startsWith("video/")) {
+                    hasVideo = true
+                    videoDurationUs = maxOf(videoDurationUs, durationUs)
+                } else if (mime.startsWith("audio/")) {
+                    hasAudio = true
+                    audioDurationUs = maxOf(audioDurationUs, durationUs)
+                }
+            }
+            if (!hasVideo) return "The rendered file has no video track."
+            if (expectAudioTrack && !hasAudio) return "The rendered file is missing its expected audio track."
+            retriever.setDataSource(file.absolutePath)
+            val metadataDurationMs = retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_DURATION)
+                ?.toLongOrNull() ?: 0L
+            val actualVideoDurationMs = if (videoDurationUs > 0L) videoDurationUs / 1_000L else metadataDurationMs
+            if (actualVideoDurationMs <= 0L) return "The rendered video duration could not be read."
+            val durationToleranceMs = maxOf(1_500L, expectedVideoDurationMs / 100L)
+            if (expectedVideoDurationMs > 0L &&
+                kotlin.math.abs(actualVideoDurationMs - expectedVideoDurationMs) > durationToleranceMs
+            ) {
+                return "Rendered duration mismatch. Expected about ${expectedVideoDurationMs} ms, found ${actualVideoDurationMs} ms."
+            }
+            if (minimumAudioDurationMs > 0L && audioDurationUs > 0L) {
+                val actualAudioDurationMs = audioDurationUs / 1_000L
+                if (actualAudioDurationMs + 1_500L < minimumAudioDurationMs) {
+                    return "The continuous embedded audio ends too early. Expected at least ${minimumAudioDurationMs} ms, found ${actualAudioDurationMs} ms."
+                }
+            }
+            val sampleTimesUs = listOf(
+                0L,
+                (actualVideoDurationMs / 2L) * 1_000L,
+                ((actualVideoDurationMs - 100L).coerceAtLeast(0L)) * 1_000L
+            ).distinct()
+            for (timeUs in sampleTimesUs) {
+                val frame = retriever.getFrameAtTime(timeUs, MediaMetadataRetriever.OPTION_CLOSEST_SYNC)
+                    ?: return "A representative rendered video frame could not be decoded at ${timeUs / 1_000L} ms."
+                frame.recycle()
+            }
+            null
+        } catch (failure: Exception) {
+            "The rendered MP4 could not be inspected: ${failure.message ?: failure.javaClass.simpleName}"
+        } finally {
+            runCatching { extractor.release() }
+            runCatching { retriever.release() }
         }
     }
 
