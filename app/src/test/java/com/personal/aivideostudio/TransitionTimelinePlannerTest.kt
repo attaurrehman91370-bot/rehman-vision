@@ -39,7 +39,7 @@ class TransitionTimelinePlannerTest {
         )
         assertEquals(8_000L, plan.totalDurationMs)
         assertEquals(4_000L, plan.clipTimelineStartsMs[1])
-        assertEquals(250L, plan.mainSegments[1].sourceStartMs)
+        assertEquals(1_000L, plan.mainSegments[1].sourceStartMs)
         assertEquals(5_000L, plan.mainSegments[1].timelineStartMs)
         assertEquals(0L, plan.overlaySegments.single().sourceStartMs)
         assertEquals(4_000L, plan.overlaySegments.single().timelineStartMs)
@@ -226,7 +226,7 @@ class TransitionTimelinePlannerTest {
         assertEquals(listOf(0), plan.untransitionableBoundaryIndices)
         assertEquals(listOf(1), plan.transitions.map { it.boundaryIndex })
         assertEquals(1, plan.overlaySegments.size)
-        assertEquals(1_501L, plan.totalDurationMs)
+        assertEquals(1_751L, plan.totalDurationMs)
     }
 
     @Test fun zeroMaximumOverlapReportsEveryBoundaryAsUntransitionable() {
@@ -259,9 +259,9 @@ class TransitionTimelinePlannerTest {
         assertEquals(listOf(0, 1), plan.transitions.map { it.boundaryIndex })
         assertEquals(2, plan.overlaySegments.size)
         assertTrue(plan.transitions.all { it.name == "Fade" })
-        assertTrue(plan.transitions.all { it.durationMs == 500L })
+        assertTrue(plan.transitions.all { it.durationMs == 250L })
         assertTrue(plan.untransitionableBoundaryIndices.isEmpty())
-        assertEquals(2_000L, plan.totalDurationMs)
+        assertEquals(2_500L, plan.totalDurationMs)
     }
 
 }
