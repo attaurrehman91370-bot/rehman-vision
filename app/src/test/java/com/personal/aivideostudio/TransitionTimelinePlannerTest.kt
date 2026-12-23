@@ -72,6 +72,7 @@ class TransitionTimelinePlannerTest {
             listOf(
                 TransitionTimelinePlanner.ClipTiming(2_000L),
                 TransitionTimelinePlanner.ClipTiming(2_000L),
+                TransitionTimelinePlanner.ClipTiming(2_000L)
             ),
             listOf(
                 TransitionTimelinePlanner.TransitionRequest("Fade", 100L),
