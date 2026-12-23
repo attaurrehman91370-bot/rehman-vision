@@ -191,6 +191,7 @@ class EditorActivity : Activity() {
     }
     private val selfieSegmenter by selfieSegmenterLazy
     private var overlayVideoView: VideoView? = null
+    private var previewOverlapVideoView: VideoView? = null
     private var previewOverlapPlayer: MediaPlayer? = null
     private var previewOverlapImageView: ImageView? = null
     private var previewOverlapNextIndex = -1
@@ -4246,6 +4247,8 @@ class EditorActivity : Activity() {
         videoView?.pause()
         overlayVideoView?.stopPlayback()
         overlayVideoView = null
+        previewOverlapVideoView?.stopPlayback()
+        previewOverlapVideoView = null
         previewOverlapPlayer = null
         previewOverlapImageView = null
         previewOverlapNextIndex = -1
@@ -4335,11 +4338,11 @@ class EditorActivity : Activity() {
      */
     private fun updatePreviewOverlap(sourcePositionMs: Long, clipElapsedMs: Long) {
         if (Build.VERSION.SDK_INT < 34 || currentPreviewIndex !in 0 until previewMediaUris.lastIndex) return
-        if (previewOverlapNextIndex == currentPreviewIndex + 1 && (overlayVideoView != null || previewOverlapImageView != null)) {
+        if (previewOverlapNextIndex == currentPreviewIndex + 1 && (previewOverlapVideoView != null || previewOverlapImageView != null)) {
             val transitionDuration = previewOverlapDurationMs.coerceAtLeast(1L)
             val transitionStartElapsed = (clipDurationMs(currentPreviewIndex) - transitionDuration).coerceAtLeast(0L)
             val progress = ((clipElapsedMs - transitionStartElapsed).toFloat() / transitionDuration).coerceIn(0f, 1f)
-            val incoming: View = overlayVideoView ?: previewOverlapImageView ?: return
+            val incoming: View = previewOverlapVideoView ?: previewOverlapImageView ?: return
             val outgoing: View? = videoView ?: imagePreviewView
             when (previewOverlapName) {
                 "Slide" -> {
@@ -4366,7 +4369,7 @@ class EditorActivity : Activity() {
             if (progress >= 1f) promotePreviewOverlap(previewOverlapNextIndex)
             return
         }
-        if (overlayVideoView != null || previewOverlapImageView != null || previewOverlapNextIndex >= 0) return
+        if (previewOverlapVideoView != null || previewOverlapImageView != null || previewOverlapNextIndex >= 0) return
         val next = currentPreviewIndex + 1
         val transition = toolSettings.optJSONObject("edit.auto_transitions")?.optJSONObject(currentPreviewIndex.toString())
         val duration = (transition?.optLong("durationMs", 250L) ?: 250L).coerceIn(50L, 3000L)
@@ -4410,8 +4413,8 @@ class EditorActivity : Activity() {
             }
             setOnCompletionListener { if (previewOverlapNextIndex == next) promotePreviewOverlap(next) }
             setOnErrorListener { _, _, _ ->
-                overlayVideoView?.stopPlayback()
-                overlayVideoView = null
+                previewOverlapVideoView?.stopPlayback()
+                previewOverlapVideoView = null
                 previewOverlapPlayer = null
                 previewOverlapNextIndex = -1
                 videoView?.alpha = 1f
@@ -4423,14 +4426,14 @@ class EditorActivity : Activity() {
         previewOverlapDurationMs = overlap
         previewOverlapName = AutoTransitionSuggestion.normalize(transition?.optString("name", "Fade") ?: "Fade")
         previewOverlapStartElapsedMs = android.os.SystemClock.elapsedRealtime()
-        overlayVideoView = incoming
+        previewOverlapVideoView = incoming
         target.addView(incoming, FrameLayout.LayoutParams(-1, -1, Gravity.CENTER))
         incoming.setVideoURI(nextUri)
         if (sourcePositionMs < 0L) previewOverlapStartElapsedMs = 0L
     }
 
     private fun promotePreviewOverlap(next: Int) {
-        val incomingVideo = overlayVideoView
+        val incomingVideo = previewOverlapVideoView
         val incomingImage = previewOverlapImageView
         val incoming: View = incomingVideo ?: incomingImage ?: return
         if (next !in previewMediaUris.indices || previewOverlapNextIndex != next) return
@@ -4468,7 +4471,7 @@ class EditorActivity : Activity() {
             imagePreviewBaseTime = currentClipTimelineStartMs
             imagePreviewStartedAt = android.os.SystemClock.elapsedRealtime() - previewOverlapDurationMs
         }
-        overlayVideoView = null
+        previewOverlapVideoView = null
         previewOverlapImageView = null
         previewOverlapPlayer = null
         previewOverlapNextIndex = -1
@@ -4488,6 +4491,7 @@ class EditorActivity : Activity() {
             previewPlaying = false
             videoView?.pause()
             overlayVideoView?.pause()
+            previewOverlapVideoView?.pause()
             audioPlayer?.pause()
             voicePlayer?.pause()
             playButton?.text = "▶"
@@ -4498,7 +4502,7 @@ class EditorActivity : Activity() {
             announce("Preview finished. Press Play to replay from the beginning.")
             return
         }
-        if ((overlayVideoView != null || previewOverlapImageView != null) && previewOverlapNextIndex == next) {
+        if ((previewOverlapVideoView != null || previewOverlapImageView != null) && previewOverlapNextIndex == next) {
             promotePreviewOverlap(next)
             return
         }
@@ -4552,6 +4556,7 @@ class EditorActivity : Activity() {
                 displayPreviewMedia(0, true)
             } else {
                 overlayVideoView?.start()
+                previewOverlapVideoView?.start()
                 if (imagePreviewView != null) {
                     imagePreviewBaseTime = playhead
                     imagePreviewStartedAt = android.os.SystemClock.elapsedRealtime()
