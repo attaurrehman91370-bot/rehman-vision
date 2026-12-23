@@ -60,6 +60,30 @@ class NarrationScenePlannerTest {
     }
 
     @Test
+    fun choosesBestOverallUniqueAssignmentInsteadOfGreedyLocalMaximum() {
+        val chunks = listOf(
+            NarrationChunk(
+                "first", 0L, 3_000L, "first",
+                mapOf("image-a" to 0.99f, "image-b" to 0.97f)
+            ),
+            NarrationChunk(
+                "second", 3_000L, 6_000L, "second",
+                mapOf("image-a" to 0.98f, "image-b" to 0.23f)
+            )
+        )
+        val images = listOf(
+            SceneImageCandidate("image-a", 0),
+            SceneImageCandidate("image-b", 1)
+        )
+
+        val result = NarrationScenePlanner.plan(chunks, images)
+
+        assertEquals(listOf("image-b", "image-a"), result.map { it.imageId })
+        assertTrue(result.all { !it.reused })
+        assertEquals(1.95f, result.sumOf { it.similarity.toDouble() }.toFloat(), 0.0001f)
+    }
+
+    @Test
     fun leavesUnmatchedSectionsExplicitWhenNoImagesExist() {
         val chunks = listOf(NarrationChunk("one", 0L, 2_000L, "text", emptyMap()))
 
