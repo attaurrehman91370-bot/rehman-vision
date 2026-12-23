@@ -3377,8 +3377,9 @@ class EditorActivity : Activity() {
                         val outAlpha=if(fadeOut)((clipDurationMs-localMs).toFloat()/clipAnimationDuration).coerceIn(0f,1f)else 1f
                         val animationAlpha=minOf(inAlpha,outAlpha)
                         val baseAlpha=1f-values.opacity.coerceIn(0,100)/100f
-                        val transitionProgress=when{transitionIn->(localMs.toFloat()/transitionInDuration).coerceIn(0f,1f);transitionOut->((clipDurationMs-localMs).toFloat()/transitionOutDuration).coerceIn(0f,1f);else->1f}
-                        val transitionAlpha=if(transitionIn||transitionOut)1f-transitionProgress else 0f
+                        val transitionInAlpha=if(transitionIn&&localMs<transitionInDuration)(1f-localMs.toFloat()/transitionInDuration).coerceIn(0f,1f)else 0f
+                        val transitionOutAlpha=if(transitionOut&&localMs>clipDurationMs-transitionOutDuration)(1f-(clipDurationMs-localMs).toFloat()/transitionOutDuration).coerceIn(0f,1f)else 0f
+                        val transitionAlpha=maxOf(transitionInAlpha,transitionOutAlpha)
                         val overlayAlpha=maxOf(baseAlpha,1f-animationAlpha,transitionAlpha)
                         return StaticOverlaySettings.Builder().setAlphaScale(overlayAlpha).build()
                     }
