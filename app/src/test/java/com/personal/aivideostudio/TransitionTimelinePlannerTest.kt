@@ -78,17 +78,36 @@ class TransitionTimelinePlannerTest {
         assertEquals(1_050L, plan.totalDurationMs)
     }
 
-    @Test fun negativeOrMissingTransitionDurationBecomesCut() {
+    @Test fun negativeOrMissingTransitionDurationUsesFadeFallback() {
+        val clips = listOf(
+            TransitionTimelinePlanner.ClipTiming(1_000),
+            TransitionTimelinePlanner.ClipTiming(1_000),
+            TransitionTimelinePlanner.ClipTiming(1_000)
+        )
+        val plan = TransitionTimelinePlanner.plan(
+            clips,
+            listOf(
+                TransitionTimelinePlanner.TransitionRequest("None", -200)
+            )
+        )
+        assertEquals(2, plan.transitions.size)
+        assertEquals(listOf("Fade", "Fade"), plan.transitions.map { it.name })
+        assertEquals(listOf(500L, 500L), plan.transitions.map { it.durationMs })
+        assertEquals(2_000L, plan.totalDurationMs)
+    }
+
+    @Test fun missingBoundaryRequestUsesFadeFallback() {
         val plan = TransitionTimelinePlanner.plan(
             listOf(
                 TransitionTimelinePlanner.ClipTiming(1_000),
                 TransitionTimelinePlanner.ClipTiming(1_000)
             ),
-            listOf(TransitionTimelinePlanner.TransitionRequest("Flash", -200))
+            emptyList()
         )
-        assertTrue(plan.transitions.isEmpty())
-        assertTrue(plan.overlaySegments.isEmpty())
-        assertEquals(2_000L, plan.totalDurationMs)
+        assertEquals(1, plan.transitions.size)
+        assertEquals("Fade", plan.transitions.single().name)
+        assertEquals(500L, plan.transitions.single().durationMs)
+        assertEquals(1, plan.overlaySegments.size)
     }
 
     @Test fun mixedClipDurationsKeepMainTrackAndCompositionDurationsEqual() {
