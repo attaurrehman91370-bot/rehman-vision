@@ -136,6 +136,15 @@ internal object TransitionTimelinePlanner {
         return Plan(mainSegments, overlays, windows, clipStarts, totalDuration)
     }
 
+    /** Converts non-negative millisecond values to Media3 microseconds without overflow. */
+    fun millisecondsToMicroseconds(milliseconds: Long): Long {
+        require(milliseconds >= 0L) { "Timeline time cannot be negative." }
+        require(milliseconds <= Long.MAX_VALUE / 1_000L) {
+            "Timeline time exceeds the supported Media3 microsecond range."
+        }
+        return milliseconds * 1_000L
+    }
+
     private fun normalizeTransitionName(name: String?): String = when (name?.trim()?.lowercase()) {
         "fade" -> "Fade"
         "flash" -> "Flash"
