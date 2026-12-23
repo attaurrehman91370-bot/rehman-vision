@@ -1818,7 +1818,7 @@ class EditorActivity : Activity() {
             panel.addView(button(if (item.id == category.id) "✓  " + item.title else item.title, "Select " + item.title + " category. Effects are chosen automatically for every scene.") {
                 putSetting("edit.auto_motion_category", item.id)
                 announce(item.title + " selected. Press Start Auto Motion to process the full video.")
-                openTool("Auto Motion")
+                fxMode = "Auto Motion"; openTool("FX")
             }, lp(-1, dp(46)))
         }
         panel.addView(label("SELECTED CATEGORY: " + category.title.uppercase() + " · 40 EFFECTS · AUTOMATIC SCENE-BY-SCENE SELECTION", 11, Color.WHITE), lp(-1, dp(48)))
@@ -1838,7 +1838,7 @@ class EditorActivity : Activity() {
             toolSettings.remove("edit.auto_motion_segments")
             saveDraft()
             announce("Auto Motion cleared. Scene transitions were kept.")
-            openTool("Auto Motion")
+            fxMode = "Auto Motion"; openTool("FX")
         }, lp(-1, dp(44)))
     }
 
@@ -1926,7 +1926,7 @@ class EditorActivity : Activity() {
                 toolSettings.put("edit.auto_motion_segments", generated)
                 saveDraft()
                 announce(categoryId + " Auto Motion automatically applied to " + sceneNumber + " scenes across the full project.")
-                openTool("Auto Motion")
+                fxMode = "Auto Motion"; openTool("FX")
             }
         }.start()
     }
