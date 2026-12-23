@@ -11,7 +11,7 @@ import androidx.media3.effect.RgbFilter
  * Maps catalog entries to real Media3 frame effects. Only families with a real
  * renderer are included in the catalog; no name-only aliases are exposed.
  */
-@OptIn(UnstableApi::class)
+@UnstableApi
 internal object VcsEffectRenderer {
     fun effectivePresetId(projectId: String?, clipId: String?, previewId: String? = null): String {
         return listOf(previewId, clipId, projectId)
