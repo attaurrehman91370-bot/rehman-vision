@@ -21,6 +21,16 @@ internal object AudioTimelinePlanner {
         val muted: Boolean = false
     )
 
+    data class ClipAudioRequest(
+        val clipIndex: Int,
+        val sourceStartMs: Long,
+        val sourceEndMs: Long,
+        val outputDurationMs: Long,
+        val playbackSpeed: Float = 1f,
+        val hasAudio: Boolean = true,
+        val muted: Boolean = false
+    )
+
     data class AudioLane(
         val sourceStartMs: Long,
         val sourceEndMs: Long,
@@ -77,6 +87,32 @@ internal object AudioTimelinePlanner {
             }
         }
         return Plan(lanes, totalDurationMs, skipped)
+    }
+
+    /**
+     * Maps source audio for each planned video segment onto the exact clip start
+     * calculated by TransitionTimelinePlanner. Clip indices refer to the same
+     * ordered segment list used to create that transition plan.
+     */
+    fun planForTransitionTimeline(
+        requests: List<ClipAudioRequest>,
+        videoPlan: TransitionTimelinePlanner.Plan
+    ): Plan {
+        val mapped = requests.map { request ->
+            require(request.clipIndex in videoPlan.clipTimelineStartsMs.indices) {
+                "Audio request references a missing planned video segment."
+            }
+            SegmentRequest(
+                sourceStartMs = request.sourceStartMs,
+                sourceEndMs = request.sourceEndMs,
+                timelineStartMs = videoPlan.clipTimelineStartsMs[request.clipIndex],
+                outputDurationMs = request.outputDurationMs,
+                playbackSpeed = request.playbackSpeed,
+                hasAudio = request.hasAudio,
+                muted = request.muted
+            )
+        }
+        return plan(mapped, videoPlan.totalDurationMs)
     }
 
     private fun checkedAdd(left: Long, right: Long): Long {
