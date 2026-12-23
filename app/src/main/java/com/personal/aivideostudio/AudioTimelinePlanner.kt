@@ -158,6 +158,7 @@ internal object AudioTimelinePlanner {
     ): List<ContinuousSourceAudioLane> {
         val lanes = ArrayList<ContinuousSourceAudioLane>()
         var index = 0
+        var previousLane: ContinuousSourceAudioLane? = null
         while (index < requests.size) {
             val first = requests[index]
             require(first.sourceGroupId >= 0) { "Source group ID cannot be negative." }
@@ -171,10 +172,15 @@ internal object AudioTimelinePlanner {
                 "Source audio playback speed must be finite and positive."
             }
             if (!first.hasAudio || first.muted) {
+                previousLane = null
                 index++
                 continue
             }
 
+            val contiguousPrevious = previousLane?.takeIf {
+                it.sourceGroupId == first.sourceGroupId && it.sourceEndMs == first.sourceStartMs
+            }
+            val laneTimelineStart = contiguousPrevious?.timelineEndMs ?: first.timelineStartMs
             var lastIndex = index
             var sourceEnd = first.sourceEndMs
             var outputDuration = first.outputDurationMs
@@ -196,19 +202,19 @@ internal object AudioTimelinePlanner {
                 lastIndex++
             }
 
-            lanes.add(
-                ContinuousSourceAudioLane(
-                    sourceGroupId = first.sourceGroupId,
-                    firstSegmentIndex = index,
-                    lastSegmentIndex = lastIndex,
-                    sourceStartMs = first.sourceStartMs,
-                    sourceEndMs = sourceEnd,
-                    timelineStartMs = first.timelineStartMs,
-                    outputDurationMs = outputDuration,
-                    playbackSpeed = first.playbackSpeed,
-                    speedCurve = first.speedCurve
-                )
+            val lane = ContinuousSourceAudioLane(
+                sourceGroupId = first.sourceGroupId,
+                firstSegmentIndex = index,
+                lastSegmentIndex = lastIndex,
+                sourceStartMs = first.sourceStartMs,
+                sourceEndMs = sourceEnd,
+                timelineStartMs = laneTimelineStart,
+                outputDurationMs = outputDuration,
+                playbackSpeed = first.playbackSpeed,
+                speedCurve = first.speedCurve
             )
+            lanes.add(lane)
+            previousLane = lane
             index = lastIndex + 1
         }
         return lanes
