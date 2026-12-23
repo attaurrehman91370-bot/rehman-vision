@@ -56,7 +56,7 @@ internal object TransitionSpeedTimeline {
     ): Long {
         validateRange(sourceStartMs, sourceEndMs, baseSpeed)
         if (curve == "None" || curve.isBlank()) {
-            return ((sourceEndMs - sourceStartMs) / baseSpeed.coerceIn(0.2f, 8f)).roundToLong().coerceAtLeast(1L)
+            return ((sourceEndMs - sourceStartMs) / baseSpeed.coerceIn(0.2f, 8f)).toLong().coerceAtLeast(1L)
         }
         var cursor = sourceStartMs
         var outputMs = 0.0
@@ -126,7 +126,7 @@ internal object TransitionSpeedTimeline {
             val sourceSpan = end - cursor
             val outputSpan = sourceSpan.toDouble() / speed.toDouble()
             if (remainingOutput <= outputSpan) {
-                val sourceDelta = (remainingOutput * speed.toDouble()).toLong()
+                val sourceDelta = (remainingOutput * speed.toDouble()).roundToLong()
                 return (cursor - sourceStartMs + sourceDelta).coerceIn(0L, sourceEndMs - sourceStartMs)
             }
             remainingOutput -= outputSpan
