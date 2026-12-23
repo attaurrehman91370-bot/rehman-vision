@@ -242,7 +242,7 @@ internal object TransitionCatalog {
         val center = metrics.centerChange.takeIf { it.isFinite() }?.coerceIn(0f, 1f) ?: 0f
         val edge = metrics.edgeChange.takeIf { it.isFinite() }?.coerceIn(0f, 1f) ?: 0f
         val family = when {
-            luma > 0.38f && color > 0.42f -> "flash"
+            luma > 0.38f && color > 0.42f -> "flash"\n            luma > 0.38f -> "fade"
             maxOf(horizontal, vertical) > 0.24f && maxOf(horizontal, vertical) > minOf(horizontal, vertical) * 1.45f ->
                 if (horizontal >= vertical) "slide_left" else "slide_up"
             center > 0.24f && edge > 0.12f && center > edge * 1.5f -> "cross_zoom"
