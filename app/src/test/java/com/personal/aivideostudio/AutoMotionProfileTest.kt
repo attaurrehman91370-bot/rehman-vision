@@ -28,13 +28,16 @@ class AutoMotionProfileTest {
         assertEquals(AutoMotionProfile.Transform(1f, 0f, 0f, 0f), fixed)
     }
 
-    @Test fun catalogContainsSixCategoriesAndFortyEffectsEach() {
+    @Test fun catalogContainsSixCategoriesAndOneHundredFiftyEffectsEach() {
         assertEquals(6, AutoMotionProfile.categories.size)
         AutoMotionProfile.categories.forEach { category ->
-            assertEquals(40, AutoMotionProfile.effectsForCategory(category.id).size)
+            val categoryEffects = AutoMotionProfile.effectsForCategory(category.id)
+            assertEquals(150, categoryEffects.size)
+            assertEquals(150, categoryEffects.map { it.id }.distinct().size)
+            assertTrue(categoryEffects.all { it.name.isNotBlank() && it.categoryId == category.id })
         }
-        assertEquals(240, AutoMotionProfile.effects.size)
-        assertEquals(240, AutoMotionProfile.effects.map { it.id }.distinct().size)
+        assertEquals(900, AutoMotionProfile.effects.size)
+        assertEquals(900, AutoMotionProfile.effects.map { it.id }.distinct().size)
     }
 
     @Test fun catalogEffectsProduceDifferentAppliedTransforms() {
