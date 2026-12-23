@@ -3770,13 +3770,28 @@ class EditorActivity : Activity() {
         val trim = clipTrimFor(targetIndex)
         trimStartMs = trim.startMs
         trimEndMs = trim.endMs
+        val sourcePosition = (trim.startMs.toLong() +
+            (localTimeline * playbackSpeed.coerceIn(0.2f, 8f)).toLong())
+            .coerceIn(trim.startMs.toLong(), (trim.endMs - 1).coerceAtLeast(trim.startMs).toLong())
+        val targetIsVideo = (resolvedMediaMimeType(previewMediaUris[targetIndex]) ?: "").startsWith("video/")
         if (clipChanged) {
-            pendingPreviewSeekMs = trim.startMs.toLong() + (localTimeline * playbackSpeed.coerceIn(0.2f, 8f)).toLong()
+            pendingPreviewSeekMs = sourcePosition
+            videoPlayer = null
             displayPreviewMedia(targetIndex, false)
-        } else if (videoView != null && imagePreviewView == null) {
-            val sourcePosition = trim.startMs.toLong() + (localTimeline * playbackSpeed.coerceIn(0.2f, 8f)).toLong()
-            runCatching { videoView?.seekTo(sourcePosition.coerceIn(trim.startMs.toLong(), (trim.endMs - 1).coerceAtLeast(trim.startMs).toLong()).toInt()) }
+        } else if (targetIsVideo) {
+            currentPreviewSourceStartMs = trim.startMs.toLong()
+            currentPreviewSourceEndMs = trim.endMs.toLong()
+            if (videoPlayer == null) {
+                // The VideoView has not completed preparation yet. Preserve the requested
+                // timeline position and apply it from onPrepared instead of losing the seek.
+                pendingPreviewSeekMs = sourcePosition
+                runCatching { videoView?.seekTo(sourcePosition.toInt()) }
+            } else {
+                pendingPreviewSeekMs = null
+                runCatching { videoView?.seekTo(sourcePosition.toInt()) }
+            }
         } else if (imagePreviewView != null) {
+            pendingPreviewSeekMs = null
             imagePreviewBaseTime = playhead
             imagePreviewStartedAt = android.os.SystemClock.elapsedRealtime()
         }
@@ -3787,6 +3802,13 @@ class EditorActivity : Activity() {
         applyFadeEffect()
         saveDraft()
         announce("Playhead " + clock(playhead))
+        // Refresh transforms after Android has presented the newly-seeked video frame.
+        playbackHandler.postDelayed({
+            if (!previewPlaying && currentPreviewIndex == targetIndex) {
+                applyInterpolatedTransform()
+                applyFadeEffect()
+            }
+        }, 140L)
     }
 
     private fun seekAudioPlayersToPlayhead() {
