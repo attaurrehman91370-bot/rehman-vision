@@ -45,10 +45,8 @@ internal object TransitionTimelinePlanner {
         val durationMs: Long get() = endMs - startMs
     }
 
-    companion object {
-        const val DEFAULT_AUTO_TRANSITION_DURATION_MS = 500L
-        const val DEFAULT_AUTO_TRANSITION_NAME = "Fade"
-    }
+    const val DEFAULT_AUTO_TRANSITION_DURATION_MS = 500L
+    const val DEFAULT_AUTO_TRANSITION_NAME = "Fade"
 
     data class Plan(
         val mainSegments: List<MainTrackSegment>,
