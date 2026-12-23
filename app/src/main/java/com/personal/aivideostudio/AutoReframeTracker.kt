@@ -10,17 +10,32 @@ internal object AutoReframeTracker {
         if (points.isEmpty()) return emptyList()
         val factor = follow.coerceIn(0.05f, 1f)
         val sorted = points.sortedBy { it.timeMs }
-        val result = ArrayList<Point>(sorted.size)
-        var x = sorted.first().x.coerceIn(0f, 1f)
-        var y = sorted.first().y.coerceIn(0f, 1f)
-        result.add(Point(sorted.first().timeMs, x, y))
-        for (point in sorted.drop(1)) {
+        // A three-sample median rejects isolated segmentation jumps before temporal smoothing.
+        val filtered = sorted.mapIndexed { index, point ->
+            if (index == 0 || index == sorted.lastIndex) point else {
+                val previous = sorted[index - 1]
+                val next = sorted[index + 1]
+                Point(
+                    point.timeMs,
+                    median(previous.x, point.x, next.x),
+                    median(previous.y, point.y, next.y)
+                )
+            }
+        }
+        val result = ArrayList<Point>(filtered.size)
+        var x = filtered.first().x.coerceIn(0f, 1f)
+        var y = filtered.first().y.coerceIn(0f, 1f)
+        result.add(Point(filtered.first().timeMs, x, y))
+        for (point in filtered.drop(1)) {
             x += (point.x.coerceIn(0f, 1f) - x) * factor
             y += (point.y.coerceIn(0f, 1f) - y) * factor
             result.add(Point(point.timeMs, x, y))
         }
         return result
     }
+
+    private fun median(a: Float, b: Float, c: Float): Float =
+        listOf(a, b, c).sorted()[1]
 
     fun at(points: List<Point>, timeMs: Long): Point? {
         if (points.isEmpty()) return null
