@@ -14,6 +14,7 @@ import androidx.media3.transformer.EditedMediaItem
 import androidx.media3.transformer.EditedMediaItemSequence
 import androidx.media3.transformer.Effects
 import androidx.media3.common.MediaItem
+import androidx.media3.common.audio.AudioProcessor
 
 /**
  * Builds the production video lanes for overlap transitions. Source audio is
@@ -27,7 +28,9 @@ internal object TransitionVideoCompositionFactory {
         val sourceStartMs: Long,
         val sourceEndMs: Long,
         val durationMs: Long,
+        val audioEffects: List<AudioProcessor>,
         val videoEffects: List<Effect>,
+        val removeAudio: Boolean,
         val transitionName: String,
         val transitionDurationMs: Long
     )
@@ -64,7 +67,8 @@ internal object TransitionVideoCompositionFactory {
                     startMs = sourceStart,
                     endMs = sourceEnd,
                     imageDurationMs = outputDuration,
-                    effectOffsetMs = overlapOutputMs
+                    effectOffsetMs = overlapOutputMs,
+                    removeAudio = source.removeAudio
                 )
             )
         }
@@ -87,7 +91,8 @@ internal object TransitionVideoCompositionFactory {
                         startMs = source.sourceStartMs,
                         endMs = if (source.isVideo) (source.sourceStartMs + sourceLength).coerceAtMost(source.sourceEndMs) else source.sourceEndMs,
                         imageDurationMs = planned.durationMs,
-                        effectOffsetMs = 0L
+                        effectOffsetMs = 0L,
+                        removeAudio = true
                     )
                 )
                 cursorMs = planned.timelineEndMs
@@ -111,7 +116,8 @@ internal object TransitionVideoCompositionFactory {
         startMs: Long,
         endMs: Long,
         imageDurationMs: Long,
-        effectOffsetMs: Long
+        effectOffsetMs: Long,
+        removeAudio: Boolean
     ): EditedMediaItem {
         val mediaBuilder = MediaItem.Builder().setUri(source.uri)
         if (source.isVideo) {
@@ -133,8 +139,8 @@ internal object TransitionVideoCompositionFactory {
         }
         return EditedMediaItem.Builder(mediaBuilder.build())
             .setFrameRate(30)
-            .setRemoveAudio(true)
-            .setEffects(Effects(emptyList(), effects))
+            .setRemoveAudio(removeAudio)
+            .setEffects(Effects(if (removeAudio) emptyList() else source.audioEffects, effects))
             .build()
     }
 
