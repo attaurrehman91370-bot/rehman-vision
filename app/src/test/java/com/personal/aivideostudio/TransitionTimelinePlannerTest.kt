@@ -24,9 +24,9 @@ class TransitionTimelinePlannerTest {
         assertEquals(listOf(0L, 500L), plan.clipTimelineStartsMs)
         assertEquals(1, plan.overlaySegments.size)
         assertEquals("Fade", plan.transitions.single().name)
-        assertEquals(500L, plan.transitions.single().durationMs)
-        assertEquals(500L, plan.mainSegments[1].sourceStartMs)
-        assertEquals(1_000L, plan.mainSegments[1].timelineStartMs)
+        assertEquals(250L, plan.transitions.single().durationMs)
+        assertEquals(250L, plan.mainSegments[1].sourceStartMs)
+        assertEquals(750L, plan.mainSegments[1].timelineStartMs)
     }
 
     @Test fun twoClipsCreateAlignedIncomingOverlayAndReduceDuration() {
@@ -39,7 +39,7 @@ class TransitionTimelinePlannerTest {
         )
         assertEquals(8_000L, plan.totalDurationMs)
         assertEquals(4_000L, plan.clipTimelineStartsMs[1])
-        assertEquals(1_000L, plan.mainSegments[1].sourceStartMs)
+        assertEquals(250L, plan.mainSegments[1].sourceStartMs)
         assertEquals(5_000L, plan.mainSegments[1].timelineStartMs)
         assertEquals(0L, plan.overlaySegments.single().sourceStartMs)
         assertEquals(4_000L, plan.overlaySegments.single().timelineStartMs)
@@ -94,8 +94,8 @@ class TransitionTimelinePlannerTest {
         )
         assertEquals(2, plan.transitions.size)
         assertEquals(listOf("Fade", "Fade"), plan.transitions.map { it.name })
-        assertEquals(listOf(500L, 500L), plan.transitions.map { it.durationMs })
-        assertEquals(2_000L, plan.totalDurationMs)
+        assertEquals(listOf(250L, 250L), plan.transitions.map { it.durationMs })
+        assertEquals(2_500L, plan.totalDurationMs)
     }
 
     @Test fun unsupportedTransitionNamesUseFadeFallback() {
@@ -115,7 +115,7 @@ class TransitionTimelinePlannerTest {
         )
         assertEquals(1, plan.transitions.size)
         assertEquals("Fade", plan.transitions.single().name)
-        assertEquals(500L, plan.transitions.single().durationMs)
+        assertEquals(250L, plan.transitions.single().durationMs)
         assertEquals(1, plan.overlaySegments.size)
     }
 
