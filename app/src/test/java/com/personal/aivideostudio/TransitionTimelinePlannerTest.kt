@@ -127,10 +127,19 @@ class TransitionTimelinePlannerTest {
         assertEquals(plan.totalDurationMs, plan.mainSegments.last().timelineEndMs)
     }
 
-    @Test(expected = IllegalArgumentException::class)
-    fun rejectsMoreThanOneHundredClips() {
-        val clips = List(101) { TransitionTimelinePlanner.ClipTiming(1_000L) }
-        TransitionTimelinePlanner.plan(clips, emptyList())
+    @Test fun supportsMoreThanOneHundredClipsWithoutArtificialLimit() {
+        val clips = List(1_001) { TransitionTimelinePlanner.ClipTiming(1_000L) }
+        val requests = List(1_000) { TransitionTimelinePlanner.TransitionRequest("Dissolve", 100L) }
+
+        val plan = TransitionTimelinePlanner.plan(clips, requests)
+
+        assertEquals(900_100L, plan.totalDurationMs)
+        assertEquals(1_001, plan.mainSegments.size)
+        assertEquals(1_000, plan.overlaySegments.size)
+        assertEquals(1_000, plan.transitions.size)
+        assertEquals(900L, plan.clipTimelineStartsMs[1])
+        assertEquals(900_000L, plan.clipTimelineStartsMs.last())
+        assertEquals(plan.totalDurationMs, plan.mainSegments.last().timelineEndMs)
     }
 
     @Test(expected = IllegalArgumentException::class)
