@@ -1909,11 +1909,22 @@ class EditorActivity : Activity() {
                 contentResolver.openInputStream(uri)?.use { BitmapFactory.decodeStream(it, null, options) }
             }
         } ?: return emptyList()
+        val analysisBitmap = if (maxOf(bitmap.width, bitmap.height) > 640) {
+            val scale = 640f / maxOf(bitmap.width, bitmap.height)
+            val scaled = Bitmap.createScaledBitmap(
+                bitmap,
+                (bitmap.width * scale).toInt().coerceAtLeast(1),
+                (bitmap.height * scale).toInt().coerceAtLeast(1),
+                true
+            )
+            if (scaled !== bitmap) bitmap.recycle()
+            scaled
+        } else bitmap
         return try {
-            val labels = Tasks.await(labeler.process(InputImage.fromBitmap(bitmap, 0)))
+            val labels = Tasks.await(labeler.process(InputImage.fromBitmap(analysisBitmap, 0)))
             labels.map { AutoMotionVisualClassifier.Label(it.text, it.confidence) }
         } finally {
-            bitmap.recycle()
+            analysisBitmap.recycle()
         }
     }
 
@@ -1940,7 +1951,10 @@ class EditorActivity : Activity() {
         }
         Thread {
             val sceneCuts = JSONObject(toolSettings.optJSONObject("edit.auto_scene_cuts")?.toString() ?: "{}")
-            val visualLabeler = if (categoryId == "auto") runCatching { ImageLabeling.getClient(ImageLabelerOptions.DEFAULT_OPTIONS) }.getOrNull() else null
+            val visualLabeler = if (categoryId == "auto") {
+                runCatching { ImageLabeling.getClient(ImageLabelerOptions.DEFAULT_OPTIONS) }
+                    .getOrElse { throw IllegalStateException("On-device image labeling could not start. Smart mode was not applied.", it) }
+            } else null
             var sceneNumber = 0
             var autoCategoryCounts = mutableMapOf<String, Int>()
             try {
