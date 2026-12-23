@@ -1668,17 +1668,19 @@ class EditorActivity : Activity() {
         }
     }
 
-    private fun transitionFrameDifference(left: Bitmap?, right: Bitmap?, recycleFrames: Boolean = true): Pair<Float, Float>? {
+    private fun transitionFrameDifference(left: Bitmap?, right: Bitmap?, recycleFrames: Boolean = true): AutoTransitionSuggestion.VisualMetrics? {
         if (left == null || right == null) {
-            if (recycleFrames) {
-                left?.recycle()
-                right?.recycle()
-            }
-            // Missing/unsupported frames are not visual evidence for a transition.
+            if (recycleFrames) { left?.recycle(); right?.recycle() }
             return null
         }
+        val rowChanges = FloatArray(8)
+        val columnChanges = FloatArray(8)
         var luminanceDifference = 0f
         var colorDifference = 0f
+        var centerChange = 0f
+        var edgeChange = 0f
+        var centerCount = 0
+        var edgeCount = 0
         var count = 0
         for (row in 0 until 8) for (column in 0 until 8) {
             val x1 = (column * left.width / 8).coerceIn(0, left.width - 1)
@@ -1689,19 +1691,25 @@ class EditorActivity : Activity() {
             val b = right.getPixel(x2, y2)
             val la = (0.2126f * Color.red(a) + 0.7152f * Color.green(a) + 0.0722f * Color.blue(a)) / 255f
             val lb = (0.2126f * Color.red(b) + 0.7152f * Color.green(b) + 0.0722f * Color.blue(b)) / 255f
-            luminanceDifference += kotlin.math.abs(la - lb)
+            val delta = kotlin.math.abs(la - lb)
+            luminanceDifference += delta
             colorDifference += (kotlin.math.abs(Color.red(a) - Color.red(b)) + kotlin.math.abs(Color.green(a) - Color.green(b)) + kotlin.math.abs(Color.blue(a) - Color.blue(b))) / 765f
+            rowChanges[row] += delta
+            columnChanges[column] += delta
+            if (row in 2..5 && column in 2..5) { centerChange += delta; centerCount++ }
+            else { edgeChange += delta; edgeCount++ }
             count++
         }
-        if (recycleFrames) {
-            left.recycle()
-            right.recycle()
-        }
-        return (luminanceDifference / count) to (colorDifference / count)
+        if (recycleFrames) { left.recycle(); right.recycle() }
+        return AutoTransitionSuggestion.VisualMetrics(
+            luminanceDifference = luminanceDifference / count,
+            colorDifference = colorDifference / count,
+            horizontalChange = columnChanges.maxOrNull()?.div(8f) ?: 0f,
+            verticalChange = rowChanges.maxOrNull()?.div(8f) ?: 0f,
+            centerChange = centerChange / centerCount.coerceAtLeast(1),
+            edgeChange = edgeChange / edgeCount.coerceAtLeast(1)
+        )
     }
-
-    private fun suggestTransition(luminanceDifference: Float, colorDifference: Float, variation: Int): String =
-        AutoTransitionSuggestion.suggest(luminanceDifference, colorDifference, variation)
 
     private fun analyzeAndApplyAutoTransitions(regenerate: Boolean) {
         if (activeAutoTransitions) { announce("Auto Transitions is already running."); return }
@@ -1744,15 +1752,19 @@ class EditorActivity : Activity() {
                             null
                         }
                         val metric = transitionFrameDifference(left, right)
-                        val suggestion = metric?.let { suggestTransition(it.first, it.second, 0) } ?: "Fade"
+                        val suggestion = metric?.let { AutoTransitionSuggestion.suggest(it) } ?: "Fade"
                         val result = JSONObject()
                             .put("name", suggestion)
                             .put("durationMs", durationMs)
                             .put("source", "auto")
                             .put("analysisAvailable", metric != null)
                         metric?.let {
-                            result.put("luminanceDifference", it.first.toDouble())
-                            result.put("colorDifference", it.second.toDouble())
+                            result.put("luminanceDifference", it.luminanceDifference.toDouble())
+                            result.put("colorDifference", it.colorDifference.toDouble())
+                            result.put("horizontalChange", it.horizontalChange.toDouble())
+                            result.put("verticalChange", it.verticalChange.toDouble())
+                            result.put("centerChange", it.centerChange.toDouble())
+                            result.put("edgeChange", it.edgeChange.toDouble())
                         }
                         generated.put(key, result)
                     }
