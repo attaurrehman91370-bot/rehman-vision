@@ -20,6 +20,10 @@ internal object TransitionBoundarySettings {
         return "edit.auto_transition_duration.$boundaryKey"
     }
 
+    fun isManualOverride(source: String?): Boolean = source == "manual"
+
+    fun shouldRegenerateBoundary(source: String?): Boolean = !isManualOverride(source)
+
     fun resolveDurationMs(
         boundaryOverrideMs: Long?,
         storedDurationMs: Long?,
