@@ -65,6 +65,6 @@ class RenderedMp4VerificationPolicyTest {
         ).failure.orEmpty()
         assertTrue("Expected truncated audio details, got: $audioFailure",
             audioFailure.contains("audio ends too early", ignoreCase = true) &&
-                audioFailure.contains("9,500") && audioFailure.contains("4,000"))
+                audioFailure.contains("9500") && audioFailure.contains("4000"))
     }
 }
