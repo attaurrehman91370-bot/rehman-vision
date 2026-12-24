@@ -24,6 +24,9 @@ internal object TransitionBoundarySettings {
 
     fun shouldRegenerateBoundary(source: String?): Boolean = !isManualOverride(source)
 
+    fun regeneratedDurationMs(boundaryOverrideMs: Long?, currentDefaultDurationMs: Long): Long =
+        resolveDurationMs(boundaryOverrideMs, null, currentDefaultDurationMs)
+
     fun resolveDurationMs(
         boundaryOverrideMs: Long?,
         storedDurationMs: Long?,
