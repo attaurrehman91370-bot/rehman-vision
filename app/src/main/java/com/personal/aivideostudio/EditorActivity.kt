@@ -4883,8 +4883,14 @@ class EditorActivity : Activity() {
             addView(toolbar(),lp(-1,dp(54)))
         }
         render()
-        sheet?.sendAccessibilityEvent(android.view.accessibility.AccessibilityEvent.TYPE_WINDOW_CONTENT_CHANGED)
-        p.getChildAt(0)?.requestFocus()
+        sheet?.post {
+            val header = p.getChildAt(0) as? ViewGroup
+            val firstControl = header?.getChildAt(0) ?: p.getChildAt(0)
+            firstControl?.requestFocus()
+            firstControl?.sendAccessibilityEvent(android.view.accessibility.AccessibilityEvent.TYPE_VIEW_FOCUSED)
+            sheet?.sendAccessibilityEvent(android.view.accessibility.AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED)
+            announce("Keyframe controls opened.")
+        }
     }
 
     private fun control(name:String,value:Int,unit:String,min:Int,max:Int,change:(Int)->Unit):View {
