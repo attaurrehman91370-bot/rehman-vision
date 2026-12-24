@@ -66,9 +66,17 @@ class AutoMotionSceneDetectorTest {
     fun sceneBoundaryCountIsBoundedAndInvalidLimitsReturnEmpty() {
         val dark = IntArray(4) { 0xff000000.toInt() }
         val light = IntArray(4) { 0xffffffff.toInt() }
-        val samples = (0..10).map { index ->
-            AutoMotionSceneDetector.FrameSample(index * 2_000L, if (index % 2 == 0) dark else light)
-        }
+        val samples = listOf(
+            AutoMotionSceneDetector.FrameSample(0L, dark),
+            AutoMotionSceneDetector.FrameSample(2_000L, light),
+            AutoMotionSceneDetector.FrameSample(4_000L, light),
+            AutoMotionSceneDetector.FrameSample(6_000L, dark),
+            AutoMotionSceneDetector.FrameSample(8_000L, dark),
+            AutoMotionSceneDetector.FrameSample(10_000L, light),
+            AutoMotionSceneDetector.FrameSample(12_000L, light),
+            AutoMotionSceneDetector.FrameSample(14_000L, dark),
+            AutoMotionSceneDetector.FrameSample(16_000L, dark)
+        )
         assertEquals(2, AutoMotionSceneDetector.detectBoundaries(samples, maximumBoundaries = 2).size)
         assertTrue(AutoMotionSceneDetector.detectBoundaries(samples, maximumBoundaries = 0).isEmpty())
     }
