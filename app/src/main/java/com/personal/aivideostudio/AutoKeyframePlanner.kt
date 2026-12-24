@@ -60,7 +60,6 @@ internal object AutoKeyframePlanner {
         } else ordered
 
         val first = timelineSamples.first()
-        val last = timelineSamples.last()
         val centerTravel = timelineSamples.maxOf { hypot((it.centerX - first.centerX).toDouble(), (it.centerY - first.centerY).toDouble()) }.toFloat()
         val sizeValues = timelineSamples.map { max(it.subjectWidth * it.subjectHeight, 0f) }.filter { it > 0f }
         val sizeVariation = if (sizeValues.size >= 2) {
@@ -83,12 +82,12 @@ internal object AutoKeyframePlanner {
             val relativeX = (0.5f - sample.centerX).coerceIn(-0.35f, 0.35f)
             val relativeY = (0.5f - sample.centerY).coerceIn(-0.35f, 0.35f)
             val area = (sample.subjectWidth * sample.subjectHeight).coerceAtLeast(0.0001f)
-            val referenceArea = (first.subjectWidth * first.subjectHeight).coerceAtLeast(area)
+            val referenceArea = (first.subjectWidth * first.subjectHeight).coerceAtLeast(0.0001f)
             val subjectScale = if (sample.subjectWidth > 0f && sample.subjectHeight > 0f) {
                 (kotlin.math.sqrt(referenceArea / area)).coerceIn(0.85f, 1.2f)
             } else 1f + 0.08f * progress
             val gentleImageZoom = 1f + 0.08f * progress
-            val rotationOffset = if (Property.ROTATION in properties) pathRotation(ordered, sample.timeMs) else 0f
+            val rotationOffset = if (Property.ROTATION in properties) pathRotation(timelineSamples, sample.timeMs) else 0f
             val opacityFactor = when (fade) {
                 Fade.IN -> progress
                 Fade.OUT -> 1f - progress
@@ -96,7 +95,7 @@ internal object AutoKeyframePlanner {
             }
             Transform(
                 timeMs = sample.timeMs.coerceIn(0L, duration),
-                zoom = if (Property.SCALE in properties) (base.zoom * (if (sizeValues.isEmpty()) gentleImageZoom else subjectScale)).toInt().coerceIn(10, 500) else base.zoom,
+                zoom = if (Property.SCALE in properties) (base.zoom * (if (ordered.size == 1 || sizeValues.isEmpty()) gentleImageZoom else subjectScale)).toInt().coerceIn(10, 500) else base.zoom,
                 x = if (Property.POSITION in properties) (base.x + relativeX * 40f).toInt().coerceIn(-100, 100) else base.x,
                 y = if (Property.POSITION in properties) (base.y + relativeY * 40f).toInt().coerceIn(-100, 100) else base.y,
                 rotation = if (Property.ROTATION in properties) (base.rotation + rotationOffset).toInt().coerceIn(-180, 180) else base.rotation,
