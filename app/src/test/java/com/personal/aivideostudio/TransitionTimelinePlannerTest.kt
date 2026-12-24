@@ -189,6 +189,28 @@ class TransitionTimelinePlannerTest {
         assertEquals(plan.totalDurationMs, plan.mainSegments.last().timelineEndMs)
     }
 
+    @Test fun transitionBoundarySamplesCoverStartMidpointAndLastMillisecond() {
+        val samples = TransitionTimelinePlanner.transitionBoundarySampleTimesMs(
+            listOf(
+                TransitionTimelinePlanner.TransitionWindow(0, "Fade", 900L, 1_000L),
+                TransitionTimelinePlanner.TransitionWindow(1, "Zoom", 1_500L, 1_901L)
+            )
+        )
+
+        assertEquals(listOf(900L, 949L, 999L, 1_500L, 1_700L, 1_900L), samples)
+    }
+
+    @Test fun transitionBoundarySamplesAreDistinctSortedAndEmptySafe() {
+        val duplicateWindow = TransitionTimelinePlanner.TransitionWindow(0, "Fade", 100L, 102L)
+        assertEquals(
+            listOf(100L, 101L),
+            TransitionTimelinePlanner.transitionBoundarySampleTimesMs(
+                listOf(duplicateWindow, duplicateWindow)
+            )
+        )
+        assertTrue(TransitionTimelinePlanner.transitionBoundarySampleTimesMs(emptyList()).isEmpty())
+    }
+
     @Test fun convertsMillisecondsToMedia3MicrosecondsSafely() {
         assertEquals(1_500_000L, TransitionTimelinePlanner.millisecondsToMicroseconds(1_500L))
         assertEquals(0L, TransitionTimelinePlanner.millisecondsToMicroseconds(0L))
