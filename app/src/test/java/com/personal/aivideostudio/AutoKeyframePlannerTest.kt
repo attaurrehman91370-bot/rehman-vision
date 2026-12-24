@@ -71,16 +71,26 @@ class AutoKeyframePlannerTest {
         assertTrue(plan.properties.isEmpty())
     }
 
-    @Test fun detectsCurvedMovementPathAndBoundsRotation() {
+    @Test fun detectsForegroundOrientationChangeAndBoundsRotation() {
+        val plan = AutoKeyframePlanner.create(1000, listOf(
+            AutoKeyframePlanner.Sample(0, orientationDegrees = 0f),
+            AutoKeyframePlanner.Sample(300, orientationDegrees = 18f),
+            AutoKeyframePlanner.Sample(600, orientationDegrees = 35f),
+            AutoKeyframePlanner.Sample(1000, orientationDegrees = 48f)
+        ))
+        assertTrue(AutoKeyframePlanner.Property.ROTATION in plan.properties)
+        assertTrue(plan.frames.all { it.rotation in -180..180 })
+        assertTrue(plan.frames.any { it.rotation != 0 })
+    }
+
+    @Test fun curvedPositionPathWithoutOrientationEvidenceDoesNotInventRotation() {
         val plan = AutoKeyframePlanner.create(1000, listOf(
             AutoKeyframePlanner.Sample(0, centerX = 0.1f, centerY = 0.1f),
             AutoKeyframePlanner.Sample(300, centerX = 0.5f, centerY = 0.1f),
             AutoKeyframePlanner.Sample(600, centerX = 0.5f, centerY = 0.6f),
             AutoKeyframePlanner.Sample(1000, centerX = 0.9f, centerY = 0.6f)
         ))
-        assertTrue(AutoKeyframePlanner.Property.ROTATION in plan.properties)
-        assertTrue(plan.frames.all { it.rotation in -180..180 })
-        assertTrue(plan.frames.any { it.rotation != 0 })
+        assertFalse(AutoKeyframePlanner.Property.ROTATION in plan.properties)
     }
 
     @Test fun changingSceneBrightnessDoesNotAutomaticallyBecomeFade() {
