@@ -14,7 +14,7 @@ class TransitionExportPlanBuilderTest {
             )
         )
 
-        assertEquals(listOf("Fade", "Slide"), plan.transitions.map { it.name })
+        assertEquals(listOf(TransitionCatalog.find("Fade")!!.name, TransitionCatalog.find("Slide")!!.name), plan.transitions.map { it.name })
         assertEquals(listOf(500L, 750L), plan.transitions.map { it.durationMs })
         assertEquals(listOf(0, 1), plan.transitions.map { it.boundaryIndex })
         assertEquals(13_750L, plan.totalDurationMs)
@@ -29,7 +29,7 @@ class TransitionExportPlanBuilderTest {
             )
         )
 
-        assertEquals(listOf("Zoom", "Flash"), plan.transitions.map { it.name })
+        assertEquals(listOf(TransitionCatalog.find("Zoom")!!.name, TransitionCatalog.find("Flash")!!.name), plan.transitions.map { it.name })
         assertEquals(listOf(300L, 400L), plan.transitions.map { it.durationMs })
         assertTrue(plan.transitions.zipWithNext().all { (left, right) -> left.endMs <= right.startMs })
     }
