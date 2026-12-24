@@ -24,7 +24,19 @@ internal object AutoKeyframeAnalyzer {
         progress: (Int) -> Unit = {}
     ): List<AutoKeyframePlanner.Sample> {
         val mime = runCatching { context.contentResolver.getType(uri).orEmpty() }.getOrDefault("")
-        val isVideo = mime.startsWith("video/")
+        val isVideo = when {
+            mime.startsWith("video/") -> true
+            mime.startsWith("image/") -> false
+            else -> runCatching {
+                MediaMetadataRetriever().let { retriever ->
+                    try {
+                        retriever.setDataSource(context, uri)
+                        (retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_VIDEO_WIDTH)?.toIntOrNull() ?: 0) > 0 &&
+                            (retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_VIDEO_HEIGHT)?.toIntOrNull() ?: 0) > 0
+                    } finally { retriever.release() }
+                }
+            }.getOrDefault(false)
+        }
         return if (isVideo) analyzeVideo(context, uri, segmenter, startMs, endMs, progress)
         else analyzeImage(context, uri, segmenter, progress)
     }
