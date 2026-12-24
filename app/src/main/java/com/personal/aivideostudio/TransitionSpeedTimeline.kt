@@ -83,6 +83,20 @@ internal object TransitionSpeedTimeline {
         return outputMs.roundToLong().coerceAtLeast(1L)
     }
 
+    /** Maps an absolute source split point to output-time offset from the clip's trimmed start. */
+    fun outputOffsetMs(
+        sourceStartMs: Long,
+        splitSourceTimeMs: Long,
+        baseSpeed: Float,
+        curve: String
+    ): Long {
+        require(sourceStartMs >= 0L && splitSourceTimeMs >= sourceStartMs) {
+            "Split source time must not precede the trimmed clip start."
+        }
+        return if (splitSourceTimeMs == sourceStartMs) 0L
+        else outputDurationMs(sourceStartMs, splitSourceTimeMs, baseSpeed, curve)
+    }
+
     fun sourceSpanForTrailingOutputDurationMs(
         lowerSourceBoundMs: Long,
         boundarySourceMs: Long,
