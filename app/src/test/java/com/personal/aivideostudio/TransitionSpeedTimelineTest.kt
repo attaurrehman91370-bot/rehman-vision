@@ -5,6 +5,20 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class TransitionSpeedTimelineTest {
+    @Test fun splitSourceTimeMapsToTrimmedAndSpeedAdjustedOutputOffset() {
+        assertEquals(0L, TransitionSpeedTimeline.outputOffsetMs(2_500L, 2_500L, 1f, "Montage"))
+        assertEquals(
+            TransitionSpeedTimeline.outputDurationMs(2_500L, 3_750L, 1f, "Montage"),
+            TransitionSpeedTimeline.outputOffsetMs(2_500L, 3_750L, 1f, "Montage")
+        )
+        assertEquals(625L, TransitionSpeedTimeline.outputOffsetMs(2_500L, 3_750L, 2f, "None"))
+    }
+
+    @Test(expected = IllegalArgumentException::class)
+    fun rejectsSplitPointBeforeTrimmedSourceStart() {
+        TransitionSpeedTimeline.outputOffsetMs(2_000L, 1_999L, 1f, "None")
+    }
+
     @Test fun noneCurveRetainsConstantSpeedMath() {
         assertEquals(2_000L, TransitionSpeedTimeline.outputDurationMs(0L, 4_000L, 2f, "None"))
         assertEquals(1_000L, TransitionSpeedTimeline.sourceOffsetMsForOutputMs(0L, 4_000L, 2f, "None", 500L))
