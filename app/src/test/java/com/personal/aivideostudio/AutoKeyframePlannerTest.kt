@@ -53,7 +53,7 @@ class AutoKeyframePlannerTest {
             AutoKeyframePlanner.Sample(0, centerX = 0.9f),
             AutoKeyframePlanner.Sample(2000)
         ))
-        assertEquals(listOf(0L), plan.frames.map { it.timeMs })
+        assertEquals(listOf(0L, 1000L), plan.frames.map { it.timeMs })
     }
 
     @Test fun emptyAnalysisProducesNoFrames() {
