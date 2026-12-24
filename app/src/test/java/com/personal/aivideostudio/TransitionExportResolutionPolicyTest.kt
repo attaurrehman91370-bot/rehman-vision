@@ -54,4 +54,12 @@ class TransitionExportResolutionPolicyTest {
     fun rejectsNonFiniteAspectRatio() {
         TransitionExportResolutionPolicy.resolve("1080p", Float.POSITIVE_INFINITY)
     }
+    @Test fun preservesFourByThreeOutputDimensions() {
+        val size = TransitionExportResolutionPolicy.resolve("1080p", 4f / 3f)
+        assertEquals(1_440, size.width)
+        assertEquals(1_080, size.height)
+        assertEquals(0, size.width % 2)
+        assertEquals(0, size.height % 2)
+    }
+
 }
