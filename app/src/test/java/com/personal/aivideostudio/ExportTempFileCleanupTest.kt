@@ -7,7 +7,7 @@ import org.junit.Test
 class ExportTempFileCleanupTest {
     @Test
     fun onlyExpiredOwnedTransitionFramesAreEligible() {
-        val now = 100_000L
+        val now = 100_000_000L
         assertTrue(ExportTempFileCleanup.isExpiredTransitionTail(
             "vcs-transition-tail-123.png", now - 86_400_000L, now
         ))
