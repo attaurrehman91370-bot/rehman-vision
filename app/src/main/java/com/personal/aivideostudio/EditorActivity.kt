@@ -3859,6 +3859,7 @@ class EditorActivity : Activity() {
         // Extend the visual timeline with a still of the final frame, never by cutting
         // the continuous source-audio lane at an internal transition overlap.
         videoTotalDurationMs = transitionPlan.totalDurationMs + splitAudioTailMs
+        val exportCompositionData = try {
         val transitionVideoLanes = TransitionVideoCompositionFactory.build(
             transitionVideoSources,
             transitionPlan,
@@ -4021,6 +4022,21 @@ class EditorActivity : Activity() {
         val expectRenderedAudio = continuousSplitAudioLanes.isNotEmpty() ||
             !audioUri.isNullOrBlank() || !voiceUri.isNullOrBlank()
         val minimumContinuousAudioEndMs = continuousSplitAudioLanes.maxOfOrNull { it.timelineEndMs } ?: 0L
+            Triple(composition, expectRenderedAudio, minimumContinuousAudioEndMs)
+        } catch (failure: Exception) {
+            transitionTailFrameFile?.delete()
+            transitionTailFrameFile = null
+            ExportService.finish(applicationContext)
+            Toast.makeText(
+                this,
+                "Could not prepare export: ${failure.message ?: failure.javaClass.simpleName}",
+                Toast.LENGTH_LONG
+            ).show()
+            return
+        }
+        val composition = exportCompositionData.first
+        val expectRenderedAudio = exportCompositionData.second
+        val minimumContinuousAudioEndMs = exportCompositionData.third
 
         exportDialog = ProgressDialog(this).apply {
             setTitle("Exporting video")
