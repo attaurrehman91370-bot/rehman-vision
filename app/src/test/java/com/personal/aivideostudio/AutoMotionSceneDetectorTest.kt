@@ -43,4 +43,32 @@ class AutoMotionSceneDetectorTest {
         assertEquals(0f, AutoMotionSceneDetector.changeScore(intArrayOf(1), intArrayOf(1, 2)), 0f)
         assertFalse(AutoMotionSceneDetector.isSceneChange(intArrayOf(1), intArrayOf(1, 2)))
     }
+    @Test
+    fun sceneBoundariesAreChronologicalAndRespectMinimumSpacing() {
+        val dark = IntArray(24 * 14) { 0xff101010.toInt() }
+        val light = IntArray(24 * 14) { 0xffeeeeee.toInt() }
+        val samples = listOf(
+            AutoMotionSceneDetector.FrameSample(0L, dark),
+            AutoMotionSceneDetector.FrameSample(1_000L, light),
+            AutoMotionSceneDetector.FrameSample(1_500L, dark),
+            AutoMotionSceneDetector.FrameSample(2_200L, light),
+            AutoMotionSceneDetector.FrameSample(3_500L, dark)
+        )
+        assertEquals(
+            listOf(1_000L, 2_200L, 3_500L),
+            AutoMotionSceneDetector.detectBoundaries(samples, minimumSpacingMs = 1_000L)
+        )
+    }
+
+    @Test
+    fun sceneBoundaryCountIsBoundedAndInvalidLimitsReturnEmpty() {
+        val dark = IntArray(4) { 0xff000000.toInt() }
+        val light = IntArray(4) { 0xffffffff.toInt() }
+        val samples = (0..10).map { index ->
+            AutoMotionSceneDetector.FrameSample(index * 2_000L, if (index % 2 == 0) dark else light)
+        }
+        assertEquals(2, AutoMotionSceneDetector.detectBoundaries(samples, maximumBoundaries = 2).size)
+        assertTrue(AutoMotionSceneDetector.detectBoundaries(samples, maximumBoundaries = 0).isEmpty())
+    }
+
 }
