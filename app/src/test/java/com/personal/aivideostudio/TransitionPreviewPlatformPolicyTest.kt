@@ -11,6 +11,8 @@ class TransitionPreviewPlatformPolicyTest {
         assertTrue(TransitionPreviewPlatformPolicy.usesSequentialFallback(32))
         assertFalse(TransitionPreviewPlatformPolicy.supportsOverlapPreview(31))
         assertFalse(TransitionPreviewPlatformPolicy.supportsOverlapPreview(33))
+        assertTrue(TransitionPreviewPlatformPolicy.usesSequentialFallback(33))
+        assertTrue(TransitionPreviewPlatformPolicy.usesSequentialFallback(30))
     }
 
     @Test
