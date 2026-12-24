@@ -73,6 +73,11 @@ class AutoMotionProfileTest {
             val categoryEffects = AutoMotionProfile.effectsForCategory(category.id)
             assertEquals(150, categoryEffects.size)
             assertEquals(150, categoryEffects.map { it.id }.distinct().size)
+            assertEquals(150, categoryEffects.map { it.name }.distinct().size)
+            assertEquals(
+                150,
+                categoryEffects.map { AutoMotionProfile.evaluate(it.id, 0.63f, 0.8f) }.distinct().size
+            )
             assertTrue(categoryEffects.all { it.name.isNotBlank() && it.categoryId == category.id })
         }
         assertEquals(900, AutoMotionProfile.effects.size)
