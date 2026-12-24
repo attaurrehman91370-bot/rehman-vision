@@ -8,7 +8,6 @@ import androidx.media3.common.VideoCompositorSettings
 import androidx.media3.common.Effect
 import androidx.media3.effect.MatrixTransformation
 import androidx.media3.effect.StaticOverlaySettings
-import androidx.media3.effect.SpeedChangeEffect
 import androidx.media3.transformer.EditedMediaItem
 import androidx.media3.transformer.EditedMediaItemSequence
 import androidx.media3.transformer.Effects
@@ -170,20 +169,17 @@ internal object TransitionVideoCompositionFactory {
         }.toMutableList()
         val speedActive = source.isVideo &&
             (source.playbackSpeed != 1f || source.speedCurve != "None")
-        if (speedActive) {
+        val speedPair = if (speedActive) {
             // Media3 applies SpeedProvider timestamps from this edited item's first
             // frame (time zero). Re-anchor after overlap clipping to the actual source start.
-            effects.add(SpeedChangeEffect(
+            Effects.createExperimentalSpeedChangingEffect(
                 TransitionSpeedTimeline.speedProvider(startMs, source.playbackSpeed, source.speedCurve)
-            ))
-        }
+            )
+        } else null
+        speedPair?.second?.let { effects.add(it) }
         val audioEffects = if (removeAudio) emptyList() else buildList {
             addAll(source.audioEffects)
-            if (speedActive) {
-                add(Effects.createExperimentalSpeedChangingEffect(
-                    TransitionSpeedTimeline.speedProvider(startMs, source.playbackSpeed, source.speedCurve)
-                ).first)
-            }
+            speedPair?.first?.let { add(it) }
         }
         return EditedMediaItem.Builder(mediaBuilder.build())
             .setFrameRate(30)
