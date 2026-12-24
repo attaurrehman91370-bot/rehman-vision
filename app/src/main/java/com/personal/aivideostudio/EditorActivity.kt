@@ -4047,14 +4047,16 @@ class EditorActivity : Activity() {
                 val legacyTransitionDuration=(toolSettings.optInt("fx.transition_duration",5)*100L).coerceIn(100L,3000L)
                 val autoTransitionDefaultDuration=toolSettings.optInt("edit.auto_transition_duration",250).toLong().coerceIn(50L,3000L)
                 val transitionMap=toolSettings.optJSONObject("edit.auto_transitions") ?: JSONObject()
-                val incomingKey=if(segmentIndex>0)segmentTransitionKey(mediaIndex,segmentStart) else if(mediaIndex>0)TransitionBoundarySettings.clipKey(mediaIndex-1) else "none"
-                val outgoingKey=if(segmentIndex<boundaries.size-2)segmentTransitionKey(mediaIndex,segmentEnd) else TransitionBoundarySettings.clipKey(mediaIndex)
+                val hasIncomingSegmentBoundary = splitPoints.contains(segmentStart)
+                val hasOutgoingSegmentBoundary = splitPoints.contains(segmentEnd)
+                val isFirstClipSegment = segmentStart == clipStart
+                val isLastClipSegment = segmentEnd == clipEnd
+                val incomingKey=if(hasIncomingSegmentBoundary)segmentTransitionKey(mediaIndex,segmentStart) else if(isFirstClipSegment && mediaIndex>0)TransitionBoundarySettings.clipKey(mediaIndex-1) else "none"
+                val outgoingKey=if(hasOutgoingSegmentBoundary)segmentTransitionKey(mediaIndex,segmentEnd) else if(isLastClipSegment)TransitionBoundarySettings.clipKey(mediaIndex) else "none"
                 val incomingTransition=transitionMap.optJSONObject(incomingKey)
                 val outgoingTransition=transitionMap.optJSONObject(outgoingKey)
-                val hasOutgoingBoundary = segmentIndex == boundaries.size - 2 && mediaIndex < mediaSources.lastIndex
-                val hasIncomingBoundary = segmentIndex == 0 && mediaIndex > 0
-                val hasOutgoingSegmentBoundary = segmentIndex < boundaries.size - 2
-                val hasIncomingSegmentBoundary = segmentIndex > 0
+                val hasOutgoingBoundary = isLastClipSegment && mediaIndex < mediaSources.lastIndex
+                val hasIncomingBoundary = isFirstClipSegment && mediaIndex > 0
                 val outgoingRawName=outgoingTransition?.optString("name","Fade") ?: if(hasOutgoingBoundary && transitionClip==mediaIndex) legacyTransitionName else if(hasOutgoingBoundary || hasOutgoingSegmentBoundary) "Fade" else "None"
                 val incomingRawName=incomingTransition?.optString("name","Fade") ?: if(hasIncomingBoundary && transitionClip+1==mediaIndex) legacyTransitionName else if(hasIncomingBoundary || hasIncomingSegmentBoundary) "Fade" else "None"
                 val outgoingName=if(outgoingTransition!=null || hasOutgoingBoundary || hasOutgoingSegmentBoundary) AutoTransitionSuggestion.normalize(outgoingRawName) else "None"
