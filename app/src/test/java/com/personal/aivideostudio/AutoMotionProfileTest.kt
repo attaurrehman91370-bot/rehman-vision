@@ -97,6 +97,30 @@ class AutoMotionProfileTest {
         }
     }
 
+    @Test
+    fun recommendationNeverIndexesPastThe150ItemCategoryCatalog() {
+        val durations = listOf(1L, 900L, 1_800L, 3_999L, 4_000L, 9_001L, 30_000L)
+        val signals = listOf(0f, 0.1f, 0.34f, 0.62f, 0.99f, 1f)
+        AutoMotionProfile.categories.forEach { category ->
+            durations.forEach { duration ->
+                signals.forEach { luminance ->
+                    signals.forEach { color ->
+                        (0..40).forEach { sceneIndex ->
+                            val result = AutoMotionProfile.recommendEffect(
+                                category.id, duration, luminance, color, sceneIndex
+                            )
+                            assertEquals(category.id, result.categoryId)
+                            assertTrue(
+                                "Unknown effect selected: ${result.id}",
+                                AutoMotionProfile.effectById(result.id) != null
+                            )
+                        }
+                    }
+                }
+            }
+        }
+    }
+
     @Test fun legacyProfessionalMotionStylesRemainSupported() {
         assertTrue(AutoMotionProfile.styles.size >= 12)
         assertTrue(AutoMotionProfile.styles.contains("Ken Burns"))
