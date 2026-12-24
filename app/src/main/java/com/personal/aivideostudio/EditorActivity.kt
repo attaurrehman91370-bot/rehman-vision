@@ -4022,7 +4022,7 @@ class EditorActivity : Activity() {
         val expectRenderedAudio = continuousSplitAudioLanes.isNotEmpty() ||
             !audioUri.isNullOrBlank() || !voiceUri.isNullOrBlank()
         val minimumContinuousAudioEndMs = continuousSplitAudioLanes.maxOfOrNull { it.timelineEndMs } ?: 0L
-            Triple(composition, expectRenderedAudio, minimumContinuousAudioEndMs)
+        Triple(composition, expectRenderedAudio, minimumContinuousAudioEndMs)
         } catch (failure: Exception) {
             transitionTailFrameFile?.delete()
             transitionTailFrameFile = null
