@@ -417,7 +417,9 @@ class EditorActivity : Activity() {
             isAppearanceLightStatusBars = false
             isAppearanceLightNavigationBars = false
         }
-        loadDraft()
+        runCatching { loadDraft() }.onFailure { error ->
+            android.util.Log.e("VisionCraftEditor", "Draft restore failed; opening a clean editor shell", error)
+        }
         root = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             background = appThemeDrawable()
@@ -1911,8 +1913,8 @@ class EditorActivity : Activity() {
             val raw = uri.toString()
             val isVideo = (resolvedMediaMimeType(uri) ?: "").startsWith("video/")
             if (isVideo) {
-                val duration = mediaDurationMs(uri).toLong().coerceAtLeast(1L)
-                val trim = clipTrimFor(mediaIndex, duration)
+                val duration = runCatching { mediaDurationMs(uri).toLong() }.getOrDefault(1L).coerceAtLeast(1L)
+                val trim = runCatching { clipTrimFor(mediaIndex, duration) }.getOrElse { ClipTrim(0, duration.coerceAtMost(Int.MAX_VALUE.toLong()).toInt()) }
                 clipSplits[clipStateKey(mediaIndex)].orEmpty().filter { it > trim.startMs && it < trim.endMs }.distinct().sorted().forEach { splitMs ->
                     val key = segmentTransitionKey(mediaIndex, splitMs)
                     val current = AutoTransitionSuggestion.normalize(transitions.optJSONObject(key)?.optString("name", "Fade"))
