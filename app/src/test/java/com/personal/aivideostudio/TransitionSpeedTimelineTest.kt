@@ -50,7 +50,7 @@ class TransitionSpeedTimelineTest {
         val provider = TransitionSpeedTimeline.speedProvider(1_500L, 1f, "Montage")
         assertEquals(0.65f, provider.getSpeed(0L), 0f)
         assertEquals(1.8f, provider.getSpeed(500_000L), 0f)
-        assertEquals(1_000_000L, provider.getNextSpeedChangeTimeUs(0L))
+        assertEquals(500_000L, provider.getNextSpeedChangeTimeUs(0L))
     }
 
     @Test fun speedCurvePhaseIsAnchoredToOriginalSourceTimeAcrossSplits() {
