@@ -2441,6 +2441,62 @@ class EditorActivity : Activity() {
         }
     }
 
+    /**
+     * Samples a video sequentially at a bounded resolution and returns confirmed scene cuts.
+     * The retriever and every temporary bitmap are released even when analysis is cancelled.
+     */
+    private fun autoMotionSceneBoundaries(
+        uri: Uri,
+        startMs: Long,
+        endMs: Long,
+        asyncToken: Long
+    ): Pair<List<Long>, Int> {
+        val timestamps = AutoMotionSceneDetector.sampleTimestamps(startMs, endMs)
+        if (timestamps.size < 2) return emptyList<Long>() to timestamps.size
+        val retriever = MediaMetadataRetriever()
+        val samples = ArrayList<AutoMotionSceneDetector.FrameSample>(timestamps.size)
+        try {
+            retriever.setDataSource(this, uri)
+            val sourceWidth = retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_VIDEO_WIDTH)
+                ?.toIntOrNull()?.takeIf { it > 0 } ?: 640
+            val sourceHeight = retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_VIDEO_HEIGHT)
+                ?.toIntOrNull()?.takeIf { it > 0 } ?: 640
+            val rotation = retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_VIDEO_ROTATION)
+                ?.toIntOrNull() ?: 0
+            val width = if (rotation == 90 || rotation == 270) sourceHeight else sourceWidth
+            val height = if (rotation == 90 || rotation == 270) sourceWidth else sourceHeight
+            val scale = minOf(1f, 160f / maxOf(width, height).toFloat())
+            val targetWidth = (width * scale).toInt().coerceAtLeast(1)
+            val targetHeight = (height * scale).toInt().coerceAtLeast(1)
+            for (timestampMs in timestamps) {
+                if (!editorAsyncGuard.isCurrent(asyncToken) || Thread.currentThread().isInterrupted) {
+                    throw InterruptedException("Auto Motion scene sampling cancelled")
+                }
+                val frame = retriever.getScaledFrameAtTime(
+                    timestampMs.coerceAtLeast(0L) * 1_000L,
+                    MediaMetadataRetriever.OPTION_CLOSEST_SYNC,
+                    targetWidth,
+                    targetHeight
+                ) ?: continue
+                try {
+                    val signatureBitmap = Bitmap.createScaledBitmap(frame, 24, 14, true)
+                    try {
+                        val pixels = IntArray(24 * 14)
+                        signatureBitmap.getPixels(pixels, 0, 24, 0, 0, 24, 14)
+                        samples.add(AutoMotionSceneDetector.FrameSample(timestampMs, pixels))
+                    } finally {
+                        if (signatureBitmap !== frame) signatureBitmap.recycle()
+                    }
+                } finally {
+                    frame.recycle()
+                }
+            }
+        } finally {
+            retriever.release()
+        }
+        return AutoMotionSceneDetector.detectBoundaries(samples) to samples.size
+    }
+
     private fun analyzeAndApplyAutoMotion(regenerate: Boolean) {
         if (!hasMemoryHeadroom("Auto Motion")) return
         if (!HeavyProcessingPolicy.mayStartAnotherOperation(
@@ -2501,6 +2557,11 @@ class EditorActivity : Activity() {
                         ?: if (isFirstVideo) trimEndMs.toLong().takeIf { it > startMs } ?: duration else duration
                     val endMs = selectedEnd.coerceAtMost(duration).coerceAtLeast(startMs + 1L)
                     val clipDuration = (endMs - startMs).coerceAtLeast(1L)
+                    val sceneAnalysis = if (isVideo) runCatching {
+                        autoMotionSceneBoundaries(uri, startMs, endMs, asyncToken)
+                    }.getOrElse { throw IllegalStateException("Auto Motion could not detect scenes in clip ${mediaIndex + 1}.", it) }
+                    else emptyList<Long>() to 1
+                    if (!editorAsyncGuard.isCurrent(asyncToken)) throw InterruptedException("Auto Motion cancelled")
                     val labels = if (visualLabeler != null) runCatching {
                         autoMotionImageLabels(visualLabeler, uri, isVideo, startMs + clipDuration / 2L)
                     }.getOrElse { throw IllegalStateException("Smart Auto Motion could not analyze clip ${mediaIndex + 1}.", it) } else emptyList()
@@ -2527,7 +2588,9 @@ class EditorActivity : Activity() {
                         .put("clipIndex", mediaIndex)
                         .put("intensity", intensity)
                         .put("source", "auto")
-                        .put("clipDurationMs", clipDuration))
+                        .put("clipDurationMs", clipDuration)
+                        .put("sceneBoundariesMs", JSONArray(sceneAnalysis.first))
+                        .put("sceneSampleCount", sceneAnalysis.second))
                     processedClips++
                     val overall = (((mediaIndex + 1f) / mediaSnapshot.size) * 95f).toInt().coerceIn(0, 95)
                     runOnUiThread {
