@@ -78,6 +78,9 @@ internal object AutoMotionProfile {
             .filter { it.endMs > it.startMs }
     }
 
+    fun sceneRangeAt(ranges: List<SceneRange>, sourceTimeMs: Long): SceneRange? =
+        ranges.firstOrNull { sourceTimeMs >= it.startMs && sourceTimeMs < it.endMs }
+
     val styles = listOf(
         "Cinematic Push", "Cinematic Pull", "Pan Left", "Pan Right",
         "Tilt Up", "Tilt Down", "Orbit Left", "Orbit Right",
