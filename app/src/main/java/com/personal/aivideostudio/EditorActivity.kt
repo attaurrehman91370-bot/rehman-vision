@@ -3794,7 +3794,7 @@ class EditorActivity : Activity() {
                     val sharpY = if (sourceRatio > ratio) ratio / sourceRatio else 1f
                     segmentEffects.add(GaussianBlurWithFrameOverlaid(sigma, sharpX.coerceIn(0.05f,1f), sharpY.coerceIn(0.05f,1f)))
                 } else {
-                    buildCanvasBarsOverlay(uri, ratio, outputWidth, outputHeight)?.let { segmentEffects.add(OverlayEffect(listOf(it))) }
+                    buildCanvasBarsOverlay(uri, ratio, evenWidth, evenHeight)?.let { segmentEffects.add(OverlayEffect(listOf(it))) }
                 }
                 if (overlays.isNotEmpty()) segmentEffects.add(OverlayEffect(overlays))
                 segmentEffects.add(OverlayEffect(listOf(object : BitmapOverlay() {
