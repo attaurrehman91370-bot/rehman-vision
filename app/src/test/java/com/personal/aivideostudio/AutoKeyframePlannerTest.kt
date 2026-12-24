@@ -1,0 +1,64 @@
+package com.personal.aivideostudio
+
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+class AutoKeyframePlannerTest {
+    @Test fun detectsPositionMovementAndCreatesBoundedFrames() {
+        val samples = (0..30).map { i ->
+            AutoKeyframePlanner.Sample(i * 100L, centerX = 0.2f + i / 30f * 0.6f, centerY = 0.5f, subjectWidth = 0.2f, subjectHeight = 0.4f)
+        }
+        val plan = AutoKeyframePlanner.create(3000, samples)
+        assertTrue(AutoKeyframePlanner.Property.POSITION in plan.properties)
+        assertTrue(plan.frames.size <= 24)
+        assertEquals(0L, plan.frames.first().timeMs)
+        assertEquals(3000L, plan.frames.last().timeMs)
+    }
+
+    @Test fun detectsScaleChangeFromSubjectSize() {
+        val plan = AutoKeyframePlanner.create(1000, listOf(
+            AutoKeyframePlanner.Sample(0, subjectWidth = 0.1f, subjectHeight = 0.2f),
+            AutoKeyframePlanner.Sample(1000, subjectWidth = 0.2f, subjectHeight = 0.4f)
+        ))
+        assertTrue(AutoKeyframePlanner.Property.SCALE in plan.properties)
+    }
+
+    @Test fun detectsFadeInFromConsistentLuminanceRise() {
+        val plan = AutoKeyframePlanner.create(1000, listOf(
+            AutoKeyframePlanner.Sample(0, luminance = 0.02f),
+            AutoKeyframePlanner.Sample(400, luminance = 0.16f),
+            AutoKeyframePlanner.Sample(700, luminance = 0.31f),
+            AutoKeyframePlanner.Sample(1000, luminance = 0.48f)
+        ))
+        assertTrue(AutoKeyframePlanner.Property.OPACITY in plan.properties)
+        assertEquals(0, plan.frames.first().opacity)
+        assertEquals(100, plan.frames.last().opacity)
+    }
+
+    @Test fun doesNotInventRotationForStraightLineMovement() {
+        val plan = AutoKeyframePlanner.create(1000, listOf(
+            AutoKeyframePlanner.Sample(0, centerX = 0.1f, centerY = 0.2f),
+            AutoKeyframePlanner.Sample(500, centerX = 0.5f, centerY = 0.4f),
+            AutoKeyframePlanner.Sample(1000, centerX = 0.9f, centerY = 0.6f)
+        ))
+        assertFalse(AutoKeyframePlanner.Property.ROTATION in plan.properties)
+    }
+
+    @Test fun duplicateTimesAndOutOfRangeSamplesAreIgnored() {
+        val plan = AutoKeyframePlanner.create(1000, listOf(
+            AutoKeyframePlanner.Sample(-1),
+            AutoKeyframePlanner.Sample(0),
+            AutoKeyframePlanner.Sample(0, centerX = 0.9f),
+            AutoKeyframePlanner.Sample(2000)
+        ))
+        assertEquals(listOf(0L), plan.frames.map { it.timeMs })
+    }
+
+    @Test fun emptyAnalysisProducesNoFrames() {
+        val plan = AutoKeyframePlanner.create(1000, emptyList())
+        assertTrue(plan.frames.isEmpty())
+        assertTrue(plan.properties.isEmpty())
+    }
+}
