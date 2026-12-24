@@ -244,6 +244,8 @@ class EditorActivity : Activity() {
     private val splitMarkers = mutableListOf<Long>()
     private var activeTransformer: Transformer? = null
     private var activeDenoiseTransformer: Transformer? = null
+    private var activeDenoiseCancellationGuard: ExportCancellationGuard? = null
+    private var activeDenoiseOutput: File? = null
     private var activeAutoMotion = false
     private var activeAutoTransitions = false
     private var autoReframeThread: Thread? = null
@@ -400,6 +402,7 @@ class EditorActivity : Activity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        ExportTempFileCleanup.cleanup(cacheDir, System.currentTimeMillis())
         window.statusBarColor = bg
         window.navigationBarColor = bg
         WindowCompat.setDecorFitsSystemWindows(window, false)
@@ -1280,8 +1283,10 @@ class EditorActivity : Activity() {
     }
 
     private fun denoiseImportedAudioForPreview(rawUri: String, isVoice: Boolean) {
-        if (activeDenoiseTransformer != null || activeTransformer != null) {
-            announce("Another audio or video export operation is already running.")
+        if (!HeavyProcessingPolicy.mayStartAnotherOperation(
+                activeDenoiseTransformer != null, activeTransformer != null, activeAutoMotion, activeAutoTransitions
+            )) {
+            announce("Another media processing operation is already running.")
             return
         }
         if (toolSettings.optBoolean("audio.denoised." + rawUri.hashCode(), false)) {
@@ -1294,6 +1299,9 @@ class EditorActivity : Activity() {
             return
         }
         output.delete()
+        val cancellationGuard = ExportCancellationGuard()
+        activeDenoiseCancellationGuard = cancellationGuard
+        activeDenoiseOutput = output
         saveSnapshot()
         denoiseDialog = ProgressDialog(this).apply {
             setTitle("AI Noise Removal")
@@ -1303,9 +1311,12 @@ class EditorActivity : Activity() {
             progress = 0
             setCancelable(true)
             setOnCancelListener {
+                cancellationGuard.cancel()
                 denoiseProgressHandler.removeCallbacks(denoiseProgressTask)
                 activeDenoiseTransformer?.cancel()
                 activeDenoiseTransformer = null
+                activeDenoiseCancellationGuard = null
+                activeDenoiseOutput = null
                 output.delete()
                 announce("Audio noise removal cancelled.")
             }
@@ -1322,10 +1333,19 @@ class EditorActivity : Activity() {
         val composition = Composition.Builder(EditedMediaItemSequence.Builder(item).build()).build()
         val listener = object : Transformer.Listener {
             override fun onCompleted(composition: Composition, exportResult: ExportResult) {
+                if (!cancellationGuard.mayPublish()) {
+                    output.delete()
+                    activeDenoiseTransformer = null
+                    activeDenoiseCancellationGuard = null
+                    activeDenoiseOutput = null
+                    return
+                }
                 denoiseProgressHandler.removeCallbacks(denoiseProgressTask)
                 denoiseDialog?.progress = 100
                 denoiseDialog?.setMessage("AI Noise Removal · 100%")
                 activeDenoiseTransformer = null
+                activeDenoiseCancellationGuard = null
+                activeDenoiseOutput = null
                 denoiseDialog?.dismiss()
                 denoiseDialog = null
                 if (output.exists() && output.length() > 1024L) attachDenoisedAudioCopy(rawUri, output, isVoice)
@@ -1333,6 +1353,8 @@ class EditorActivity : Activity() {
             }
             override fun onError(composition: Composition, exportResult: ExportResult, exportException: ExportException) {
                 activeDenoiseTransformer = null
+                activeDenoiseCancellationGuard = null
+                activeDenoiseOutput = null
                 denoiseDialog?.dismiss()
                 denoiseDialog = null
                 output.delete()
@@ -1351,6 +1373,8 @@ class EditorActivity : Activity() {
         }.onFailure {
             denoiseProgressHandler.removeCallbacks(denoiseProgressTask)
             activeDenoiseTransformer = null
+            activeDenoiseCancellationGuard = null
+            activeDenoiseOutput = null
             denoiseDialog?.dismiss()
             denoiseDialog = null
             output.delete()
@@ -1715,7 +1739,9 @@ class EditorActivity : Activity() {
         }
         if (backgroundName == "Custom Image") {
             val raw = toolSettings.optString("ratio.custom_background", "")
-            val custom = raw.takeIf { it.isNotBlank() }?.let { value -> runCatching { contentResolver.openInputStream(Uri.parse(value))?.use { BitmapFactory.decodeStream(it) } }.getOrNull() }
+            val custom = raw.takeIf { it.isNotBlank() }?.let { value ->
+                runCatching { decodeBitmapBounded(Uri.parse(value), 2048) }.getOrNull()
+            }
             if (custom != null) {
                 val scale = maxOf(outputWidth.toFloat() / custom.width, outputHeight.toFloat() / custom.height)
                 val drawW = custom.width * scale
@@ -2021,7 +2047,9 @@ class EditorActivity : Activity() {
     }
 
     private fun analyzeAndApplyAutoTransitions(regenerate: Boolean) {
-        if (activeAutoTransitions) { announce("Auto Transitions is already running."); return }
+        if (!HeavyProcessingPolicy.mayStartAnotherOperation(
+                activeAutoTransitions, activeAutoMotion, activeTransformer != null, activeDenoiseTransformer != null
+            )) { announce("Another media processing operation is already running."); return }
         val mediaSnapshot = previewMediaUris.toList()
         if (mediaSnapshot.isEmpty()) {
             announce("Import at least one clip before applying transitions.")
@@ -2382,6 +2410,12 @@ class EditorActivity : Activity() {
     }
 
     private fun analyzeAndApplyAutoMotion(regenerate: Boolean) {
+        if (!HeavyProcessingPolicy.mayStartAnotherOperation(
+                activeAutoMotion, activeAutoTransitions, activeTransformer != null, activeDenoiseTransformer != null
+            )) {
+            announce("Another media processing operation is already running.")
+            return
+        }
         if (previewMediaUris.isEmpty()) {
             announce("Import video or images before applying Auto Motion.")
             return
@@ -2690,9 +2724,28 @@ class EditorActivity : Activity() {
         panel.addView(button("Stop Preview", "Stop sound preview") { stopSfxPreview() }, lp(-1, dp(44)))
     }
 
+    private fun releaseOwnedMediaPlayer(player: MediaPlayer?) {
+        player ?: return
+        runCatching { player.setOnPreparedListener(null) }
+        runCatching { player.setOnCompletionListener(null) }
+        runCatching { player.setOnErrorListener(null) }
+        runCatching { player.setOnBufferingUpdateListener(null) }
+        runCatching { if (player.isPlaying) player.stop() }
+        runCatching { player.reset() }
+        runCatching { player.release() }
+    }
+
+    private fun releaseVideoView(view: VideoView?) {
+        view ?: return
+        runCatching { view.setOnPreparedListener(null) }
+        runCatching { view.setOnCompletionListener(null) }
+        runCatching { view.setOnErrorListener(null) }
+        runCatching { view.stopPlayback() }
+        runCatching { (view.parent as? ViewGroup)?.removeView(view) }
+    }
+
     private fun stopSfxPreview() {
-        runCatching { sfxPreviewPlayer?.stop() }
-        runCatching { sfxPreviewPlayer?.release() }
+        releaseOwnedMediaPlayer(sfxPreviewPlayer)
         sfxPreviewPlayer = null
     }
 
@@ -3198,7 +3251,8 @@ class EditorActivity : Activity() {
                 overlayVideoView=pip;(canvasContainer?:preview).addView(pip,FrameLayout.LayoutParams(dp(140),dp(140),Gravity.TOP or Gravity.END))
             }else{
             val removeBg = toolSettings.optBoolean("overlay.remove_background", false)
-            val bitmap = if (removeBg && backgroundRemovalUri == raw) backgroundRemovedBitmap else runCatching { contentResolver.openInputStream(Uri.parse(raw))?.use { android.graphics.BitmapFactory.decodeStream(it,null,android.graphics.BitmapFactory.Options().apply{inSampleSize=4}) } }.getOrNull()
+            val bitmap = if (removeBg && backgroundRemovalUri == raw) backgroundRemovedBitmap else
+                runCatching { decodeBitmapBounded(Uri.parse(raw), 1024) }.getOrNull()
             if (removeBg && backgroundRemovedBitmap == null) ensureBackgroundRemoved(raw)
             if(bitmap!=null) (canvasContainer ?: preview).addView(ImageView(this).apply {
                 setImageBitmap(applyOverlayMask(if(!removeBg && toolSettings.optBoolean("overlay.chroma_key",false))applyGreenScreenKey(bitmap) else bitmap))
@@ -3456,7 +3510,12 @@ class EditorActivity : Activity() {
     }
 
     private fun exportProject() {
-        if (activeTransformer != null) { announce("An export is already running."); return }
+        if (!HeavyProcessingPolicy.mayStartAnotherOperation(
+                activeTransformer != null, activeDenoiseTransformer != null, activeAutoMotion, activeAutoTransitions
+            )) {
+            announce("Another media processing operation is already running.")
+            return
+        }
         val backgroundUri = overlayUri
         if (backgroundUri != null && toolSettings.optBoolean("overlay.remove_background", false) && resolvedMediaMimeType(Uri.parse(backgroundUri))?.startsWith("image/") == true && (backgroundRemovalUri != backgroundUri || backgroundRemovedBitmap == null)) {
             pendingExportAfterBackgroundRemoval = true
@@ -4280,16 +4339,24 @@ class EditorActivity : Activity() {
         val retriever = MediaMetadataRetriever()
         val bitmap = try {
             retriever.setDataSource(this, source.uri)
-            retriever.getFrameAtTime(
-                ((source.sourceEndMs - 1L).coerceAtLeast(0L)) * 1_000L,
-                MediaMetadataRetriever.OPTION_CLOSEST
-            ) ?: throw IllegalStateException("Could not decode the final video frame for the audio tail.")
+            val width = retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_VIDEO_WIDTH)?.toIntOrNull()?.coerceAtLeast(1) ?: 1920
+            val height = retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_VIDEO_HEIGHT)?.toIntOrNull()?.coerceAtLeast(1) ?: 1080
+            val scale = minOf(1f, 1920f / maxOf(width, height).toFloat())
+            val targetWidth = (width * scale).toInt().coerceAtLeast(1)
+            val targetHeight = (height * scale).toInt().coerceAtLeast(1)
+            val timeUs = ((source.sourceEndMs - 1L).coerceAtLeast(0L)) * 1_000L
+            val frame = if (Build.VERSION.SDK_INT >= 27) {
+                retriever.getScaledFrameAtTime(timeUs, MediaMetadataRetriever.OPTION_CLOSEST, targetWidth, targetHeight)
+            } else {
+                retriever.getFrameAtTime(timeUs, MediaMetadataRetriever.OPTION_CLOSEST)
+            }
+            frame ?: throw IllegalStateException("Could not decode the final video frame for the audio tail.")
         } finally {
             retriever.release()
         }
         // Keep the hold frame lossless before the user's selected export encoder
         // applies the project's output resolution and bitrate settings.
-        val file = File(cacheDir, "vcs-transition-tail-${System.nanoTime()}.png")
+        val file = File(cacheDir, ExportTempFileCleanup.TRANSITION_TAIL_PREFIX + "${System.nanoTime()}.png")
         try {
             FileOutputStream(file).use { stream ->
                 if (!bitmap.compress(Bitmap.CompressFormat.PNG, 100, stream)) {
@@ -4373,9 +4440,12 @@ class EditorActivity : Activity() {
 
     private fun publishExport(file: File) {
         if (!file.exists() || file.length() == 0L) {
+            file.delete()
             Toast.makeText(this, "Export output file is missing.", Toast.LENGTH_LONG).show()
             return
         }
+        var pendingMediaStoreUri: Uri? = null
+        var legacySavedFile: File? = null
         runCatching {
             val outputUri: Uri
             if (android.os.Build.VERSION.SDK_INT >= 29) {
@@ -4387,15 +4457,20 @@ class EditorActivity : Activity() {
                 }
                 outputUri = contentResolver.insert(MediaStore.Video.Media.EXTERNAL_CONTENT_URI, values)
                     ?: throw IllegalStateException("Could not create Movies output entry")
+                pendingMediaStoreUri = outputUri
                 contentResolver.openOutputStream(outputUri)?.use { target -> file.inputStream().use { it.copyTo(target) } }
                     ?: throw IllegalStateException("Could not write exported video")
                 values.clear()
                 values.put(MediaStore.Video.Media.IS_PENDING, 0)
-                contentResolver.update(outputUri, values, null, null)
+                if (contentResolver.update(outputUri, values, null, null) <= 0) {
+                    throw IllegalStateException("Could not finalize the Movies output entry")
+                }
+                pendingMediaStoreUri = null
                 file.delete()
             } else {
                 val folder = getExternalFilesDir(Environment.DIRECTORY_MOVIES) ?: filesDir
                 val saved = File(folder, file.name)
+                legacySavedFile = saved
                 file.copyTo(saved, overwrite = true)
                 file.delete()
                 outputUri = FileProvider.getUriForFile(this, "$packageName.fileprovider", saved)
@@ -4419,6 +4494,9 @@ class EditorActivity : Activity() {
                 ExportService.complete(applicationContext)
             }
         }.onFailure {
+            pendingMediaStoreUri?.let { uri -> runCatching { contentResolver.delete(uri, null, null) } }
+            legacySavedFile?.delete()
+            file.delete()
             Toast.makeText(this, "Export completed but saving failed: " + (it.message ?: "Unknown error"), Toast.LENGTH_LONG).show()
         }
     }
@@ -5896,11 +5974,22 @@ class EditorActivity : Activity() {
             when (original) { Color.WHITE -> Color.BLACK; Color.LTGRAY -> 0xff555555.toInt(); else -> original }
         } else original
 
+    private fun decodeBitmapBounded(uri: Uri, maxEdge: Int): Bitmap? {
+        val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+        contentResolver.openInputStream(uri)?.use { BitmapFactory.decodeStream(it, null, bounds) }
+        if (bounds.outWidth <= 0 || bounds.outHeight <= 0) return null
+        val options = BitmapFactory.Options().apply {
+            inSampleSize = BitmapDecodeSizing.inSampleSize(bounds.outWidth, bounds.outHeight, maxEdge.coerceAtLeast(1))
+            inPreferredConfig = Bitmap.Config.ARGB_8888
+        }
+        return contentResolver.openInputStream(uri)?.use { BitmapFactory.decodeStream(it, null, options) }
+    }
+
     private fun appThemeDrawable(): android.graphics.drawable.Drawable {
         val prefs = getSharedPreferences("vcs_settings", MODE_PRIVATE)
         val slot = prefs.getInt("theme.active_slot", -1)
         val raw = if (prefs.getString("theme.mode", "Dark") == "Custom" && slot in 0..4) prefs.getString("theme.slot.$slot", null) else null
-        val bitmap = raw?.let { value -> runCatching { contentResolver.openInputStream(Uri.parse(value))?.use { BitmapFactory.decodeStream(it) } }.getOrNull() }
+        val bitmap = raw?.let { value -> runCatching { decodeBitmapBounded(Uri.parse(value), 1024) }.getOrNull() }
         return if (bitmap != null) android.graphics.drawable.BitmapDrawable(resources, bitmap).also { it.alpha = 150 } else android.graphics.drawable.ColorDrawable(bg)
     }
 
@@ -5915,6 +6004,53 @@ class EditorActivity : Activity() {
     private fun clock(ms:Long)=String.format(java.util.Locale.US,"%02d:%02d.%03d",ms/60000,(ms/1000)%60,ms%1000)
     private fun announce(s:String){if(getSharedPreferences("vcs_settings",MODE_PRIVATE).getBoolean("accessibility.announcements",true))root.announceForAccessibility(s)}
     override fun onPause(){if(isVoiceRecording)stopVoiceRecording(false);stopSfxPreview();previewPlaying=false;playbackHandler.removeCallbacks(playbackTicker);videoView?.pause();overlayVideoView?.pause();previewOverlapVideoView?.pause();audioPlayer?.pause();voicePlayer?.pause();splitPreviewAudioPlayer?.pause();playButton?.text="▶";playButton?.contentDescription="Play preview";saveDraft();super.onPause()}
-    override fun onDestroy(){ previewLoadGuard.begin();previewOverlapLoadGuard.begin();autoReframeThread?.interrupt();autoReframeThread=null;autoReframeDialog?.setOnCancelListener(null);autoReframeDialog?.dismiss();autoReframeDialog=null;if(isVoiceRecording)stopVoiceRecording(false);releaseClipAudioEffects();releaseSplitPreviewAudio();videoPlayer=null;runCatching{activeDenoiseTransformer?.cancel()};activeDenoiseTransformer=null;denoiseDialog?.dismiss();denoiseDialog=null;shakeAnimator?.cancel();stopSfxPreview();playbackHandler.removeCallbacks(playbackTicker);exportProgressHandler.removeCallbacks(exportProgressTask);videoView?.stopPlayback();videoView=null;releaseAudioEffects(false);releaseAudioEffects(true);audioPlayer?.release();audioPlayer=null;voicePlayer?.release();voicePlayer=null;runCatching{voiceRecorder?.release()};voiceRecorder=null;speechRecognizer?.destroy();speechRecognizer=null;recordingHandler.removeCallbacksAndMessages(null);if(selfieSegmenterLazy.isInitialized())runCatching{selfieSegmenter.close()};backgroundRemovedBitmap?.recycle();super.onDestroy()}
+    override fun onDestroy() {
+        previewLoadGuard.begin()
+        previewOverlapLoadGuard.begin()
+        autoReframeThread?.interrupt()
+        autoReframeThread = null
+        autoReframeDialog?.setOnCancelListener(null)
+        autoReframeDialog?.dismiss()
+        autoReframeDialog = null
+        if (isVoiceRecording) stopVoiceRecording(false)
+        activeDenoiseCancellationGuard?.cancel()
+        runCatching { activeDenoiseTransformer?.cancel() }
+        activeDenoiseTransformer = null
+        activeDenoiseOutput?.delete()
+        activeDenoiseOutput = null
+        activeDenoiseCancellationGuard = null
+        denoiseProgressHandler.removeCallbacksAndMessages(null)
+        denoiseDialog?.dismiss()
+        denoiseDialog = null
+        releaseClipAudioEffects()
+        releaseSplitPreviewAudio()
+        videoPlayer = null
+        previewOverlapPlayer = null
+        releaseVideoView(previewOverlapVideoView)
+        previewOverlapVideoView = null
+        releaseVideoView(overlayVideoView)
+        overlayVideoView = null
+        releaseVideoView(videoView)
+        videoView = null
+        releaseAudioEffects(false)
+        releaseAudioEffects(true)
+        releaseOwnedMediaPlayer(audioPlayer)
+        audioPlayer = null
+        releaseOwnedMediaPlayer(voicePlayer)
+        voicePlayer = null
+        runCatching { voiceRecorder?.release() }
+        voiceRecorder = null
+        speechRecognizer?.destroy()
+        speechRecognizer = null
+        recordingHandler.removeCallbacksAndMessages(null)
+        playbackHandler.removeCallbacksAndMessages(null)
+        exportProgressHandler.removeCallbacksAndMessages(null)
+        shakeAnimator?.cancel()
+        stopSfxPreview()
+        if (selfieSegmenterLazy.isInitialized()) runCatching { selfieSegmenter.close() }
+        backgroundRemovedBitmap?.recycle()
+        backgroundRemovedBitmap = null
+        super.onDestroy()
+    }
     override fun onBackPressed(){if(sheet!=null)closeSheet()else{saveDraft();super.onBackPressed()}}
 }
