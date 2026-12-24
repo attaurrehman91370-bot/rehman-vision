@@ -4997,11 +4997,6 @@ class EditorActivity : Activity() {
                 var added = 0
                 result.frames.forEach { generated ->
                     val clipLocalTime = generated.timeMs
-                    val manualExists = ClipKeyframeScope.hasManualAt(
-                        frames.map { ClipKeyframeScope.Entry(it.time, it.clipId, it.origin) },
-                        clipLocalTime,
-                        clipId
-                    )
                     if (ClipKeyframeScope.shouldAddGeneratedFrame(
                         frames.map { ClipKeyframeScope.Entry(it.time, it.clipId, it.origin) },
                         clipLocalTime,
