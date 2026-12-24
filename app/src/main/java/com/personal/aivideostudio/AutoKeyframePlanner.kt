@@ -19,7 +19,8 @@ internal object AutoKeyframePlanner {
         val centerY: Float = 0.5f,
         val subjectWidth: Float = 0f,
         val subjectHeight: Float = 0f,
-        val luminance: Float = 0.5f
+        val luminance: Float = 0.5f,
+        val orientationDegrees: Float? = null
     )
 
     data class BaseTransform(
@@ -70,7 +71,7 @@ internal object AutoKeyframePlanner {
         val properties = linkedSetOf<Property>()
         if (centerTravel >= POSITION_THRESHOLD) properties.add(Property.POSITION)
         if (sizeVariation >= SCALE_THRESHOLD || timelineSamples.size == 1 || sizeValues.isEmpty()) properties.add(Property.SCALE)
-        if (hasMeaningfulPathTurn(timelineSamples)) properties.add(Property.ROTATION)
+        if (hasMeaningfulOrientationChange(timelineSamples)) properties.add(Property.ROTATION)
         val fade = detectFade(timelineSamples)
         if (fade != Fade.NONE) properties.add(Property.OPACITY)
         if (properties.isEmpty()) properties.add(Property.SCALE)
@@ -87,7 +88,7 @@ internal object AutoKeyframePlanner {
                 (kotlin.math.sqrt(referenceArea / area)).coerceIn(0.85f, 1.2f)
             } else 1f + 0.08f * progress
             val gentleImageZoom = 1f + 0.08f * progress
-            val rotationOffset = if (Property.ROTATION in properties) pathRotation(timelineSamples, sample.timeMs) else 0f
+            val rotationOffset = if (Property.ROTATION in properties) orientationOffset(timelineSamples, sample) else 0f
             val opacityFactor = when (fade) {
                 Fade.IN -> progress
                 Fade.OUT -> 1f - progress
@@ -120,29 +121,24 @@ internal object AutoKeyframePlanner {
         }
     }
 
-    private fun hasMeaningfulPathTurn(samples: List<Sample>): Boolean {
-        if (samples.size < 3) return false
-        val angles = samples.zipWithNext().mapNotNull { (a, b) ->
-            val dx = b.centerX - a.centerX
-            val dy = b.centerY - a.centerY
-            if (hypot(dx.toDouble(), dy.toDouble()) < 0.015) null else atan2(dy, dx)
-        }
+    private fun hasMeaningfulOrientationChange(samples: List<Sample>): Boolean {
+        val angles = samples.mapNotNull { it.orientationDegrees }
         if (angles.size < 2) return false
-        val normalized = angles.zipWithNext().map { (a, b) ->
-            var delta = b - a
-            while (delta > Math.PI.toFloat()) delta -= (Math.PI * 2).toFloat()
-            while (delta < -Math.PI.toFloat()) delta += (Math.PI * 2).toFloat()
-            abs(delta)
-        }
-        return normalized.any { it >= ROTATION_THRESHOLD_RAD }
+        val reference = angles.first()
+        return angles.drop(1).any { abs(normalizeDegrees(it - reference)) >= ROTATION_THRESHOLD_DEGREES }
     }
 
-    private fun pathRotation(samples: List<Sample>, timeMs: Long): Float {
-        val index = samples.indexOfFirst { it.timeMs == timeMs }.coerceAtLeast(0)
-        val before = samples.getOrNull((index - 1).coerceAtLeast(0)) ?: return 0f
-        val after = samples.getOrNull((index + 1).coerceAtMost(samples.lastIndex)) ?: return 0f
-        val angle = Math.toDegrees(atan2((after.centerY - before.centerY).toDouble(), (after.centerX - before.centerX).toDouble()))
-        return (angle * 0.08).toFloat().coerceIn(-6f, 6f)
+    private fun orientationOffset(samples: List<Sample>, sample: Sample): Float {
+        val reference = samples.firstNotNullOfOrNull { it.orientationDegrees } ?: return 0f
+        val angle = sample.orientationDegrees ?: return 0f
+        return (normalizeDegrees(angle - reference) * 0.08f).coerceIn(-6f, 6f)
+    }
+
+    private fun normalizeDegrees(value: Float): Float {
+        var normalized = value
+        while (normalized > 90f) normalized -= 180f
+        while (normalized < -90f) normalized += 180f
+        return normalized
     }
 
     private fun evenlySample(samples: List<Sample>, limit: Int): List<Sample> {
@@ -156,5 +152,5 @@ internal object AutoKeyframePlanner {
     private const val MAX_KEYFRAMES = 24
     private const val POSITION_THRESHOLD = 0.045f
     private const val SCALE_THRESHOLD = 0.12f
-    private const val ROTATION_THRESHOLD_RAD = 0.22
+    private const val ROTATION_THRESHOLD_DEGREES = 8f
 }
