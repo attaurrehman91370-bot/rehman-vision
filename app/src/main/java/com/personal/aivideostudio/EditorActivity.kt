@@ -169,6 +169,7 @@ class EditorActivity : Activity() {
     private lateinit var preview: FrameLayout
     private var canvasContainer: FrameLayout? = null
     private var videoView: VideoView? = null
+    private val previewLoadGuard = PreviewLoadGuard()
     private var imagePreviewView: ImageView? = null
     private var videoPlayer: MediaPlayer? = null
     private var splitPreviewAudioPlayer: MediaPlayer? = null
@@ -4853,6 +4854,7 @@ class EditorActivity : Activity() {
         if (index !in previewMediaUris.indices) return false
         val uri = previewMediaUris[index]
         val type = resolvedMediaMimeType(uri) ?: return false
+        val loadToken = previewLoadGuard.begin()
         val target = canvasContainer ?: preview
         videoView?.pause()
         overlayVideoView?.stopPlayback()
@@ -4879,6 +4881,7 @@ class EditorActivity : Activity() {
             (playerView.parent as? ViewGroup)?.removeView(playerView)
             playerView.pause()
             playerView.setOnPreparedListener { mp ->
+                if (!previewLoadGuard.isCurrent(loadToken) || currentPreviewIndex != index || previewMediaUris.getOrNull(index) != uri) return@setOnPreparedListener
                 mp.isLooping = false
                 videoPlayer = mp
                 val hasContinuousSplitAudio = hasSplitEmbeddedAudio(uri, index)
@@ -4914,8 +4917,11 @@ class EditorActivity : Activity() {
                     playButton?.contentDescription = "Play preview"
                 }
             }
-            playerView.setOnCompletionListener { advancePreviewMedia() }
+            playerView.setOnCompletionListener {
+                if (previewLoadGuard.isCurrent(loadToken) && currentPreviewIndex == index) advancePreviewMedia()
+            }
             playerView.setOnErrorListener { _, what, extra ->
+                if (!previewLoadGuard.isCurrent(loadToken) || currentPreviewIndex != index) return@setOnErrorListener true
                 previewPlaying = false
                 playbackHandler.removeCallbacks(playbackTicker)
                 playButton?.text = "▶"
