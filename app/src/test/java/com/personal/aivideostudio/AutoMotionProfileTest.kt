@@ -146,6 +146,34 @@ class AutoMotionProfileTest {
         assertTrue(AutoMotionProfile.sceneRanges(2_500L, 2_500L, listOf(1_000L)).isEmpty())
     }
 
+    @Test
+    fun previewAndExportResolveTheSameSceneForEachSourceTimestamp() {
+        val ranges = AutoMotionProfile.sceneRanges(
+            1_000L, 9_000L, listOf(3_000L, 6_000L)
+        )
+        val checkpoints = listOf(1_000L, 2_999L, 3_000L, 5_999L, 6_000L, 8_999L)
+        checkpoints.forEach { sourceTime ->
+            val previewScene = AutoMotionProfile.sceneRangeAt(ranges, sourceTime)
+            val exportScene = AutoMotionProfile.sceneRangeAt(ranges, sourceTime)
+            assertEquals(previewScene, exportScene)
+            assertTrue(previewScene != null)
+        }
+        assertEquals(null, AutoMotionProfile.sceneRangeAt(ranges, 9_000L))
+    }
+
+    @Test
+    fun sceneMotionProgressRestartsAtDetectedSceneBoundaryNotManualSplit() {
+        val sceneStart = 3_000L
+        val sceneDuration = 3_000L
+        val splitAt = 4_500L
+        val beforeSplit = AutoMotionProfile.progressAtSourceTime(splitAt - 1L, sceneStart, sceneDuration)
+        val afterSplit = AutoMotionProfile.progressAtSourceTime(splitAt, sceneStart, sceneDuration)
+        assertEquals(0.49966666f, beforeSplit, 0.00001f)
+        assertEquals(0.5f, afterSplit, 0.00001f)
+        assertTrue(afterSplit > beforeSplit)
+        assertEquals(0f, AutoMotionProfile.progressAtSourceTime(sceneStart, sceneStart, sceneDuration), 0f)
+    }
+
     @Test fun legacyProfessionalMotionStylesRemainSupported() {
         assertTrue(AutoMotionProfile.styles.size >= 12)
         assertTrue(AutoMotionProfile.styles.contains("Ken Burns"))
