@@ -4893,7 +4893,7 @@ class EditorActivity : Activity() {
 
     private fun framesForCurrentClip(): List<Frame> {
         val clipId = currentKeyframeClipId()
-        return frames.filter { it.clipId.isBlank() || it.clipId == clipId }
+        return frames.filter { ClipKeyframeScope.isVisible(it.clipId, clipId) }
     }
 
     private fun runAutoKeyframe() {
@@ -4994,9 +4994,11 @@ class EditorActivity : Activity() {
                 var added = 0
                 result.frames.forEach { generated ->
                     val absoluteTime = timelineStart + generated.timeMs
-                    val manualExists = frames.any {
-                        it.time == absoluteTime && (it.clipId.isBlank() || it.clipId == clipId) && it.origin == "manual"
-                    }
+                    val manualExists = ClipKeyframeScope.hasManualAt(
+                        frames.map { ClipKeyframeScope.Entry(it.time, it.clipId, it.origin) },
+                        absoluteTime,
+                        clipId
+                    )
                     if (!manualExists) {
                         frames.add(Frame(
                             absoluteTime, generated.zoom, generated.x, generated.y,
@@ -6006,7 +6008,7 @@ class EditorActivity : Activity() {
     }
 
     private fun transformAt(timeMs: Long, clipId: String? = currentKeyframeClipId()): Frame {
-        val scopedFrames = frames.filter { it.clipId.isBlank() || it.clipId == clipId }
+        val scopedFrames = frames.filter { ClipKeyframeScope.isVisible(it.clipId, clipId.orEmpty()) }
         if (scopedFrames.isEmpty()) return Frame(timeMs, scale, xPos, yPos, rotation, opacity, selectedEasing, clipId.orEmpty())
         val ordered = scopedFrames.sortedBy { it.time }
         val before = ordered.lastOrNull { it.time <= timeMs }
