@@ -6022,27 +6022,18 @@ class EditorActivity : Activity() {
             .filter { it.clipId == clipId }
             .map { it.copy(time = clipTimelineOffsetMs + it.time) }
         val applicableFrames = legacyFrames + scopedFrames
-        if (applicableFrames.isEmpty()) return Frame(timeMs, scale, xPos, yPos, rotation, opacity, selectedEasing, clipId.orEmpty())
-        val ordered = applicableFrames.sortedBy { it.time }
-        val before = ordered.lastOrNull { it.time <= timeMs }
-        val after = ordered.firstOrNull { it.time >= timeMs }
-        if (before == null && after != null) return after
-        if (after == null && before != null) return before
-        if (before == null || after == null || after.time <= before.time) return before ?: after ?: Frame(timeMs, scale, xPos, yPos, rotation, opacity, selectedEasing)
-        var t = ((timeMs - before.time).toFloat() / (after.time - before.time).toFloat()).coerceIn(0f, 1f)
-        t = when (before.easing) {
-            "Ease In" -> t * t
-            "Ease Out" -> 1f - (1f - t) * (1f - t)
-            else -> t
-        }
+        val fallback = Frame(timeMs, scale, xPos, yPos, rotation, opacity, selectedEasing, clipId.orEmpty())
+        val interpolated = KeyframeInterpolator.at(
+            applicableFrames.map { frame ->
+                KeyframeInterpolator.Point(
+                    frame.time, frame.zoom, frame.x, frame.y, frame.rotation, frame.opacity, frame.easing
+                )
+            },
+            timeMs
+        ) ?: return fallback
         return Frame(
-            timeMs,
-            (before.zoom + (after.zoom - before.zoom) * t).toInt(),
-            (before.x + (after.x - before.x) * t).toInt(),
-            (before.y + (after.y - before.y) * t).toInt(),
-            (before.rotation + (after.rotation - before.rotation) * t).toInt(),
-            (before.opacity + (after.opacity - before.opacity) * t).toInt(),
-            before.easing
+            interpolated.timeMs, interpolated.zoom, interpolated.x, interpolated.y,
+            interpolated.rotation, interpolated.opacity, interpolated.easing, clipId.orEmpty()
         )
     }
 
@@ -6067,32 +6058,22 @@ class EditorActivity : Activity() {
 
     private fun applyInterpolatedTransform() {
         val scopedFrames = framesForCurrentClip()
-        if (scopedFrames.isEmpty()) {
+        val interpolated = KeyframeInterpolator.at(
+            scopedFrames.map { frame ->
+                KeyframeInterpolator.Point(
+                    frame.time, frame.zoom, frame.x, frame.y, frame.rotation, frame.opacity, frame.easing
+                )
+            },
+            playhead
+        ) ?: run {
             applyTransform()
             return
         }
-        val before = scopedFrames.lastOrNull { it.time <= playhead }
-        val after = scopedFrames.firstOrNull { it.time >= playhead }
-        if (before != null && after != null && after.time > before.time) {
-            var t = (playhead - before.time).toFloat() / (after.time - before.time).toFloat()
-            t = when (before.easing) {
-                "Ease In" -> t * t
-                "Ease Out" -> 1f - (1f - t) * (1f - t)
-                else -> t
-            }.coerceIn(0f, 1f)
-            scale = (before.zoom + (after.zoom - before.zoom) * t).toInt()
-            xPos = (before.x + (after.x - before.x) * t).toInt()
-            yPos = (before.y + (after.y - before.y) * t).toInt()
-            rotation = (before.rotation + (after.rotation - before.rotation) * t).toInt()
-            opacity = (before.opacity + (after.opacity - before.opacity) * t).toInt()
-        } else {
-            val frame = before ?: after ?: return
-            scale = frame.zoom
-            xPos = frame.x
-            yPos = frame.y
-            rotation = frame.rotation
-            opacity = frame.opacity
-        }
+        scale = interpolated.zoom
+        xPos = interpolated.x
+        yPos = interpolated.y
+        rotation = interpolated.rotation
+        opacity = interpolated.opacity
         applyTransform()
     }
 
