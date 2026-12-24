@@ -7,6 +7,12 @@ internal object ClipKeyframeScope {
     fun isVisible(frameClipId: String, selectedClipId: String): Boolean =
         frameClipId.isBlank() || frameClipId == selectedClipId
 
+    fun isAutoFrameForClip(frameClipId: String, origin: String, selectedClipId: String): Boolean =
+        frameClipId == selectedClipId && origin == "auto"
+
+    fun shouldAddGeneratedFrame(entries: List<Entry>, timeMs: Long, selectedClipId: String): Boolean =
+        !hasManualAt(entries, timeMs, selectedClipId)
+
     fun hasManualAt(entries: List<Entry>, timeMs: Long, selectedClipId: String): Boolean =
         entries.any {
             it.timeMs == timeMs &&
