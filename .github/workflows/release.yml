@@ -1,16 +1,24 @@
-name: Android Test APK
+name: Android Test APK and GitHub Release
 
-'on':
+on:
   workflow_dispatch:
-  push:
-    branches:
-      - 'release/apk-v1.2.182'
+    inputs:
+      publish_release:
+        description: "Publish a signed APK as a GitHub Release for in-app updates"
+        required: true
+        type: boolean
+        default: false
+      release_tag:
+        description: "Release tag, for example v1.2.184 (required when publishing)"
+        required: false
+        type: string
 
 permissions:
   contents: read
 
 jobs:
   debug-apk:
+    name: Build and verify installable test APK
     runs-on: ubuntu-latest
     steps:
       - name: Check out source
@@ -38,15 +46,16 @@ jobs:
       - name: Build installable debug APK
         run: gradle --no-daemon :app:assembleDebug
 
-      - name: Verify APK and calculate checksum
+      - name: Verify APK identity, signature and checksum
         run: |
           APK="app/build/outputs/apk/debug/app-debug.apk"
           test -s "$APK"
           "$ANDROID_HOME/build-tools/37.0.0/apksigner" verify --verbose --print-certs "$APK"
+          "$ANDROID_HOME/build-tools/37.0.0/aapt" dump badging "$APK" | grep -F "package: name='com.personal.aivideostudio'"
           sha256sum "$APK" > "$APK.sha256"
           ls -lh "$APK" "$APK.sha256"
 
-      - name: Upload APK artifact
+      - name: Upload test APK artifact
         uses: actions/upload-artifact@v4
         with:
           name: vision-craft-studio-debug-apk
@@ -55,3 +64,76 @@ jobs:
             app/build/outputs/apk/debug/app-debug.apk.sha256
           if-no-files-found: error
           retention-days: 14
+
+  publish-release:
+    name: Build signed APK and publish GitHub Release
+    if: ${{ inputs.publish_release }}
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - name: Check out source
+        uses: actions/checkout@v4
+
+      - name: Set up JDK 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - name: Set up Gradle
+        uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '9.3.1'
+
+      - name: Install Android SDK 37
+        run: |
+          SDK_ROOT="${ANDROID_HOME:-/usr/local/lib/android/sdk}"
+          SDKMANAGER="$(find "$SDK_ROOT/cmdline-tools" -type f -name sdkmanager | sort -V | tail -n 1)"
+          test -n "$SDKMANAGER"
+          yes | "$SDKMANAGER" --licenses
+          "$SDKMANAGER" --install "platforms;android-37.0" "build-tools;37.0.0"
+
+      - name: Prepare persistent release signing key
+        env:
+          KEYSTORE_BASE64: ${{ secrets.VCS_RELEASE_KEYSTORE_BASE64 }}
+        run: |
+          test -n "$KEYSTORE_BASE64" || { echo "Missing VCS_RELEASE_KEYSTORE_BASE64 repository secret."; exit 1; }
+          test -n "${{ secrets.VCS_RELEASE_STORE_PASSWORD }}" || { echo "Missing VCS_RELEASE_STORE_PASSWORD repository secret."; exit 1; }
+          test -n "${{ secrets.VCS_RELEASE_KEY_ALIAS }}" || { echo "Missing VCS_RELEASE_KEY_ALIAS repository secret."; exit 1; }
+          test -n "${{ secrets.VCS_RELEASE_KEY_PASSWORD }}" || { echo "Missing VCS_RELEASE_KEY_PASSWORD repository secret."; exit 1; }
+          printf '%s' "$KEYSTORE_BASE64" | base64 --decode > "$RUNNER_TEMP/vcs-release.jks"
+          test -s "$RUNNER_TEMP/vcs-release.jks"
+
+      - name: Build signed release APK
+        env:
+          VCS_RELEASE_KEYSTORE_PATH: ${{ runner.temp }}/vcs-release.jks
+          VCS_RELEASE_STORE_PASSWORD: ${{ secrets.VCS_RELEASE_STORE_PASSWORD }}
+          VCS_RELEASE_KEY_ALIAS: ${{ secrets.VCS_RELEASE_KEY_ALIAS }}
+          VCS_RELEASE_KEY_PASSWORD: ${{ secrets.VCS_RELEASE_KEY_PASSWORD }}
+        run: gradle --no-daemon :app:assembleRelease
+
+      - name: Verify release APK identity, version, signature and checksum
+        env:
+          RELEASE_TAG: ${{ inputs.release_tag }}
+        run: |
+          APK="app/build/outputs/apk/release/app-release.apk"
+          test -s "$APK"
+          VERSION_NAME="$(grep -E 'versionName[[:space:]]*=' app/build.gradle.kts | sed -E 's/.*"([^"]+)".*/\1/')"
+          test -n "$VERSION_NAME"
+          case "$RELEASE_TAG" in
+            "v$VERSION_NAME"|"$VERSION_NAME") ;;
+            *) echo "Release tag must match app version v$VERSION_NAME."; exit 1 ;;
+          esac
+          "$ANDROID_HOME/build-tools/37.0.0/apksigner" verify --verbose --print-certs "$APK"
+          "$ANDROID_HOME/build-tools/37.0.0/aapt" dump badging "$APK" | grep -F "package: name='com.personal.aivideostudio'"
+          "$ANDROID_HOME/build-tools/37.0.0/aapt" dump badging "$APK" | grep -F "versionName='$VERSION_NAME'"
+          cp "$APK" "VisionCraftStudio-$VERSION_NAME.apk"
+          sha256sum "VisionCraftStudio-$VERSION_NAME.apk" > "VisionCraftStudio-$VERSION_NAME.apk.sha256"
+
+      - name: Publish signed APK release asset
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RELEASE_TAG: ${{ inputs.release_tag }}
+        run: |
+          gh release create "$RELEASE_TAG" "VisionCraftStudio-${RELEASE_TAG#v}.apk" "VisionCraftStudio-${RELEASE_TAG#v}.apk.sha256" --repo "$GITHUB_REPOSITORY" --title "Vision Craft Studio $RELEASE_TAG" --generate-notes
