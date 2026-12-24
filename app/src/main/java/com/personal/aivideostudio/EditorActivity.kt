@@ -3481,13 +3481,9 @@ class EditorActivity : Activity() {
         val videoEffects = mutableListOf<Effect>()
         val ratioParts = aspectRatio.split(":")
         val ratio = if (ratioParts.size == 2) (ratioParts[0].toFloatOrNull() ?: 9f) / (ratioParts[1].toFloatOrNull() ?: 16f) else 9f / 16f
-        val baseSize = when (exportResolution) { "480p" -> 480; "720p" -> 720; "4K" -> 2160; else -> 1080 }
-        val outputWidth: Int
-        val outputHeight: Int
-        if (ratio <= 1f) { outputWidth = baseSize; outputHeight = (baseSize / ratio).toInt() }
-        else { outputHeight = baseSize; outputWidth = (baseSize * ratio).toInt() }
-        val evenWidth = outputWidth.coerceAtLeast(2) and -2
-        val evenHeight = outputHeight.coerceAtLeast(2) and -2
+        val exportSize = TransitionExportResolutionPolicy.resolve(exportResolution, ratio)
+        val evenWidth = exportSize.width
+        val evenHeight = exportSize.height
         videoEffects.add(Presentation.createForWidthAndHeight(evenWidth, evenHeight, Presentation.LAYOUT_SCALE_TO_FIT))
         videoEffects.add(FrameDropEffect.createDefaultFrameDropEffect(30f))
         val filterName = toolSettings.optString("filter.filter", filterPreset)
@@ -4232,7 +4228,7 @@ class EditorActivity : Activity() {
             }
         }
         runCatching {
-            val targetBitrate = when (exportResolution) { "480p" -> 1_500_000; "720p" -> 4_000_000; "4K" -> 35_000_000; else -> 8_000_000 }
+            val targetBitrate = exportSize.targetBitrate
             if (!supportsH264ExportSize(evenWidth, evenHeight)) {
                 throw IllegalStateException("This device does not report an H.264 encoder that supports ${evenWidth}×${evenHeight} at 30 FPS. Choose a lower resolution.")
             }
