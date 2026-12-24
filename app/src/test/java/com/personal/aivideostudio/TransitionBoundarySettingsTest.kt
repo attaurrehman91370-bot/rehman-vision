@@ -36,6 +36,14 @@ class TransitionBoundarySettingsTest {
         assertEquals(3000L, TransitionBoundarySettings.resolveDurationMs(5000L, null, 250L))
     }
 
+    @Test
+    fun manualOverridesAreKeptWhileAutomaticEntriesCanBeRegenerated() {
+        assertEquals(true, TransitionBoundarySettings.isManualOverride("manual"))
+        assertEquals(false, TransitionBoundarySettings.shouldRegenerateBoundary("manual"))
+        assertEquals(true, TransitionBoundarySettings.shouldRegenerateBoundary("auto"))
+        assertEquals(true, TransitionBoundarySettings.shouldRegenerateBoundary(null))
+    }
+
     @Test(expected = IllegalArgumentException::class)
     fun rejectsNegativeClipBoundaryIndex() {
         TransitionBoundarySettings.clipKey(-1)
