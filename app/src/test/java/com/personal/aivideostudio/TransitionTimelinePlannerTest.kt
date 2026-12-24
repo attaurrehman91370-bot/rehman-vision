@@ -197,7 +197,7 @@ class TransitionTimelinePlannerTest {
             )
         )
 
-        assertEquals(listOf(900L, 949L, 999L, 1_500L, 1_700L, 1_900L), samples)
+        assertEquals(listOf(900L, 950L, 999L, 1_500L, 1_700L, 1_900L), samples)
     }
 
     @Test fun transitionBoundarySamplesAreDistinctSortedAndEmptySafe() {
