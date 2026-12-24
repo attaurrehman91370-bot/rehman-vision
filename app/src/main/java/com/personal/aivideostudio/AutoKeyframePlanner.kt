@@ -55,13 +55,14 @@ internal object AutoKeyframePlanner {
             .take(MAX_SAMPLES)
             .toList()
         if (ordered.isEmpty()) return Plan(emptySet(), emptyList())
+        val timelineSamples = if (ordered.size == 1 && duration > 1L) {
+            listOf(ordered.first().copy(timeMs = 0L), ordered.first().copy(timeMs = duration))
+        } else ordered
 
-        val first = ordered.first()
-        val last = ordered.last()
-        val centerTravel = ordered.maxOf { hypot((it.centerX - first.centerX).toDouble(), (it.centerY - first.centerY).toDouble()) }.toFloat()
-        val widths = ordered.map { max(it.subjectWidth, 0f) }
-        val heights = ordered.map { max(it.subjectHeight, 0f) }
-        val sizeValues = ordered.map { max(it.subjectWidth * it.subjectHeight, 0f) }.filter { it > 0f }
+        val first = timelineSamples.first()
+        val last = timelineSamples.last()
+        val centerTravel = timelineSamples.maxOf { hypot((it.centerX - first.centerX).toDouble(), (it.centerY - first.centerY).toDouble()) }.toFloat()
+        val sizeValues = timelineSamples.map { max(it.subjectWidth * it.subjectHeight, 0f) }.filter { it > 0f }
         val sizeVariation = if (sizeValues.size >= 2) {
             val low = sizeValues.minOrNull()!!.coerceAtLeast(0.0001f)
             (sizeValues.maxOrNull()!! - low) / low
@@ -69,14 +70,14 @@ internal object AutoKeyframePlanner {
 
         val properties = linkedSetOf<Property>()
         if (centerTravel >= POSITION_THRESHOLD) properties.add(Property.POSITION)
-        if (sizeVariation >= SCALE_THRESHOLD || ordered.size == 1) properties.add(Property.SCALE)
-        if (hasMeaningfulPathTurn(ordered)) properties.add(Property.ROTATION)
-        val fade = detectFade(ordered)
+        if (sizeVariation >= SCALE_THRESHOLD || timelineSamples.size == 1 || sizeValues.isEmpty()) properties.add(Property.SCALE)
+        if (hasMeaningfulPathTurn(timelineSamples)) properties.add(Property.ROTATION)
+        val fade = detectFade(timelineSamples)
         if (fade != Fade.NONE) properties.add(Property.OPACITY)
         if (properties.isEmpty()) properties.add(Property.SCALE)
 
         val limit = maxFrames.coerceIn(2, MAX_KEYFRAMES)
-        val selected = evenlySample(ordered, limit)
+        val selected = evenlySample(timelineSamples, limit)
         val frames = selected.mapIndexed { index, sample ->
             val progress = if (selected.size <= 1) 0f else index.toFloat() / (selected.size - 1)
             val relativeX = (0.5f - sample.centerX).coerceIn(-0.35f, 0.35f)
@@ -85,7 +86,7 @@ internal object AutoKeyframePlanner {
             val referenceArea = (first.subjectWidth * first.subjectHeight).coerceAtLeast(area)
             val subjectScale = if (sample.subjectWidth > 0f && sample.subjectHeight > 0f) {
                 (kotlin.math.sqrt(referenceArea / area)).coerceIn(0.85f, 1.2f)
-            } else 1f
+            } else 1f + 0.08f * progress
             val gentleImageZoom = 1f + 0.08f * progress
             val rotationOffset = if (Property.ROTATION in properties) pathRotation(ordered, sample.timeMs) else 0f
             val opacityFactor = when (fade) {
@@ -95,7 +96,7 @@ internal object AutoKeyframePlanner {
             }
             Transform(
                 timeMs = sample.timeMs.coerceIn(0L, duration),
-                zoom = if (Property.SCALE in properties) (base.zoom * (if (ordered.size == 1) gentleImageZoom else subjectScale)).toInt().coerceIn(10, 500) else base.zoom,
+                zoom = if (Property.SCALE in properties) (base.zoom * (if (sizeValues.isEmpty()) gentleImageZoom else subjectScale)).toInt().coerceIn(10, 500) else base.zoom,
                 x = if (Property.POSITION in properties) (base.x + relativeX * 40f).toInt().coerceIn(-100, 100) else base.x,
                 y = if (Property.POSITION in properties) (base.y + relativeY * 40f).toInt().coerceIn(-100, 100) else base.y,
                 rotation = if (Property.ROTATION in properties) (base.rotation + rotationOffset).toInt().coerceIn(-180, 180) else base.rotation,
