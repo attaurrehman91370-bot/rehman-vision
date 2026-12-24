@@ -305,4 +305,35 @@ class TransitionTimelinePlannerTest {
         assertEquals(2_500L, plan.totalDurationMs)
     }
 
+
+    @Test fun variedClipLengthsPreserveAllTimelineInvariantsAcrossLargeProjects() {
+        val durations = List(257) { index -> (151L + (index * 73L) % 4_000L) }
+        val clips = durations.map { TransitionTimelinePlanner.ClipTiming(it) }
+        val requests = List(durations.size - 1) { index ->
+            TransitionTimelinePlanner.TransitionRequest(
+                if (index % 4 == 0) "Slide" else if (index % 4 == 1) "Zoom" else if (index % 4 == 2) "Flash" else "Fade",
+                50L + (index * 97L) % 1_200L
+            )
+        }
+
+        val plan = TransitionTimelinePlanner.plan(clips, requests)
+        val expectedOverlap = plan.transitions.sumOf { it.durationMs }
+
+        assertEquals(durations.size, plan.mainSegments.size)
+        assertEquals(durations.size - 1, plan.transitions.size)
+        assertEquals(durations.size - 1, plan.overlaySegments.size)
+        assertEquals(durations.sum() - expectedOverlap, plan.totalDurationMs)
+        assertEquals(plan.totalDurationMs, plan.mainSegments.last().timelineEndMs)
+        assertTrue(plan.transitions.zipWithNext().all { (left, right) ->
+            left.endMs <= right.startMs
+        })
+        plan.transitions.forEachIndexed { index, window ->
+            assertEquals(index, window.boundaryIndex)
+            assertEquals(plan.clipTimelineStartsMs[index + 1], window.startMs)
+            assertEquals(window.startMs, plan.overlaySegments[index].timelineStartMs)
+            assertEquals(window.durationMs, plan.overlaySegments[index].durationMs)
+            assertTrue(window.durationMs <= durations[index] / 2L)
+            assertTrue(window.durationMs <= durations[index + 1] / 2L)
+        }
+    }
 }
