@@ -4371,14 +4371,10 @@ class EditorActivity : Activity() {
                     return "Embedded audio/video duration drift is ${driftMs} ms, exceeding the 1500 ms tolerance."
                 }
             }
-            val lastValidFrameTimeMs = (actualVideoDurationMs - 1L).coerceAtLeast(0L)
-            val sampleTimesUs = (
-                listOf(
-                    0L,
-                    actualVideoDurationMs / 2L,
-                    (actualVideoDurationMs - 100L).coerceAtLeast(0L)
-                ) + transitionBoundarySampleTimesMs.map { it.coerceIn(0L, lastValidFrameTimeMs) }
-            ).distinct().sorted().map { TransitionTimelinePlanner.millisecondsToMicroseconds(it) }
+            val sampleTimesUs = TransitionFrameSamplePolicy.sampleTimesMs(
+                actualVideoDurationMs,
+                transitionBoundarySampleTimesMs
+            ).map { TransitionTimelinePlanner.millisecondsToMicroseconds(it) }
             for (timeUs in sampleTimesUs) {
                 val frame = retriever.getFrameAtTime(timeUs, MediaMetadataRetriever.OPTION_CLOSEST)
                     ?: return "A representative rendered video frame could not be decoded at ${timeUs / 1_000L} ms."
