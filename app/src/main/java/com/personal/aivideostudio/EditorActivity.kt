@@ -404,7 +404,9 @@ class EditorActivity : Activity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        ExportTempFileCleanup.cleanup(cacheDir, System.currentTimeMillis())
+        val cleanupNow = System.currentTimeMillis()
+        ExportTempFileCleanup.cleanup(cacheDir, cleanupNow)
+        ExportTempFileCleanup.cleanup(File(filesDir, "exports"), cleanupNow)
         window.statusBarColor = bg
         window.navigationBarColor = bg
         WindowCompat.setDecorFitsSystemWindows(window, false)
@@ -3540,6 +3542,9 @@ class EditorActivity : Activity() {
         val directory = File(filesDir, "exports").apply { mkdirs() }
         val file = File(directory, "silence-${safeDuration}.wav")
         if (file.exists() && file.length() > 44L) return file
+        file.delete()
+        val temporaryFile = File(directory, "silence-${safeDuration}.wav.tmp")
+        temporaryFile.delete()
         val sampleRate = 16000
         val channels = 1
         val bitsPerSample = 16
@@ -3550,7 +3555,8 @@ class EditorActivity : Activity() {
         fun writeShortLe(out: java.io.OutputStream, value: Int) {
             out.write(value and 0xff); out.write((value shr 8) and 0xff)
         }
-        file.outputStream().buffered().use { out ->
+        try {
+        temporaryFile.outputStream().buffered().use { out ->
             out.write("RIFF".toByteArray(Charsets.US_ASCII)); writeIntLe(out, 36 + dataSize)
             out.write("WAVEfmt ".toByteArray(Charsets.US_ASCII)); writeIntLe(out, 16)
             writeShortLe(out, 1); writeShortLe(out, channels); writeIntLe(out, sampleRate)
@@ -3564,7 +3570,16 @@ class EditorActivity : Activity() {
                 remaining -= count
             }
         }
+        if (!temporaryFile.renameTo(file)) {
+            temporaryFile.copyTo(file, overwrite = true)
+            temporaryFile.delete()
+        }
         return file
+        } catch (error: Exception) {
+            temporaryFile.delete()
+            file.delete()
+            throw error
+        }
     }
 
     private fun supportsH264ExportSize(width: Int, height: Int): Boolean {
