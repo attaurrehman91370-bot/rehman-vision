@@ -2050,10 +2050,10 @@ class EditorActivity : Activity() {
                 while (iterator.hasNext()) {
                     val key = iterator.next()
                     val entry = previous.optJSONObject(key)
-                    if (entry?.optString("source") == "manual") generated.put(key, JSONObject(entry.toString()))
+                    if (TransitionBoundarySettings.isManualOverride(entry?.optString("source"))) generated.put(key, JSONObject(entry.toString()))
                 }
                 tasks.forEachIndexed { taskIndex, task ->
-                    if (generated.optJSONObject(task.key) == null) {
+                    if (TransitionBoundarySettings.shouldRegenerateBoundary(generated.optJSONObject(task.key)?.optString("source"))) {
                         val left = runCatching { transitionFrame(task.leftUri, task.leftAtEnd, task.leftTimeMs, task.leftIndex) }.getOrNull()
                         val right = try {
                             transitionFrame(task.rightUri, task.rightAtEnd, task.rightTimeMs, task.rightIndex)
