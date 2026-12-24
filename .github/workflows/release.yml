@@ -1,6 +1,9 @@
 name: Android Test APK and GitHub Release
 
 on:
+  push:
+    branches:
+      - fix/aspect-ratio-pinch-canvas-fit
   workflow_dispatch:
     inputs:
       publish_release:
