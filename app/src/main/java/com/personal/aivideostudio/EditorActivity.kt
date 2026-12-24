@@ -2066,7 +2066,9 @@ class EditorActivity : Activity() {
                         val result = JSONObject()
                             .put("name", suggestion)
                             .put("durationMs", TransitionBoundarySettings.resolveDurationMs(
-                                if (toolSettings.has(TransitionBoundarySettings.durationSettingKey(task.key))) toolSettings.optLong(TransitionBoundarySettings.durationSettingKey(task.key)) else null,\n                                null, durationMs.toLong()\n                            ).toInt())
+                                if (toolSettings.has(TransitionBoundarySettings.durationSettingKey(task.key))) toolSettings.optLong(TransitionBoundarySettings.durationSettingKey(task.key)) else null,
+                                null, durationMs.toLong()
+                            ).toInt())
                             .put("source", "auto")
                             .put("analysisAvailable", metric != null)
                         metric?.let {
