@@ -151,6 +151,12 @@ internal object AutoKeyframeAnalyzer {
         var maxX = -1
         var maxY = -1
         var total = 0.0
+        var sumX = 0.0
+        var sumY = 0.0
+        var sumXX = 0.0
+        var sumYY = 0.0
+        var sumXY = 0.0
+        var foregroundCount = 0
         val values = mask.buffer.duplicate().order(ByteOrder.nativeOrder()).asFloatBuffer()
         for (y in 0 until maskHeight) {
             if (Thread.currentThread().isInterrupted) throw InterruptedException("Auto Keyframe analysis cancelled.")
@@ -160,11 +166,23 @@ internal object AutoKeyframeAnalyzer {
                     minX = minOf(minX, x); minY = minOf(minY, y)
                     maxX = maxOf(maxX, x); maxY = maxOf(maxY, y)
                     total += confidence
+                    val nx = (x + 0.5) / maskWidth
+                    val ny = (y + 0.5) / maskHeight
+                    sumX += nx; sumY += ny
+                    sumXX += nx * nx; sumYY += ny * ny; sumXY += nx * ny
+                    foregroundCount++
                 }
             }
         }
         val hasSubject = maxX >= minX && maxY >= minY &&
             total >= maskWidth.toDouble() * maskHeight * MIN_SUBJECT_COVERAGE
+        val orientation = if (hasSubject && foregroundCount >= 3) {
+            val count = foregroundCount.toDouble()
+            val covarianceX = sumXX / count - (sumX / count) * (sumX / count)
+            val covarianceY = sumYY / count - (sumY / count) * (sumY / count)
+            val covarianceXY = sumXY / count - (sumX / count) * (sumY / count)
+            Math.toDegrees(0.5 * kotlin.math.atan2(2.0 * covarianceXY, covarianceX - covarianceY)).toFloat()
+        } else null
         val centerX = if (hasSubject) (minX + maxX + 1f) / (2f * maskWidth) else motion?.centerX ?: 0.5f
         val centerY = if (hasSubject) (minY + maxY + 1f) / (2f * maskHeight) else motion?.centerY ?: 0.5f
         val subjectWidth = if (hasSubject) (maxX - minX + 1f) / maskWidth else motion?.width ?: 0f
@@ -186,7 +204,8 @@ internal object AutoKeyframeAnalyzer {
             centerY = centerY.coerceIn(0f, 1f),
             subjectWidth = subjectWidth.coerceIn(0f, 1f),
             subjectHeight = subjectHeight.coerceIn(0f, 1f),
-            luminance = (brightness / samples.coerceAtLeast(1)).toFloat().coerceIn(0f, 1f)
+            luminance = (brightness / samples.coerceAtLeast(1)).toFloat().coerceIn(0f, 1f),
+            orientationDegrees = orientation
         )
     }
 
