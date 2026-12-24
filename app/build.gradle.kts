@@ -20,6 +20,11 @@ android {
         }
     }
     buildTypes {
+        getByName("debug") {
+            // Use the same persistent keystore as signed releases when CI supplies it.
+            // This keeps test APK updates compatible with later debug and release builds.
+            if (releaseSigningReady) signingConfig = signingConfigs.getByName("release")
+        }
         getByName("release") {
             isMinifyEnabled = false
             if (releaseSigningReady) signingConfig = signingConfigs.getByName("release")
@@ -34,8 +39,8 @@ android {
         applicationId = "com.personal.aivideostudio"
         minSdk = 31
         targetSdk = 35
-        versionCode = 120185
-        versionName = "1.2.185"
+        versionCode = 120186
+        versionName = "1.2.186"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
