@@ -171,6 +171,7 @@ class EditorActivity : Activity() {
     private var videoView: VideoView? = null
     private val previewLoadGuard = PreviewLoadGuard()
     private val previewOverlapLoadGuard = PreviewLoadGuard()
+    private val previewOverlapFallbacks = PreviewOverlapFallbackRegistry()
     private var imagePreviewView: ImageView? = null
     private var videoPlayer: MediaPlayer? = null
     private var splitPreviewAudioPlayer: MediaPlayer? = null
@@ -4949,6 +4950,7 @@ class EditorActivity : Activity() {
             if (match >= 0) ordered.add(remaining.removeAt(match))
         }
         ordered.addAll(remaining)
+        previewOverlapFallbacks.clear()
         val oldIds = previewClipIds.toList()
         val oldUris = previewMediaUris.map { it.toString() }
         previewMediaUris = ordered
@@ -5155,6 +5157,8 @@ class EditorActivity : Activity() {
         } else null
         if (nextSplit != null) {
             val splitSourceMs = nextSplit.toLong()
+            val splitBoundaryKey = segmentTransitionKey(currentPreviewIndex, splitSourceMs)
+            if (previewOverlapFallbacks.usesSequentialFallback(splitBoundaryKey)) return
             val transition = toolSettings.optJSONObject("edit.auto_transitions")
                 ?.optJSONObject(segmentTransitionKey(currentPreviewIndex, splitSourceMs))
             val requested = transitionBoundaryDurationMs(segmentTransitionKey(currentPreviewIndex, splitSourceMs), transition)
@@ -5174,6 +5178,7 @@ class EditorActivity : Activity() {
         if (currentPreviewIndex >= previewMediaUris.lastIndex) return
         val next = currentPreviewIndex + 1
         val clipBoundaryKey = TransitionBoundarySettings.clipKey(currentPreviewIndex)
+        if (previewOverlapFallbacks.usesSequentialFallback(clipBoundaryKey)) return
         val transition = toolSettings.optJSONObject("edit.auto_transitions")?.optJSONObject(clipBoundaryKey)
         val duration = transitionBoundaryDurationMs(clipBoundaryKey, transition)
         val currentDuration = clipDurationMs(currentPreviewIndex)
@@ -5190,7 +5195,10 @@ class EditorActivity : Activity() {
                 contentResolver.openInputStream(nextUri)?.use { stream ->
                     BitmapFactory.decodeStream(stream, null, BitmapFactory.Options().apply { inSampleSize = 4 })
                 }
-            }.getOrNull() ?: return
+            }.getOrNull() ?: run {
+                previewOverlapFallbacks.markSequentialFallback(clipBoundaryKey)
+                return
+            }
             val incomingImage = ImageView(this).apply {
                 alpha = 0f
                 setImageBitmap(bitmap)
@@ -5224,7 +5232,9 @@ class EditorActivity : Activity() {
                 else if (currentPreviewIndex == next && videoView === this) advancePreviewMedia()
             }
             setOnErrorListener { _, _, _ ->
-                if (!previewOverlapLoadGuard.isCurrent(overlapLoadToken) || currentPreviewIndex != sourceIndex) return@setOnErrorListener true
+                if (!previewOverlapLoadGuard.isCurrent(overlapLoadToken) || currentPreviewIndex != sourceIndex || previewOverlapVideoView !== this) return@setOnErrorListener true
+                previewOverlapFallbacks.markSequentialFallback(clipBoundaryKey)
+                previewOverlapLoadGuard.begin()
                 previewOverlapVideoView?.stopPlayback()
                 previewOverlapVideoView = null
                 previewOverlapPlayer = null
@@ -5265,6 +5275,8 @@ class EditorActivity : Activity() {
             }
             setOnErrorListener { _, _, _ ->
                 if (!previewOverlapLoadGuard.isCurrent(overlapLoadToken) || currentPreviewIndex != sourceIndex || previewOverlapVideoView !== this) return@setOnErrorListener true
+                previewOverlapFallbacks.markSequentialFallback(segmentTransitionKey(sourceIndex, splitSourceMs))
+                previewOverlapLoadGuard.begin()
                 previewOverlapVideoView?.stopPlayback()
                 previewOverlapVideoView = null
                 previewOverlapPlayer = null
