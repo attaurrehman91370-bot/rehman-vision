@@ -3,6 +3,7 @@ package com.personal.aivideostudio
 import androidx.media3.common.util.UnstableApi
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertSame
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 @UnstableApi
@@ -35,7 +36,7 @@ class ContinuousSourceAudioEffectPolicyTest {
     fun handlesAnEmptyEffectList() {
         val selection = ContinuousSourceAudioEffectPolicy.preserveVideoTimeline(emptyList())
 
-        assertEquals(emptyList<AudioProcessor>(), selection.processors)
+        assertTrue(selection.processors.isEmpty())
         assertEquals(emptyList<String>(), selection.skippedEffectNames)
     }
 }
