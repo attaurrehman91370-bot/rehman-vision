@@ -47,6 +47,10 @@ internal object AutoReframeTracker {
         return Point(timeMs, before.x + (after.x - before.x) * t, before.y + (after.y - before.y) * t)
     }
 
+    /** Returns no crop when segmentation found no subject, preserving the complete source frame. */
+    fun cropForSubject(subject: Point?, sourceRatio: Float, targetRatio: Float): Crop? =
+        subject?.let { crop(it.x, it.y, sourceRatio, targetRatio) }
+
     fun crop(centerX: Float, centerY: Float, sourceRatio: Float, targetRatio: Float): Crop {
         require(sourceRatio.isFinite() && sourceRatio > 0f)
         require(targetRatio.isFinite() && targetRatio > 0f)
