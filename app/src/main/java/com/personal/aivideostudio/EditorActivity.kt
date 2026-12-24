@@ -287,6 +287,16 @@ class EditorActivity : Activity() {
     }
     private val playbackHandler = Handler(Looper.getMainLooper())
     private var previewMediaUris: List<Uri> = emptyList()
+    private val previewClipIds = mutableListOf<String>()
+    private fun clipStateKey(index: Int): String = "clip:" + previewClipIds.getOrNull(index).orEmpty().ifBlank { "missing-$index" }
+    private fun migrateLegacyClipState() {
+        previewMediaUris.forEachIndexed { index, uri ->
+            val legacy = uri.toString(); val stable = clipStateKey(index)
+            if (!clipTrims.containsKey(stable)) clipTrims[legacy]?.let { clipTrims[stable] = it }
+            if (!clipSplits.containsKey(stable)) clipSplits[legacy]?.let { clipSplits[stable] = it.toMutableList() }
+        }
+        previewMediaUris.forEach { uri -> clipTrims.remove(uri.toString()); clipSplits.remove(uri.toString()) }
+    }
     private var savedMediaOrder: List<String> = emptyList()
     private var currentPreviewIndex = 0
     private var previewPlaying = false
@@ -381,7 +391,7 @@ class EditorActivity : Activity() {
     private val tracks = listOf("Main Video", "Overlay / PiP", "Text / Captions", "FX", "Music", "SFX / Voiceover", "Filter", "Animation")
     data class Frame(val time: Long, val zoom: Int, val x: Int, val y: Int, val rotation: Int, val opacity: Int, val easing: String)
     data class ClipTrim(val startMs: Int, val endMs: Int)
-    data class State(val zoom: Int, val x: Int, val y: Int, val rotation: Int, val opacity: Int, val time: Long, val easing: String, val frames: List<Frame>, val trimStart: Int, val trimEnd: Int, val speed: Float, val volume: Float, val muted: Boolean, val audio: String?, val overlay: String?, val text: String, val textSize: Int, val ratio: String, val filter: String, val fx: String, val brightness: Int, val contrast: Int, val saturation: Int, val splits: List<Long>, val voice: String?, val resolution: String, val voiceVol: Float, val clipTrims: Map<String, ClipTrim>, val clipSplits: Map<String, List<Long>>, val settingsJson: String, val audioStartMs: Long, val voiceStartMs: Long)
+    data class State(val mediaUris: List<String>, val clipIds: List<String>, val zoom: Int, val x: Int, val y: Int, val rotation: Int, val opacity: Int, val time: Long, val easing: String, val frames: List<Frame>, val trimStart: Int, val trimEnd: Int, val speed: Float, val volume: Float, val muted: Boolean, val audio: String?, val overlay: String?, val text: String, val textSize: Int, val ratio: String, val filter: String, val fx: String, val brightness: Int, val contrast: Int, val saturation: Int, val splits: List<Long>, val voice: String?, val resolution: String, val voiceVol: Float, val clipTrims: Map<String, ClipTrim>, val clipSplits: Map<String, List<Long>>, val settingsJson: String, val audioStartMs: Long, val voiceStartMs: Long)
     companion object { const val EXTRA_PROJECT_ID = "project_id"; const val EXTRA_PROJECT_TITLE = "project_title"; const val EXTRA_MEDIA_URIS = "media_uris"; private const val REQUEST_AUDIO = 4101; private const val REQUEST_OVERLAY = 4102; private const val REQUEST_VOICE = 4103; private const val REQUEST_REPLACE = 4105; private const val REQUEST_CANVAS = 4106 }
     private val bg: Int get() = when (getSharedPreferences("vcs_settings", MODE_PRIVATE).getString("theme.mode", "Dark")) { "Black" -> Color.BLACK; "Light" -> 0xfff5f5f5.toInt(); else -> 0xff0c0c0f.toInt() }
     private val tile: Int get() = if (getSharedPreferences("vcs_settings", MODE_PRIVATE).getString("theme.mode", "Dark") == "Light") 0xffe5e5e5.toInt() else 0xff17171c.toInt()
@@ -801,7 +811,7 @@ class EditorActivity : Activity() {
             "Trim" -> {
                 val selectedUri = previewMediaUris.getOrNull(currentPreviewIndex)?.toString()
                 val duration = (selectedUri?.let { mediaDurationMs(Uri.parse(it)) } ?: firstVideoDurationMs().toLong()).coerceIn(1L, Int.MAX_VALUE.toLong()).toInt()
-                val savedTrim = selectedUri?.let { clipTrims[it] }
+                val savedTrim = if (currentPreviewIndex in previewMediaUris.indices) clipTrims[clipStateKey(currentPreviewIndex)] else null
                 if (savedTrim != null) { trimStartMs = savedTrim.startMs; trimEndMs = savedTrim.endMs }
                 else {
                     val uri = selectedUri?.let { Uri.parse(it) }
@@ -812,7 +822,7 @@ class EditorActivity : Activity() {
                         if (currentPreviewIndex == firstVideoIndex) {
                             trimStartMs = trimStartMs.coerceIn(0, duration)
                             trimEndMs = trimEndMs.takeIf { it > 0 }?.coerceIn(trimStartMs + 1, duration) ?: duration
-                            selectedUri?.let { key -> clipTrims[key] = ClipTrim(trimStartMs, trimEndMs) }
+                            if (currentPreviewIndex in previewMediaUris.indices) clipTrims[clipStateKey(currentPreviewIndex)] = ClipTrim(trimStartMs, trimEndMs)
                         } else { trimStartMs = 0; trimEndMs = duration }
                     }
                 }
@@ -821,7 +831,7 @@ class EditorActivity : Activity() {
                 panel.addView(numericStepper("Trim End","edit.trim_end",trimEndMs,(trimStartMs+100).coerceAtMost(duration),duration," ms",listOf(100,500,1000)))
                 panel.addView(button("Reset Trim", "Reset selected clip trim points") {
                     saveSnapshot(); trimStartMs = 0; trimEndMs = duration
-                    selectedUri?.let { key -> clipTrims[key] = ClipTrim(0, duration) }
+                    if (currentPreviewIndex in previewMediaUris.indices) clipTrims[clipStateKey(currentPreviewIndex)] = ClipTrim(0, duration)
                     currentPreviewSourceStartMs = 0L; currentPreviewSourceEndMs = duration.toLong()
                     videoView?.seekTo(0); saveDraft(); openTool("Trim")
                 }, lp(-1,dp(42)))
@@ -869,7 +879,7 @@ class EditorActivity : Activity() {
                     val duration=selectedUri?.let{mediaDurationMs(it).toLong()}?:0L
                     val trim=if(selectedUri!=null)clipTrimFor(currentPreviewIndex,duration)else ClipTrim(0,0)
                     val localPosition=if(selectedUri!=null)currentPreviewSourceStartMs+((playhead-currentClipTimelineStartMs).coerceAtLeast(0L)*playbackSpeed.coerceIn(0.2f,8f)).toLong()else 0L
-                    val points=raw?.let{clipSplits[it].orEmpty().filter{p->p>trim.startMs&&p<trim.endMs}.distinct().sorted()}.orEmpty()
+                    val points=if(selectedUri!=null)clipSplits[clipStateKey(currentPreviewIndex)].orEmpty().filter{p->p>trim.startMs&&p<trim.endMs}.distinct().sorted()else emptyList()
                     panel.addView(label("Selected clip "+(currentPreviewIndex+1)+" · Source position: "+clock(localPosition)+" · Range: "+clock(trim.startMs.toLong())+"–"+clock(trim.endMs.toLong()),12,Color.WHITE))
                     if(!isVideo||raw==null)panel.addView(label("Select a video clip to use split controls. Images can still be trimmed or duplicated.",12,Color.LTGRAY))
                     else{
@@ -887,7 +897,7 @@ class EditorActivity : Activity() {
                                 else{
                                     val span=(trim.endMs-trim.startMs).toLong()
                                     val added=(1 until count).map{trim.startMs+(span*it/count)}
-                                    saveSnapshot();val list=clipSplits.getOrPut(raw){mutableListOf()};list.removeAll{it>trim.startMs&&it<trim.endMs};list.addAll(added.filter{it>trim.startMs&&it<trim.endMs})
+                                    saveSnapshot();val list=clipSplits.getOrPut(clipStateKey(currentPreviewIndex)){mutableListOf()};list.removeAll{it>trim.startMs&&it<trim.endMs};list.addAll(added.filter{it>trim.startMs&&it<trim.endMs})
                                     val unique=list.distinct().sorted();list.clear();list.addAll(unique);saveDraft()
                                     announce("Clip divided into "+(unique.size+1)+" segments.");openTool("Split")
                                 }
@@ -902,7 +912,7 @@ class EditorActivity : Activity() {
                         },lp(-1,dp(44)))
                         panel.addView(button("Remove Nearest Split","Merge segments around nearest split"){
                             val nearest=points.minByOrNull{kotlin.math.abs(it-localPosition)}
-                            if(nearest==null)announce("No split points exist on this clip.")else{saveSnapshot();clipSplits[raw]?.remove(nearest);saveDraft();openTool("Split");announce("Nearest split removed.")}
+                            if(nearest==null)announce("No split points exist on this clip.")else{saveSnapshot();clipSplits[clipStateKey(currentPreviewIndex)]?.remove(nearest);saveDraft();openTool("Split");announce("Nearest split removed.")}
                         },lp(-1,dp(44)))
                         panel.addView(label("Segments: "+(points.size+1)+" · Split points: "+points.joinToString{clock(it)},11,Color.LTGRAY))
                         panel.addView(label("Cuts are non-destructive. The source file stays unchanged and split points are used during export.",11,Color.LTGRAY))
@@ -1461,7 +1471,7 @@ class EditorActivity : Activity() {
 
     private fun hasSplitEmbeddedAudio(uri: Uri): Boolean =
         SplitPreviewAudioPolicy.useContinuousSourceAudio(
-            hasAudioTrack(uri), clipSplits[uri.toString()].orEmpty().size
+            hasAudioTrack(uri), previewMediaUris.indexOf(uri).takeIf { it >= 0 }?.let { clipSplits[clipStateKey(it)].orEmpty().size } ?: 0
         )
 
     private fun ensureSplitPreviewAudio(uri: Uri, startAtMs: Long) {
@@ -2396,8 +2406,8 @@ class EditorActivity : Activity() {
     private fun resetToolSettings(tool:String){
         saveSnapshot();val prefix=tool.lowercase().replace(" ","_")+".";toolSettings.keys().asSequence().filter{it.startsWith(prefix)}.toList().forEach{toolSettings.remove(it)}
         when(tool){
-            "Edit"->{scale=100;xPos=0;yPos=0;rotation=0;opacity=100;trimStartMs=0;trimEndMs=0;previewMediaUris.getOrNull(currentPreviewIndex)?.toString()?.let{clipTrims.remove(it)};toolSettings.remove("edit.transform");toolSettings.remove("edit.center_reframe")}
-            "Trim"->{val uri=previewMediaUris.getOrNull(currentPreviewIndex);if(uri!=null){val d=mediaDurationMs(uri).coerceAtMost(Int.MAX_VALUE.toLong()).toInt();trimStartMs=0;trimEndMs=d;clipTrims[uri.toString()]=ClipTrim(0,d)}}
+            "Edit"->{scale=100;xPos=0;yPos=0;rotation=0;opacity=100;trimStartMs=0;trimEndMs=0;if(currentPreviewIndex in previewMediaUris.indices)clipTrims.remove(clipStateKey(currentPreviewIndex));toolSettings.remove("edit.transform");toolSettings.remove("edit.center_reframe")}
+            "Trim"->{val uri=previewMediaUris.getOrNull(currentPreviewIndex);if(uri!=null){val d=mediaDurationMs(uri).coerceAtMost(Int.MAX_VALUE.toLong()).toInt();trimStartMs=0;trimEndMs=d;clipTrims[clipStateKey(currentPreviewIndex)]=ClipTrim(0,d)}}
             "Animation"->{listOf("edit.animation_in","edit.animation_out","edit.animation_combo").forEach{toolSettings.remove(it)};previewAnimationName=null;animationPreviewAnimator?.cancel()}
             "Transform","Rotate & Flip"->toolSettings.remove("edit.transform")
             "Delete & Gap"->Unit
@@ -2408,7 +2418,7 @@ class EditorActivity : Activity() {
             "Center Reframe"->toolSettings.put("edit.center_reframe",false)
             "Auto Transitions"->{toolSettings.remove("edit.auto_transitions");toolSettings.remove("edit.auto_transition_duration")}
             "Auto Motion"->{toolSettings.remove("edit.auto_motion_segments");toolSettings.remove("edit.auto_motion_style");toolSettings.remove("edit.auto_motion_effect");toolSettings.remove("edit.auto_motion_category");toolSettings.remove("edit.auto_motion_target");toolSettings.remove("edit.auto_motion_intensity")}
-            "Split"->{if(splitTargetAudio){val raw=if(audioTargetTrack=="SFX/Voiceover")voiceUri else audioUri;raw?.let{clipSplits.remove("audio:"+it)}}else{previewMediaUris.getOrNull(currentPreviewIndex)?.toString()?.let{clipSplits.remove(it)};splitMarkers.clear()}}
+            "Split"->{if(splitTargetAudio){val raw=if(audioTargetTrack=="SFX/Voiceover")voiceUri else audioUri;raw?.let{clipSplits.remove("audio:"+it)}}else{if(currentPreviewIndex in previewMediaUris.indices)clipSplits.remove(clipStateKey(currentPreviewIndex));splitMarkers.clear()}}
             "Audio"->{audioVolume=1f;voiceVolume=1f;audioMuted=false;applyTrackVolumes();audioPlayer?.let{applyRealtimeAudioEffects(it,false)};voicePlayer?.let{applyRealtimeAudioEffects(it,true)}}
             "Audio Volume"->{if(audioTargetTrack=="SFX/Voiceover")voiceVolume=1f else audioVolume=1f;audioMuted=false;applyTrackVolumes();audioPlayer?.let{applyRealtimeAudioEffects(it,false)};voicePlayer?.let{applyRealtimeAudioEffects(it,true)}}
             "Audio Fade"->{toolSettings.remove("audio.fade_in");toolSettings.remove("audio.fade_out");applyAudioEnvelope()}
@@ -2620,7 +2630,7 @@ class EditorActivity : Activity() {
                 panel.addView(button("Move Clip Right","Move clip later"){movePreviewClip(currentPreviewIndex,1)},lp(-1,dp(48)))
             }
             "Replace Clip" -> { panel.addView(button("Replace Clip","Replace selected timeline clip"){chooseFile("*/*",REQUEST_REPLACE)},lp(-1,dp(48))) }
-            "Duplicate Clip" -> { panel.addView(button("Duplicate Clip","Duplicate selected clip"){if(previewMediaUris.isNotEmpty()){saveSnapshot();val a=previewMediaUris.toMutableList();a.add(currentPreviewIndex+1,a[currentPreviewIndex]);previewMediaUris=a;savedMediaOrder=a.map{it.toString()};currentPreviewIndex++;saveDraft();render();announce("Clip duplicated.")}},lp(-1,dp(48))) }
+            "Duplicate Clip" -> { panel.addView(button("Duplicate Clip","Duplicate selected clip"){if(previewMediaUris.isNotEmpty()){saveSnapshot();val a=previewMediaUris.toMutableList();a.add(currentPreviewIndex+1,a[currentPreviewIndex]);previewMediaUris=a;previewClipIds.add(currentPreviewIndex+1,java.util.UUID.randomUUID().toString());savedMediaOrder=a.map{it.toString()};currentPreviewIndex++;saveDraft();render();announce("Clip duplicated.")}},lp(-1,dp(48))) }
             "Freeze Frame" -> { panel.addView(button("Freeze Frame","Create a still image from current video frame"){freezeCurrentFrame()},lp(-1,dp(48))) }
             "Extract Audio" -> { panel.addView(button("Extract Audio","Extract selected video audio to SFX track"){extractSelectedAudio()},lp(-1,dp(48))) }
             "Delete Clip" -> { panel.addView(button("Delete Clip","Delete selected timeline clip"){deleteSelectedClip()},lp(-1,dp(48))) }
@@ -2732,7 +2742,7 @@ class EditorActivity : Activity() {
             val sourceDuration = mediaDurationMs(uri).coerceAtMost(Int.MAX_VALUE.toLong()).toInt()
             val trim = clipTrimFor(currentPreviewIndex, sourceDuration.toLong())
             val nextEnd = (trim.endMs.toLong() + deltaMs).coerceIn((trim.startMs + 1000).toLong().coerceAtMost(sourceDuration.toLong()), sourceDuration.toLong())
-            clipTrims[raw] = ClipTrim(trim.startMs, nextEnd.toInt())
+            clipTrims[clipStateKey(currentPreviewIndex)] = ClipTrim(trim.startMs, nextEnd.toInt())
             trimStartMs = trim.startMs
             trimEndMs = nextEnd.toInt()
         }
@@ -2750,7 +2760,7 @@ class EditorActivity : Activity() {
         if ((resolvedMediaMimeType(uri) ?: "").startsWith("image/")) {
             toolSettings.remove("edit.clip_duration." + raw.hashCode())
         } else {
-            clipTrims.remove(raw)
+            clipTrims.remove(clipStateKey(currentPreviewIndex))
             val sourceDuration = mediaDurationMs(uri).coerceAtMost(Int.MAX_VALUE.toLong()).toInt()
             val firstVideoIndex = previewMediaUris.indexOfFirst { resolvedMediaMimeType(it)?.startsWith("video/") == true }
             if (currentPreviewIndex == firstVideoIndex) {
@@ -2777,9 +2787,9 @@ class EditorActivity : Activity() {
         val range=clipTrimFor(index,duration)
         val point=sourcePositionMs.coerceIn(range.startMs.toLong(),range.endMs.toLong())
         if(point-range.startMs<100L||range.endMs-point<100L){announce("Move the split at least 0.1 seconds inside the clip.");return}
-        val list=clipSplits[raw]
+        val list=clipSplits[clipStateKey(index)]
         if(list?.any{kotlin.math.abs(it-point)<80L}==true){announce("A split already exists near this position.");return}
-        saveSnapshot();val points=clipSplits.getOrPut(raw){mutableListOf()};points.add(point);points.sort();saveDraft()
+        saveSnapshot();val points=clipSplits.getOrPut(clipStateKey(index)){mutableListOf()};points.add(point);points.sort();saveDraft()
         announce("Clip "+(index+1)+" split at "+clock(point)+".");openTool("Split")
     }
 
@@ -2792,10 +2802,10 @@ class EditorActivity : Activity() {
         val additions=indices.distinct().filter{it in previewMediaUris.indices}.mapNotNull{index->
             val uri=previewMediaUris[index];val range=clipTrimFor(index,mediaDurationMs(uri).coerceAtLeast(1L))
             val point=range.startMs+(fraction*(range.endMs-range.startMs)).toLong()
-            if(point-range.startMs>=100L&&range.endMs-point>=100L)uri.toString() to point else null
+            if(point-range.startMs>=100L&&range.endMs-point>=100L)index to point else null
         }
         if(additions.isEmpty()){announce("Split position is too close to a clip edge.");return}
-        saveSnapshot();additions.forEach{(key,point)->val list=clipSplits.getOrPut(key){mutableListOf()};if(list.none{kotlin.math.abs(it-point)<80L})list.add(point);list.sort()}
+        saveSnapshot();additions.forEach{(index,point)->val list=clipSplits.getOrPut(clipStateKey(index)){mutableListOf()};if(list.none{kotlin.math.abs(it-point)<80L})list.add(point);list.sort()}
         saveDraft();announce("Split points added to "+additions.size+" video clips.");openTool("Split")
     }
 
@@ -2813,7 +2823,7 @@ class EditorActivity : Activity() {
         val point=sourcePositionMs.coerceIn(range.startMs.toLong(),range.endMs.toLong())
         if(point-range.startMs<100L||range.endMs-point<100L){announce("Playhead must leave at least 0.1 seconds on both sides.");return}
         saveSnapshot();val next=if(keepRight)ClipTrim(point.toInt(),range.endMs)else ClipTrim(range.startMs,point.toInt())
-        clipTrims[raw]=next;clipSplits[raw]?.removeAll{it<=next.startMs||it>=next.endMs}
+        clipTrims[clipStateKey(index)]=next;clipSplits[clipStateKey(index)]?.removeAll{it<=next.startMs||it>=next.endMs}
         if(index==previewMediaUris.indexOfFirst{(resolvedMediaMimeType(it)?:"").startsWith("video/")}){trimStartMs=next.startMs;trimEndMs=next.endMs}
         currentClipTimelineStartMs=(0 until currentPreviewIndex).sumOf{clipDurationMs(it)};playhead=currentClipTimelineStartMs
         saveDraft();render();announce(if(keepRight)"Left portion deleted. Right portion kept."else"Right portion deleted. Left portion kept.")
@@ -2822,7 +2832,7 @@ class EditorActivity : Activity() {
     private fun projectMediaFile(prefix:String,extension:String):File{val dir=File(filesDir,"project-media").apply{mkdirs()};return File(dir,"$prefix-${System.currentTimeMillis()}.$extension")}
     private fun deleteSelectedClip(){
         if(previewMediaUris.size<=1){announce("At least one source clip must remain.");return}
-        saveSnapshot();val a=previewMediaUris.toMutableList();a.removeAt(currentPreviewIndex);previewMediaUris=a;currentPreviewIndex=currentPreviewIndex.coerceAtMost(a.lastIndex);savedMediaOrder=a.map{it.toString()};saveDraft();render();announce("Clip deleted.")
+        saveSnapshot();val a=previewMediaUris.toMutableList();a.removeAt(currentPreviewIndex);previewMediaUris=a;if(currentPreviewIndex in previewClipIds.indices)previewClipIds.removeAt(currentPreviewIndex);currentPreviewIndex=currentPreviewIndex.coerceAtMost(a.lastIndex);savedMediaOrder=a.map{it.toString()};saveDraft();render();announce("Clip deleted.")
     }
     private fun freezeCurrentFrame(){
         val uri=previewMediaUris.getOrNull(currentPreviewIndex)?:return
@@ -2832,7 +2842,7 @@ class EditorActivity : Activity() {
             if(bitmap==null){announce("Could not capture this frame.");return}
             val file=projectMediaFile("freeze-frame","jpg")
             FileOutputStream(file).use{bitmap.compress(Bitmap.CompressFormat.JPEG,94,it)}
-            saveSnapshot();val frozen=FileProvider.getUriForFile(this,"${packageName}.fileprovider",file);val a=previewMediaUris.toMutableList();a.add(currentPreviewIndex+1,frozen);previewMediaUris=a;savedMediaOrder=a.map{it.toString()};currentPreviewIndex++;saveDraft();render();announce("Freeze frame inserted as a still clip.")
+            saveSnapshot();val frozen=FileProvider.getUriForFile(this,"${packageName}.fileprovider",file);val a=previewMediaUris.toMutableList();a.add(currentPreviewIndex+1,frozen);previewMediaUris=a;previewClipIds.add(currentPreviewIndex+1,java.util.UUID.randomUUID().toString());savedMediaOrder=a.map{it.toString()};currentPreviewIndex++;saveDraft();render();announce("Freeze frame inserted as a still clip.")
         }.onFailure{announce("Freeze frame failed: "+(it.message?:"unknown error"))}
     }
     private fun extractSelectedAudio(){
@@ -3556,7 +3566,7 @@ class EditorActivity : Activity() {
                     }
                 }.getOrDefault(5000L)
             } else 5000L
-            val savedTrim = clipTrims[raw]
+            val savedTrim = clipTrims[clipStateKey(mediaIndex)]
             val isFirstVideo = mediaIndex == mediaSources.indexOf(sourceVideo)
             val clipStart = (savedTrim?.startMs?.toLong() ?: if (isFirstVideo) firstClipStart else 0L).coerceIn(0L, duration.coerceAtLeast(2L) - 1L)
             val defaultEnd = if (isFirstVideo) firstClipEnd else duration.coerceAtLeast(1L)
@@ -3565,7 +3575,7 @@ class EditorActivity : Activity() {
             val autoReframeTrack = if (toolSettings.optBoolean("ratio.auto_reframe_all", false)) readAutoReframeTrack(raw) else null
             val autoReframeSourceRatio = autoReframeTrack?.first ?: ratio
             val autoReframePoints = autoReframeTrack?.second.orEmpty()
-            val clipSplitPoints = clipSplits[raw] ?: if (raw == sourceVideo) splitMarkers else emptyList()
+            val clipSplitPoints = clipSplits[clipStateKey(mediaIndex)] ?: if (raw == sourceVideo) splitMarkers else emptyList()
             val splitPoints = if (isVideo) clipSplitPoints.filter { it > clipStart && it < clipEnd }.distinct().sorted() else emptyList()
             val boundaries = (listOf(clipStart) + splitPoints + listOf(clipEnd)).distinct().sorted()
             val hasSourceAudio = isVideo && hasAudioTrack(uri)
@@ -4641,7 +4651,7 @@ class EditorActivity : Activity() {
     }
 
     private fun clipTrimFor(index: Int, durationMs: Long = mediaDurationMs(previewMediaUris[index])): ClipTrim {
-        val key = previewMediaUris[index].toString()
+        val key = clipStateKey(index)
         clipTrims[key]?.let {
             val maxDuration = durationMs.coerceIn(1L, Int.MAX_VALUE.toLong()).toInt()
             val start = it.startMs.coerceIn(0, maxDuration - 1)
@@ -4700,13 +4710,17 @@ class EditorActivity : Activity() {
             announce("Clip is already at that end of the sequence.")
             return
         }
-        val selectedUri = previewMediaUris.getOrNull(currentPreviewIndex)
+        val selectedId = previewClipIds.getOrNull(currentPreviewIndex)
         val reordered = previewMediaUris.toMutableList()
         val moved = reordered.removeAt(index)
         reordered.add(destination, moved)
+        val reorderedIds = previewClipIds.toMutableList()
+        val movedId = reorderedIds.removeAt(index)
+        reorderedIds.add(destination, movedId)
         previewMediaUris = reordered
+        previewClipIds.clear(); previewClipIds.addAll(reorderedIds)
         savedMediaOrder = previewMediaUris.map { it.toString() }
-        currentPreviewIndex = selectedUri?.let { previewMediaUris.indexOf(it) }?.takeIf { it >= 0 } ?: destination
+        currentPreviewIndex = selectedId?.let { previewClipIds.indexOf(it) }?.takeIf { it >= 0 } ?: destination
         currentClipTimelineStartMs = (0 until currentPreviewIndex).sumOf { clipDurationMs(it) }
         playhead = currentClipTimelineStartMs
         val trim = clipTrimFor(currentPreviewIndex)
@@ -4753,11 +4767,23 @@ class EditorActivity : Activity() {
                 type.startsWith("video/") || type.startsWith("image/")
             }
         if (incomingMedia.isEmpty()) return false
-        val incomingByUri = incomingMedia.associateBy { it.toString() }
-        previewMediaUris = if (savedMediaOrder.isNotEmpty()) {
-            savedMediaOrder.mapNotNull { incomingByUri[it] } + incomingMedia.filter { it.toString() !in savedMediaOrder }
-        } else incomingMedia
+        val remaining = incomingMedia.toMutableList()
+        val ordered = mutableListOf<Uri>()
+        if (savedMediaOrder.isNotEmpty()) savedMediaOrder.forEach { key ->
+            val match = remaining.indexOfFirst { it.toString() == key }
+            if (match >= 0) ordered.add(remaining.removeAt(match))
+        }
+        ordered.addAll(remaining)
+        val oldIds = previewClipIds.toList()
+        val oldUris = previewMediaUris.map { it.toString() }
+        previewMediaUris = ordered
+        val idsByOccurrence = mutableMapOf<String, MutableList<String>>()
+        oldUris.forEachIndexed { i, key -> oldIds.getOrNull(i)?.let { idsByOccurrence.getOrPut(key) { mutableListOf() }.add(it) } }
+        previewClipIds.clear()
+        previewMediaUris.forEach { uri -> previewClipIds.add(idsByOccurrence[uri.toString()]?.removeFirstOrNull() ?: java.util.UUID.randomUUID().toString()) }
         savedMediaOrder = previewMediaUris.map { it.toString() }
+        while (previewClipIds.size < previewMediaUris.size) previewClipIds.add(java.util.UUID.randomUUID().toString())
+        migrateLegacyClipState()
         val firstVideoUri = previewMediaUris.firstOrNull { resolvedMediaMimeType(it)?.startsWith("video/") == true }
         previewMediaUris.forEach { uri ->
             val key = uri.toString()
@@ -4944,7 +4970,7 @@ class EditorActivity : Activity() {
         val currentUri = previewMediaUris[currentPreviewIndex]
         val currentRaw = currentUri.toString()
         val nextSplit = if ((resolvedMediaMimeType(currentUri) ?: "").startsWith("video/")) {
-            clipSplits[currentRaw].orEmpty().filter {
+            clipSplits[clipStateKey(currentPreviewIndex)].orEmpty().filter {
                 it.toLong() > sourcePositionMs && it.toLong() < currentPreviewSourceEndMs
             }.minOrNull()
         } else null
@@ -5548,25 +5574,25 @@ class EditorActivity : Activity() {
         return lines.joinToString("\n")
     }
 
-    private fun state()=State(scale,xPos,yPos,rotation,opacity,playhead,selectedEasing,frames.toList(),trimStartMs,trimEndMs,playbackSpeed,audioVolume,audioMuted,audioUri,overlayUri,textOverlay,textSizeSp,aspectRatio,filterPreset,fxPreset,brightness,contrast,saturation,splitMarkers.toList(),voiceUri,exportResolution,voiceVolume,clipTrims.toMap(),clipSplits.mapValues { it.value.toList() },toolSettings.toString(),audioStartMs,voiceStartMs)
+    private fun state()=State(previewMediaUris.map { it.toString() }, previewClipIds.toList(), scale,xPos,yPos,rotation,opacity,playhead,selectedEasing,frames.toList(),trimStartMs,trimEndMs,playbackSpeed,audioVolume,audioMuted,audioUri,overlayUri,textOverlay,textSizeSp,aspectRatio,filterPreset,fxPreset,brightness,contrast,saturation,splitMarkers.toList(),voiceUri,exportResolution,voiceVolume,clipTrims.toMap(),clipSplits.mapValues { it.value.toList() },toolSettings.toString(),audioStartMs,voiceStartMs)
     private fun updateHistoryButtons(){
         undoButton?.apply { isEnabled=undo.isNotEmpty(); alpha=if(isEnabled)1f else 0.38f; contentDescription=if(isEnabled)"Undo last edit" else "Undo unavailable. No edits to undo" }
         redoButton?.apply { isEnabled=redo.isNotEmpty(); alpha=if(isEnabled)1f else 0.38f; contentDescription=if(isEnabled)"Redo edit" else "Redo unavailable. No edits to redo" }
     }
     private fun saveSnapshot(){undo.addLast(state());if(undo.size>40)undo.removeFirst();redo.clear();updateHistoryButtons()}
-    private fun restore(s:State){scale=s.zoom;xPos=s.x;yPos=s.y;rotation=s.rotation;opacity=s.opacity;playhead=s.time;selectedEasing=s.easing;frames.clear();frames.addAll(s.frames);trimStartMs=s.trimStart;trimEndMs=s.trimEnd;playbackSpeed=s.speed;audioVolume=s.volume;audioMuted=s.muted;audioUri=s.audio;voiceUri=s.voice;audioStartMs=s.audioStartMs;voiceStartMs=s.voiceStartMs;exportResolution=s.resolution;voiceVolume=s.voiceVol;audioUri?.let { prepareAudioTrack(Uri.parse(it), false) } ?: run { audioPlayer?.release();audioPlayer=null };voiceUri?.let { prepareAudioTrack(Uri.parse(it), true) } ?: run { voicePlayer?.release();voicePlayer=null };overlayUri=s.overlay;textOverlay=s.text;textSizeSp=s.textSize;aspectRatio=s.ratio;filterPreset=s.filter;fxPreset=s.fx;brightness=s.brightness;contrast=s.contrast;saturation=s.saturation;splitMarkers.clear();splitMarkers.addAll(s.splits);clipTrims.clear();clipTrims.putAll(s.clipTrims);clipSplits.clear();s.clipSplits.forEach { (key, value) -> clipSplits[key] = value.toMutableList() };toolSettings.keys().asSequence().toList().forEach { toolSettings.remove(it) };runCatching { val restored=JSONObject(s.settingsJson);restored.keys().forEach { key -> toolSettings.put(key,restored.get(key)) } };saveDraft();render()}
+    private fun restore(s:State){previewMediaUris=s.mediaUris.map { Uri.parse(it) };previewClipIds.clear();previewClipIds.addAll(s.clipIds);while(previewClipIds.size<previewMediaUris.size)previewClipIds.add(java.util.UUID.randomUUID().toString());while(previewClipIds.size>previewMediaUris.size)previewClipIds.removeAt(previewClipIds.lastIndex);savedMediaOrder=previewMediaUris.map{it.toString()};scale=s.zoom;xPos=s.x;yPos=s.y;rotation=s.rotation;opacity=s.opacity;playhead=s.time;selectedEasing=s.easing;frames.clear();frames.addAll(s.frames);trimStartMs=s.trimStart;trimEndMs=s.trimEnd;playbackSpeed=s.speed;audioVolume=s.volume;audioMuted=s.muted;audioUri=s.audio;voiceUri=s.voice;audioStartMs=s.audioStartMs;voiceStartMs=s.voiceStartMs;exportResolution=s.resolution;voiceVolume=s.voiceVol;audioUri?.let { prepareAudioTrack(Uri.parse(it), false) } ?: run { audioPlayer?.release();audioPlayer=null };voiceUri?.let { prepareAudioTrack(Uri.parse(it), true) } ?: run { voicePlayer?.release();voicePlayer=null };overlayUri=s.overlay;textOverlay=s.text;textSizeSp=s.textSize;aspectRatio=s.ratio;filterPreset=s.filter;fxPreset=s.fx;brightness=s.brightness;contrast=s.contrast;saturation=s.saturation;splitMarkers.clear();splitMarkers.addAll(s.splits);clipTrims.clear();clipTrims.putAll(s.clipTrims);clipSplits.clear();s.clipSplits.forEach { (key, value) -> clipSplits[key] = value.toMutableList() };toolSettings.keys().asSequence().toList().forEach { toolSettings.remove(it) };runCatching { val restored=JSONObject(s.settingsJson);restored.keys().forEach { key -> toolSettings.put(key,restored.get(key)) } };saveDraft();render()}
     private fun undoEdit(){if(undo.isNotEmpty()){redo.addLast(state());restore(undo.removeLast())};updateHistoryButtons()}
     private fun redoEdit(){if(redo.isNotEmpty()){undo.addLast(state());restore(redo.removeLast())};updateHistoryButtons()}
     private fun projectJson():JSONObject{
         val trims=JSONObject().apply{clipTrims.forEach{(key,value)->put(key,JSONObject().put("startMs",value.startMs).put("endMs",value.endMs))}}
         val splits=JSONObject().apply{clipSplits.forEach{(key,value)->put(key,JSONArray(value))}}
         val keyframes=JSONArray().apply{frames.forEach{put(JSONObject().put("timeMs",it.time).put("zoom",it.zoom).put("x",it.x).put("y",it.y).put("rotation",it.rotation).put("opacity",it.opacity).put("easing",it.easing))}}
-        return JSONObject().put("schemaVersion",2).put("playheadMs",playhead).put("selectedClipIndex",currentPreviewIndex).put("mediaOrder",JSONArray(previewMediaUris.map{it.toString()})).put("keyframes",keyframes).put("trimStartMs",trimStartMs).put("trimEndMs",trimEndMs).put("scale",scale).put("x",xPos).put("y",yPos).put("rotation",rotation).put("opacity",opacity).put("selectedEasing",selectedEasing).put("splitMarkers",JSONArray(splitMarkers)).put("clipTrims",trims).put("clipSplits",splits).put("audio",JSONObject().put("musicUri",audioUri).put("voiceUri",voiceUri).put("musicVolume",audioVolume).put("voiceVolume",voiceVolume).put("musicStartMs",audioStartMs).put("voiceStartMs",voiceStartMs).put("muted",audioMuted)).put("overlayUri",overlayUri).put("text",JSONObject().put("content",textOverlay).put("sizeSp",textSizeSp).put("captions",toolSettings.optJSONArray("text.captions")?:JSONArray()).put("srt",toolSettings.optString("text.srt",""))).put("filter",filterPreset).put("fx",fxPreset).put("adjust",JSONObject().put("brightness",brightness).put("contrast",contrast).put("saturation",saturation)).put("ratio",aspectRatio).put("speed",playbackSpeed).put("exportResolution",exportResolution).put("toolSettings",JSONObject(toolSettings.toString()))
+        return JSONObject().put("schemaVersion",3).put("playheadMs",playhead).put("selectedClipIndex",currentPreviewIndex).put("mediaOrder",JSONArray(previewMediaUris.map{it.toString()})).put("clipInstanceIds",JSONArray(previewClipIds)).put("keyframes",keyframes).put("trimStartMs",trimStartMs).put("trimEndMs",trimEndMs).put("scale",scale).put("x",xPos).put("y",yPos).put("rotation",rotation).put("opacity",opacity).put("selectedEasing",selectedEasing).put("splitMarkers",JSONArray(splitMarkers)).put("clipTrims",trims).put("clipSplits",splits).put("audio",JSONObject().put("musicUri",audioUri).put("voiceUri",voiceUri).put("musicVolume",audioVolume).put("voiceVolume",voiceVolume).put("musicStartMs",audioStartMs).put("voiceStartMs",voiceStartMs).put("muted",audioMuted)).put("overlayUri",overlayUri).put("text",JSONObject().put("content",textOverlay).put("sizeSp",textSizeSp).put("captions",toolSettings.optJSONArray("text.captions")?:JSONArray()).put("srt",toolSettings.optString("text.srt",""))).put("filter",filterPreset).put("fx",fxPreset).put("adjust",JSONObject().put("brightness",brightness).put("contrast",contrast).put("saturation",saturation)).put("ratio",aspectRatio).put("speed",playbackSpeed).put("exportResolution",exportResolution).put("toolSettings",JSONObject(toolSettings.toString()))
     }
     private fun saveDraft(){
         val a=JSONArray()
         frames.forEach{a.put(JSONObject().put("timeMs",it.time).put("scale",it.zoom).put("posX",it.x).put("posY",it.y).put("rotation",it.rotation).put("opacity",it.opacity).put("easing",it.easing))}
-        draftPreferences().edit().putString("keyframes",a.toString()).putLong("playhead",playhead).putInt("scale",scale).putInt("x",xPos).putInt("y",yPos).putInt("rotation",rotation).putInt("opacity",opacity).putString("selectedEasing",selectedEasing).putInt("trimStartMs",trimStartMs).putInt("trimEndMs",trimEndMs).putFloat("playbackSpeed",playbackSpeed).putFloat("audioVolume",audioVolume).putBoolean("audioMuted",audioMuted).putString("audioUri",audioUri).putString("voiceUri",voiceUri).putString("exportResolution",exportResolution).putFloat("voiceVolume",voiceVolume).putLong("audioStartMs",audioStartMs).putLong("voiceStartMs",voiceStartMs).putString("overlayUri",overlayUri).putString("textOverlay",textOverlay).putInt("textSizeSp",textSizeSp).putString("aspectRatio",aspectRatio).putString("filterPreset",filterPreset).putString("fxPreset",fxPreset).putInt("brightness",brightness).putInt("contrast",contrast).putInt("saturation",saturation) .putString("splitMarkers",JSONArray(splitMarkers).toString()).putString("clipTrims",JSONObject().apply { clipTrims.forEach { (key, trim) -> put(key, JSONObject().put("start", trim.startMs).put("end", trim.endMs)) } }.toString()).putString("mediaOrder",JSONArray(previewMediaUris.map { it.toString() }).toString()).putString("clipSplits",JSONObject().apply { clipSplits.forEach { (key, points) -> put(key, JSONArray(points)) } }.toString()).putString("toolSettings",toolSettings.toString()).putString("projectJson",projectJson().toString()).apply()
+        draftPreferences().edit().putString("keyframes",a.toString()).putLong("playhead",playhead).putInt("scale",scale).putInt("x",xPos).putInt("y",yPos).putInt("rotation",rotation).putInt("opacity",opacity).putString("selectedEasing",selectedEasing).putInt("trimStartMs",trimStartMs).putInt("trimEndMs",trimEndMs).putFloat("playbackSpeed",playbackSpeed).putFloat("audioVolume",audioVolume).putBoolean("audioMuted",audioMuted).putString("audioUri",audioUri).putString("voiceUri",voiceUri).putString("exportResolution",exportResolution).putFloat("voiceVolume",voiceVolume).putLong("audioStartMs",audioStartMs).putLong("voiceStartMs",voiceStartMs).putString("overlayUri",overlayUri).putString("textOverlay",textOverlay).putInt("textSizeSp",textSizeSp).putString("aspectRatio",aspectRatio).putString("filterPreset",filterPreset).putString("fxPreset",fxPreset).putInt("brightness",brightness).putInt("contrast",contrast).putInt("saturation",saturation) .putString("splitMarkers",JSONArray(splitMarkers).toString()).putString("clipTrims",JSONObject().apply { clipTrims.forEach { (key, trim) -> put(key, JSONObject().put("start", trim.startMs).put("end", trim.endMs)) } }.toString()).putString("mediaOrder",JSONArray(previewMediaUris.map { it.toString() }).toString()).putString("clipInstanceIds",JSONArray(previewClipIds).toString()).putString("clipSplits",JSONObject().apply { clipSplits.forEach { (key, points) -> put(key, JSONArray(points)) } }.toString()).putString("toolSettings",toolSettings.toString()).putString("projectJson",projectJson().toString()).apply()
         val projectId = intent.getStringExtra(EXTRA_PROJECT_ID)
         if (!projectId.isNullOrBlank()) runCatching {
             ProjectStore(File(filesDir, "projects.json")).updateEditorState(projectId, projectJson().toString())
@@ -5584,7 +5610,7 @@ class EditorActivity : Activity() {
         trimStartMs=p.getInt("trimStartMs",0);trimEndMs=p.getInt("trimEndMs",0);playbackSpeed=p.getFloat("playbackSpeed",1f);audioVolume=p.getFloat("audioVolume",1f);audioMuted=p.getBoolean("audioMuted",false);audioUri=p.getString("audioUri",null);voiceUri=p.getString("voiceUri",null);exportResolution=p.getString("exportResolution","1080p") ?: "1080p";voiceVolume=p.getFloat("voiceVolume",1f);overlayUri=p.getString("overlayUri",null);textOverlay=p.getString("textOverlay","") ?: "";textSizeSp=p.getInt("textSizeSp",22);aspectRatio=p.getString("aspectRatio","9:16") ?: "9:16";filterPreset=p.getString("filterPreset","Original") ?: "Original";fxPreset=p.getString("fxPreset","None") ?: "None";brightness=p.getInt("brightness",0);contrast=p.getInt("contrast",100);saturation=p.getInt("saturation",100)
         runCatching { val a=JSONArray(p.getString("splitMarkers","[]")); for(i in 0 until a.length()) splitMarkers.add(a.getLong(i)) }
         runCatching { val o=JSONObject(p.getString("clipTrims","{}")); val keys=o.keys(); while(keys.hasNext()){val key=keys.next();val item=o.getJSONObject(key);clipTrims[key]=ClipTrim(item.optInt("start",0),item.optInt("end",0))} }
-        runCatching { val a=JSONArray(p.getString("mediaOrder","[]")); savedMediaOrder=(0 until a.length()).map { a.getString(it) } }
+        runCatching { val a=JSONArray(p.getString("mediaOrder","[]")); savedMediaOrder=(0 until a.length()).map { a.getString(it) } };runCatching { val a=JSONArray(p.getString("clipInstanceIds","[]"));previewClipIds.clear();for(i in 0 until a.length())previewClipIds.add(a.getString(i)) }
         runCatching { val o=JSONObject(p.getString("clipSplits","{}")); val keys=o.keys(); while(keys.hasNext()){val key=keys.next();val a=o.getJSONArray(key);clipSplits[key]=MutableList(a.length()){a.getLong(it)}} };runCatching { val o=JSONObject(p.getString("toolSettings","{}"));o.keys().forEach { key -> toolSettings.put(key,o.get(key)) } }
         runCatching { restoreProjectJson(JSONObject(p.getString("projectJson","{}"))) }
         audioUri?.let { prepareAudioTrack(Uri.parse(it), false) }
@@ -5601,7 +5627,7 @@ class EditorActivity : Activity() {
         currentPreviewIndex = project.optInt("selectedClipIndex", currentPreviewIndex).coerceAtLeast(0)
         project.optJSONArray("mediaOrder")?.let { order ->
             val uris = (0 until order.length()).mapNotNull { runCatching { Uri.parse(order.getString(it)) }.getOrNull() }
-            if (uris.isNotEmpty()) { previewMediaUris = uris; savedMediaOrder = uris.map { it.toString() }; currentPreviewIndex = currentPreviewIndex.coerceAtMost(uris.lastIndex) }
+            if (uris.isNotEmpty()) { previewMediaUris = uris; savedMediaOrder = uris.map { it.toString() }; project.optJSONArray("clipInstanceIds")?.let { ids -> previewClipIds.clear();for(i in 0 until ids.length())previewClipIds.add(ids.optString(i)) };while(previewClipIds.size<uris.size)previewClipIds.add(java.util.UUID.randomUUID().toString());while(previewClipIds.size>uris.size)previewClipIds.removeAt(previewClipIds.lastIndex);currentPreviewIndex = currentPreviewIndex.coerceAtMost(uris.lastIndex) }
         }
         splitMarkers.clear()
         project.optJSONArray("splitMarkers")?.let { a -> for (i in 0 until a.length()) splitMarkers.add(a.optLong(i)) }
