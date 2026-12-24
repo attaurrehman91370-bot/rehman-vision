@@ -47,7 +47,26 @@ jobs:
           yes | "$SDKMANAGER" --licenses
           "$SDKMANAGER" --install "platforms;android-37.0" "build-tools;37.0.0"
 
+      - name: Prepare persistent debug signing key
+        env:
+          KEYSTORE_BASE64: ${{ secrets.VCS_RELEASE_KEYSTORE_BASE64 }}
+          KEYSTORE_PASSWORD: ${{ secrets.VCS_RELEASE_STORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.VCS_RELEASE_KEY_ALIAS }}
+          KEY_PASSWORD: ${{ secrets.VCS_RELEASE_KEY_PASSWORD }}
+        run: |
+          test -n "$KEYSTORE_BASE64" || { echo "Missing VCS_RELEASE_KEYSTORE_BASE64 repository secret."; exit 1; }
+          test -n "$KEYSTORE_PASSWORD" || { echo "Missing VCS_RELEASE_STORE_PASSWORD repository secret."; exit 1; }
+          test -n "$KEY_ALIAS" || { echo "Missing VCS_RELEASE_KEY_ALIAS repository secret."; exit 1; }
+          test -n "$KEY_PASSWORD" || { echo "Missing VCS_RELEASE_KEY_PASSWORD repository secret."; exit 1; }
+          printf '%s' "$KEYSTORE_BASE64" | base64 --decode > "$RUNNER_TEMP/vcs-release.jks"
+          test -s "$RUNNER_TEMP/vcs-release.jks"
+
       - name: Build installable debug APK
+        env:
+          VCS_RELEASE_KEYSTORE_PATH: ${{ runner.temp }}/vcs-release.jks
+          VCS_RELEASE_STORE_PASSWORD: ${{ secrets.VCS_RELEASE_STORE_PASSWORD }}
+          VCS_RELEASE_KEY_ALIAS: ${{ secrets.VCS_RELEASE_KEY_ALIAS }}
+          VCS_RELEASE_KEY_PASSWORD: ${{ secrets.VCS_RELEASE_KEY_PASSWORD }}
         run: gradle --no-daemon :app:assembleDebug
 
       - name: Verify APK identity, signature and checksum
