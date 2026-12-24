@@ -143,7 +143,8 @@ internal object TransitionCatalog {
         val anchorY: Float
         when (definition.familyId) {
             "cross_zoom" -> {
-                scaleX = 0.62f + 0.38f * smooth * strength
+                val startScale = (0.62f - (strength - 0.30f) * 0.20f).coerceIn(0.35f, 0.75f)
+                scaleX = startScale + (1f - startScale) * smooth
                 scaleY = scaleX
                 anchorX = 0f; anchorY = 0f
             }
