@@ -157,6 +157,17 @@ internal object AudioTimelinePlanner {
     fun groupContiguousSourceSegments(
         requests: List<SplitSourceSegmentRequest>
     ): List<ContinuousSourceAudioLane> {
+        val lastSourceEndByGroup = HashMap<Int, Long>()
+        requests.forEach { request ->
+            if (request.hasAudio && !request.muted) {
+                val previousEnd = lastSourceEndByGroup[request.sourceGroupId]
+                require(previousEnd == null || request.sourceStartMs >= previousEnd) {
+                    "Embedded audio source ranges overlap or repeat within one imported clip."
+                }
+                lastSourceEndByGroup[request.sourceGroupId] = request.sourceEndMs
+            }
+        }
+
         val lanes = ArrayList<ContinuousSourceAudioLane>()
         var index = 0
         var previousLane: ContinuousSourceAudioLane? = null
