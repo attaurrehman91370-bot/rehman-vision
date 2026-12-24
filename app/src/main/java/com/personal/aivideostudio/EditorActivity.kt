@@ -2364,13 +2364,13 @@ class EditorActivity : Activity() {
         }
         val categoryLabel = if (smartMode) "SMART · ALL SIX CATEGORIES" else AutoMotionProfile.categories.firstOrNull { it.id == categoryId }?.title?.uppercase() ?: "DOCUMENTARY"
         panel.addView(label("SELECTED MODE: $categoryLabel · 150 MOTION PRESETS PER CATEGORY", 11, Color.WHITE), lp(-1, dp(48)))
-        panel.addView(button("START AUTO MOTION", "Analyze one representative frame per imported clip and apply one category-matched motion to each clip") {
+        panel.addView(button("START AUTO MOTION", "Detect scene changes, analyze each scene, and apply a separate category-matched motion profile") {
             analyzeAndApplyAutoMotion(false)
         }, lp(-1, dp(54)))
         val motionMap = toolSettings.optJSONObject("edit.auto_motion_segments") ?: JSONObject()
         panel.addView(label("Applied clip motions: " + motionMap.length(), 12, Color.LTGRAY))
-        panel.addView(label("TARGET: EVERY IMPORTED CLIP · One motion profile per clip. Internal scene detection is disabled.", 11, Color.LTGRAY))
-        panel.addView(button("Regenerate Auto Motion", "Reanalyze each imported clip and choose a fresh motion profile") {
+        panel.addView(label("TARGET: EVERY VIDEO SCENE · Separate visual analysis and motion profile per scene; each image is treated as one scene.", 11, Color.LTGRAY))
+        panel.addView(button("Regenerate Auto Motion", "Redetect scenes, reanalyze each scene, and regenerate its motion profile") {
             analyzeAndApplyAutoMotion(true)
         }, lp(-1, dp(46)))
         panel.addView(button("Clear Auto Motion", "Remove automatically generated motion without changing transitions") {
@@ -2527,6 +2527,7 @@ class EditorActivity : Activity() {
             show()
         }
         autoMotionDialog = progress
+        val existingMotionMap = JSONObject(toolSettings.optJSONObject("edit.auto_motion_segments")?.toString() ?: "{}")
         Thread {
             val visualLabeler = if (categoryId == "auto") {
                 runCatching { ImageLabeling.getClient(ImageLabelerOptions.DEFAULT_OPTIONS) }
@@ -2541,7 +2542,6 @@ class EditorActivity : Activity() {
                         return@Thread
                     }
             } else null
-            val existingMotionMap = JSONObject(toolSettings.optJSONObject("edit.auto_motion_segments")?.toString() ?: "{}")
             val generated = JSONObject()
             // Manual profiles survive both Apply and Regenerate. Only old auto-generated
             // profiles are replaced by the newly analyzed scene map.
