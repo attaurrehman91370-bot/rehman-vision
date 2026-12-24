@@ -141,6 +141,23 @@ internal object TransitionTimelinePlanner {
         return Plan(mainSegments, overlays, windows, clipStarts, totalDuration, untransitionableBoundaries)
     }
 
+    /**
+     * Returns three decodable-frame checkpoints per transition window. The caller
+     * processes them sequentially, so validation memory remains bounded.
+     */
+    fun transitionBoundarySampleTimesMs(transitions: List<TransitionWindow>): List<Long> =
+        transitions.flatMap { window ->
+            if (window.endMs <= window.startMs) {
+                emptyList()
+            } else {
+                listOf(
+                    window.startMs,
+                    window.startMs + (window.endMs - window.startMs) / 2L,
+                    window.endMs - 1L
+                )
+            }
+        }.filter { it >= 0L }.distinct().sorted()
+
     /** Converts non-negative millisecond values to Media3 microseconds without overflow. */
     fun millisecondsToMicroseconds(milliseconds: Long): Long {
         require(milliseconds >= 0L) { "Timeline time cannot be negative." }
