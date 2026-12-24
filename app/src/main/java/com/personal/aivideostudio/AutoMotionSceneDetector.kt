@@ -39,7 +39,7 @@ internal object AutoMotionSceneDetector {
             if (!candidateSuppressed &&
                 timestamp > previous.timestampMs &&
                 isSceneChange(previous.signature, sample.signature, threshold) &&
-                (lastBoundary == Long.MIN_VALUE || timestamp - lastBoundary >= spacing)
+                (lastBoundary == Long.MIN_VALUE || timestamp.toDouble() - lastBoundary.toDouble() >= spacing.toDouble())
             ) {
                 result.add(timestamp)
                 lastBoundary = timestamp
@@ -61,11 +61,12 @@ internal object AutoMotionSceneDetector {
         preferredIntervalMs: Long = 1_000L,
         maximumSamples: Int = 120
     ): List<Long> {
-        if (maximumSamples <= 0 || endMs <= startMs) return emptyList()
+        if (maximumSamples <= 0 || startMs < 0L || endMs <= startMs) return emptyList()
         val duration = endMs - startMs
         val slots = maximumSamples.coerceAtLeast(1)
         val safeInterval = preferredIntervalMs.coerceAtLeast(1L)
-        val boundedInterval = maxOf(safeInterval, (duration + slots - 1L) / slots)
+        val minimumInterval = duration / slots + if (duration % slots == 0L) 0L else 1L
+        val boundedInterval = maxOf(safeInterval, minimumInterval)
         val result = ArrayList<Long>(slots)
         var timestamp = startMs
         while (timestamp < endMs && result.size < slots) {
