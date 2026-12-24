@@ -170,6 +170,7 @@ class EditorActivity : Activity() {
     private var canvasContainer: FrameLayout? = null
     private var videoView: VideoView? = null
     private val previewLoadGuard = PreviewLoadGuard()
+    private val previewOverlapLoadGuard = PreviewLoadGuard()
     private var imagePreviewView: ImageView? = null
     private var videoPlayer: MediaPlayer? = null
     private var splitPreviewAudioPlayer: MediaPlayer? = null
@@ -4979,6 +4980,7 @@ class EditorActivity : Activity() {
         val uri = previewMediaUris[index]
         val type = resolvedMediaMimeType(uri) ?: return false
         val loadToken = previewLoadGuard.begin()
+        previewOverlapLoadGuard.begin()
         val target = canvasContainer ?: preview
         videoView?.pause()
         overlayVideoView?.stopPlayback()
@@ -5093,7 +5095,7 @@ class EditorActivity : Activity() {
      * the safe hard-cut preview rather than showing a broken partial overlay.
      */
     private fun updatePreviewOverlap(sourcePositionMs: Long, clipElapsedMs: Long) {
-        if (Build.VERSION.SDK_INT < 34 || currentPreviewIndex !in previewMediaUris.indices) return
+        if (!TransitionPreviewPlatformPolicy.supportsOverlapPreview(Build.VERSION.SDK_INT) || currentPreviewIndex !in previewMediaUris.indices) return
         if (previewOverlapNextIndex >= 0 && (previewOverlapVideoView != null || previewOverlapImageView != null)) {
             val transitionDuration = previewOverlapDurationMs.coerceAtLeast(1L)
             val progress = if (previewOverlapIsSplit) {
@@ -5183,6 +5185,7 @@ class EditorActivity : Activity() {
         if (!nextType.startsWith("video/") && !nextType.startsWith("image/")) return
         val target = canvasContainer ?: preview
         if (nextType.startsWith("image/")) {
+            previewOverlapLoadGuard.begin()
             val bitmap = runCatching {
                 contentResolver.openInputStream(nextUri)?.use { stream ->
                     BitmapFactory.decodeStream(stream, null, BitmapFactory.Options().apply { inSampleSize = 4 })
@@ -5201,9 +5204,12 @@ class EditorActivity : Activity() {
             target.addView(incomingImage, 1, FrameLayout.LayoutParams(-1, -1))
             return
         }
+        val overlapLoadToken = previewOverlapLoadGuard.begin()
+        val sourceIndex = currentPreviewIndex
         val incoming = VideoView(this).apply {
             alpha = 0f
             setOnPreparedListener { player ->
+                if (!previewOverlapLoadGuard.isCurrent(overlapLoadToken) || currentPreviewIndex != sourceIndex || previewOverlapVideoView !== this) return@setOnPreparedListener
                 previewOverlapPlayer = player
                 player.isLooping = false
                 player.setVolume(0f, 0f)
@@ -5213,10 +5219,12 @@ class EditorActivity : Activity() {
                 start()
             }
             setOnCompletionListener {
+                if (!previewOverlapLoadGuard.isCurrent(overlapLoadToken) || currentPreviewIndex != sourceIndex) return@setOnCompletionListener
                 if (previewOverlapNextIndex == next) promotePreviewOverlap(next)
                 else if (currentPreviewIndex == next && videoView === this) advancePreviewMedia()
             }
             setOnErrorListener { _, _, _ ->
+                if (!previewOverlapLoadGuard.isCurrent(overlapLoadToken) || currentPreviewIndex != sourceIndex) return@setOnErrorListener true
                 previewOverlapVideoView?.stopPlayback()
                 previewOverlapVideoView = null
                 previewOverlapPlayer = null
@@ -5238,9 +5246,12 @@ class EditorActivity : Activity() {
 
     private fun startPreviewSplitOverlap(uri: Uri, splitSourceMs: Long, overlapMs: Long, transitionName: String) {
         val target = canvasContainer ?: preview
+        val overlapLoadToken = previewOverlapLoadGuard.begin()
+        val sourceIndex = currentPreviewIndex
         val incoming = VideoView(this).apply {
             alpha = 0f
             setOnPreparedListener { player ->
+                if (!previewOverlapLoadGuard.isCurrent(overlapLoadToken) || currentPreviewIndex != sourceIndex || previewOverlapVideoView !== this) return@setOnPreparedListener
                 previewOverlapPlayer = player
                 player.isLooping = false
                 player.setVolume(0f, 0f)
@@ -5248,8 +5259,12 @@ class EditorActivity : Activity() {
                 applyPreviewPlaybackSpeed(player, splitSourceMs)
                 start()
             }
-            setOnCompletionListener { if (videoView === this) advancePreviewMedia() }
+            setOnCompletionListener {
+                if (!previewOverlapLoadGuard.isCurrent(overlapLoadToken) || currentPreviewIndex != sourceIndex || previewOverlapVideoView !== this) return@setOnCompletionListener
+                if (videoView === this) advancePreviewMedia()
+            }
             setOnErrorListener { _, _, _ ->
+                if (!previewOverlapLoadGuard.isCurrent(overlapLoadToken) || currentPreviewIndex != sourceIndex || previewOverlapVideoView !== this) return@setOnErrorListener true
                 previewOverlapVideoView?.stopPlayback()
                 previewOverlapVideoView = null
                 previewOverlapPlayer = null
@@ -5275,6 +5290,7 @@ class EditorActivity : Activity() {
         val incomingImage = previewOverlapImageView
         val incoming: View = incomingVideo ?: incomingImage ?: return
         if (next !in previewMediaUris.indices || previewOverlapNextIndex != next) return
+        previewOverlapLoadGuard.begin()
         val target = canvasContainer ?: preview
         if (previewOverlapIsSplit) {
             val oldSourceStart = currentPreviewSourceStartMs
@@ -5871,6 +5887,6 @@ class EditorActivity : Activity() {
     private fun clock(ms:Long)=String.format(java.util.Locale.US,"%02d:%02d.%03d",ms/60000,(ms/1000)%60,ms%1000)
     private fun announce(s:String){if(getSharedPreferences("vcs_settings",MODE_PRIVATE).getBoolean("accessibility.announcements",true))root.announceForAccessibility(s)}
     override fun onPause(){if(isVoiceRecording)stopVoiceRecording(false);stopSfxPreview();previewPlaying=false;playbackHandler.removeCallbacks(playbackTicker);videoView?.pause();overlayVideoView?.pause();previewOverlapVideoView?.pause();audioPlayer?.pause();voicePlayer?.pause();splitPreviewAudioPlayer?.pause();playButton?.text="▶";playButton?.contentDescription="Play preview";saveDraft();super.onPause()}
-    override fun onDestroy(){ autoReframeThread?.interrupt();autoReframeThread=null;autoReframeDialog?.setOnCancelListener(null);autoReframeDialog?.dismiss();autoReframeDialog=null;if(isVoiceRecording)stopVoiceRecording(false);releaseClipAudioEffects();releaseSplitPreviewAudio();videoPlayer=null;runCatching{activeDenoiseTransformer?.cancel()};activeDenoiseTransformer=null;denoiseDialog?.dismiss();denoiseDialog=null;shakeAnimator?.cancel();stopSfxPreview();playbackHandler.removeCallbacks(playbackTicker);exportProgressHandler.removeCallbacks(exportProgressTask);videoView?.stopPlayback();videoView=null;releaseAudioEffects(false);releaseAudioEffects(true);audioPlayer?.release();audioPlayer=null;voicePlayer?.release();voicePlayer=null;runCatching{voiceRecorder?.release()};voiceRecorder=null;speechRecognizer?.destroy();speechRecognizer=null;recordingHandler.removeCallbacksAndMessages(null);if(selfieSegmenterLazy.isInitialized())runCatching{selfieSegmenter.close()};backgroundRemovedBitmap?.recycle();super.onDestroy()}
+    override fun onDestroy(){ previewLoadGuard.begin();previewOverlapLoadGuard.begin();autoReframeThread?.interrupt();autoReframeThread=null;autoReframeDialog?.setOnCancelListener(null);autoReframeDialog?.dismiss();autoReframeDialog=null;if(isVoiceRecording)stopVoiceRecording(false);releaseClipAudioEffects();releaseSplitPreviewAudio();videoPlayer=null;runCatching{activeDenoiseTransformer?.cancel()};activeDenoiseTransformer=null;denoiseDialog?.dismiss();denoiseDialog=null;shakeAnimator?.cancel();stopSfxPreview();playbackHandler.removeCallbacks(playbackTicker);exportProgressHandler.removeCallbacks(exportProgressTask);videoView?.stopPlayback();videoView=null;releaseAudioEffects(false);releaseAudioEffects(true);audioPlayer?.release();audioPlayer=null;voicePlayer?.release();voicePlayer=null;runCatching{voiceRecorder?.release()};voiceRecorder=null;speechRecognizer?.destroy();speechRecognizer=null;recordingHandler.removeCallbacksAndMessages(null);if(selfieSegmenterLazy.isInitialized())runCatching{selfieSegmenter.close()};backgroundRemovedBitmap?.recycle();super.onDestroy()}
     override fun onBackPressed(){if(sheet!=null)closeSheet()else{saveDraft();super.onBackPressed()}}
 }
