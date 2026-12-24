@@ -4157,6 +4157,7 @@ class EditorActivity : Activity() {
         val minimumContinuousAudioEndMs = exportCompositionData.third.first
         val verifyContinuousAudioSync = exportCompositionData.third.second
 
+        val cancellationGuard = ExportCancellationGuard()
         exportDialog = ProgressDialog(this).apply {
             setTitle("Exporting video")
             setMessage("Preparing your edited video...")
@@ -4164,6 +4165,7 @@ class EditorActivity : Activity() {
             max = 100
             setCancelable(true)
             setOnCancelListener {
+                cancellationGuard.cancel()
                 activeTransformer?.cancel()
                 activeTransformer = null
                 transitionTailFrameFile?.delete()
@@ -4171,12 +4173,18 @@ class EditorActivity : Activity() {
                 ExportCoordinator.transformer = null
                 ExportService.finish(applicationContext)
                 exportProgressHandler.removeCallbacks(exportProgressTask)
+                output.delete()
                 Toast.makeText(this@EditorActivity, "Export cancelled.", Toast.LENGTH_SHORT).show()
             }
             show()
         }
         val listener = object : Transformer.Listener {
             override fun onCompleted(composition: androidx.media3.transformer.Composition, exportResult: ExportResult) {
+                if (!cancellationGuard.mayPublish()) {
+                    output.delete()
+                    ExportService.finish(applicationContext)
+                    return
+                }
                 activeTransformer = null
                 transitionTailFrameFile?.delete()
                 transitionTailFrameFile = null
@@ -4196,6 +4204,11 @@ class EditorActivity : Activity() {
                         verifyContinuousAudioSync
                     )
                     runOnUiThread {
+                        if (!cancellationGuard.mayPublish()) {
+                            output.delete()
+                            ExportService.finish(applicationContext)
+                            return@runOnUiThread
+                        }
                         if (verificationFailure != null) {
                             output.delete()
                             ExportService.finish(applicationContext)
