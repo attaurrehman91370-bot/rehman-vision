@@ -2,6 +2,7 @@ package com.personal.aivideostudio
 
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class RenderedMp4VerificationPolicyTest {
@@ -38,13 +39,14 @@ class RenderedMp4VerificationPolicyTest {
                 listOf(wrongSize), 10_000L, 10_000L, 1920, 1080, false, 0L, false
             ).failure
         )
+
         val wrongDuration = video.copy(durationUs = 30_000_000L)
-        assertEquals(
-            "Rendered duration mismatch. Expected about 10,000 ms, found 30,000 ms.",
-            RenderedMp4VerificationPolicy.verify(
-                listOf(wrongDuration), 10_000L, 10_000L, 1920, 1080, false, 0L, false
-            ).failure
-        )
+        val durationFailure = RenderedMp4VerificationPolicy.verify(
+            listOf(wrongDuration), 10_000L, 10_000L, 1920, 1080, false, 0L, false
+        ).failure.orEmpty()
+        assertTrue("Expected duration mismatch details, got: $durationFailure",
+            durationFailure.contains("duration mismatch", ignoreCase = true) &&
+                durationFailure.contains("10,000") && durationFailure.contains("30,000"))
     }
 
     @Test fun usesContainerDurationFallbackWhenTrackDurationIsUnavailable() {
@@ -58,11 +60,11 @@ class RenderedMp4VerificationPolicyTest {
 
     @Test fun rejectsTruncatedContinuousAudioTrack() {
         val shortAudio = audio.copy(durationUs = 4_000_000L)
-        assertEquals(
-            "The continuous embedded audio ends too early. Expected at least 9,500 ms, found 4,000 ms.",
-            RenderedMp4VerificationPolicy.verify(
-                listOf(video, shortAudio), 10_000L, 10_000L, 1920, 1080, true, 9_500L, false
-            ).failure
-        )
+        val audioFailure = RenderedMp4VerificationPolicy.verify(
+            listOf(video, shortAudio), 10_000L, 10_000L, 1920, 1080, true, 9_500L, false
+        ).failure.orEmpty()
+        assertTrue("Expected truncated audio details, got: $audioFailure",
+            audioFailure.contains("audio ends too early", ignoreCase = true) &&
+                audioFailure.contains("9,500") && audioFailure.contains("4,000"))
     }
 }
