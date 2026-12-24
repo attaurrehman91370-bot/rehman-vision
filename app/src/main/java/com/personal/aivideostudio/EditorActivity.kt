@@ -1228,7 +1228,7 @@ class EditorActivity : Activity() {
     private fun normalizeAudioTracks(rawUris: List<String>, label: String) {
         if (!HeavyProcessingPolicy.mayStartAnotherOperation(
                 audioNormalizationInProgress, activeDenoiseTransformer != null, activeTransformer != null,
-                activeAutoMotion, activeAutoTransitions, backgroundRemovalInProgress
+                activeAutoMotion, activeAutoTransitions, backgroundRemovalInProgress, autoReframeThread != null
             )) {
             announce("Another media processing operation is already running.")
             return
