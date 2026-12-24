@@ -1,0 +1,183 @@
+package com.personal.aivideostudio
+
+import android.content.Context
+import android.graphics.Bitmap
+import android.graphics.BitmapFactory
+import android.media.MediaMetadataRetriever
+import android.net.Uri
+import android.os.Build
+import com.google.android.gms.tasks.Tasks
+import com.google.mlkit.vision.common.InputImage
+import com.google.mlkit.vision.segmentation.Segmenter
+import java.nio.ByteOrder
+import java.util.concurrent.TimeUnit
+import kotlin.math.ceil
+
+/** Low-resolution, sequential content analysis for Auto Keyframe. */
+internal object AutoKeyframeAnalyzer {
+    fun analyze(
+        context: Context,
+        uri: Uri,
+        segmenter: Segmenter,
+        startMs: Long,
+        endMs: Long,
+        progress: (Int) -> Unit = {}
+    ): List<AutoKeyframePlanner.Sample> {
+        val mime = runCatching { context.contentResolver.getType(uri).orEmpty() }.getOrDefault("")
+        val isVideo = mime.startsWith("video/")
+        return if (isVideo) analyzeVideo(context, uri, segmenter, startMs, endMs, progress)
+        else analyzeImage(context, uri, segmenter, progress)
+    }
+
+    private fun analyzeImage(
+        context: Context,
+        uri: Uri,
+        segmenter: Segmenter,
+        progress: (Int) -> Unit
+    ): List<AutoKeyframePlanner.Sample> {
+        val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+        context.contentResolver.openInputStream(uri)?.use { BitmapFactory.decodeStream(it, null, bounds) }
+        require(bounds.outWidth > 0 && bounds.outHeight > 0) { "Could not read selected image dimensions." }
+        val sampleSize = BitmapDecodeSizing.inSampleSize(bounds.outWidth, bounds.outHeight, MAX_EDGE)
+        val bitmap = context.contentResolver.openInputStream(uri)?.use {
+            BitmapFactory.decodeStream(it, null, BitmapFactory.Options().apply { inSampleSize = sampleSize })
+        } ?: error("Could not decode selected image.")
+        try {
+            val sample = inspectFrame(bitmap, segmenter, 0L)
+            progress(100)
+            return listOf(sample)
+        } finally {
+            bitmap.recycle()
+        }
+    }
+
+    private fun analyzeVideo(
+        context: Context,
+        uri: Uri,
+        segmenter: Segmenter,
+        startMs: Long,
+        endMs: Long,
+        progress: (Int) -> Unit
+    ): List<AutoKeyframePlanner.Sample> {
+        val retriever = MediaMetadataRetriever()
+        try {
+            retriever.setDataSource(context, uri)
+            val width = retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_VIDEO_WIDTH)?.toIntOrNull() ?: 0
+            val height = retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_VIDEO_HEIGHT)?.toIntOrNull() ?: 0
+            require(width > 0 && height > 0) { "Could not read selected video dimensions." }
+            val duration = retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_DURATION)?.toLongOrNull() ?: 0L
+            val from = startMs.coerceIn(0L, duration)
+            val to = endMs.coerceIn(from, duration)
+            val span = (to - from).coerceAtLeast(1L)
+            val count = ceil(span / 1000.0).toInt().coerceIn(2, MAX_SAMPLES)
+            val result = ArrayList<AutoKeyframePlanner.Sample>(count)
+            for (index in 0 until count) {
+                check(!Thread.currentThread().isInterrupted) { "Auto Keyframe analysis cancelled." }
+                val time = from + span * index / (count - 1)
+                val frame = decodeFrame(retriever, time, width, height) ?: error("Could not decode a video frame.")
+                try {
+                    result.add(inspectFrame(frame, segmenter, time - from))
+                } finally {
+                    frame.recycle()
+                }
+                progress((index + 1) * 100 / count)
+            }
+            return result
+        } finally {
+            retriever.release()
+        }
+    }
+
+    private fun decodeFrame(
+        retriever: MediaMetadataRetriever,
+        timeMs: Long,
+        width: Int,
+        height: Int
+    ): Bitmap? {
+        val timeUs = timeMs.coerceAtLeast(0L) * 1_000L
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O_MR1) {
+            val ratio = minOf(1f, MAX_EDGE.toFloat() / maxOf(width, height))
+            return retriever.getScaledFrameAtTime(
+                timeUs, MediaMetadataRetriever.OPTION_CLOSEST,
+                (width * ratio).toInt().coerceAtLeast(1),
+                (height * ratio).toInt().coerceAtLeast(1)
+            )
+        }
+        val source = retriever.getFrameAtTime(timeUs, MediaMetadataRetriever.OPTION_CLOSEST) ?: return null
+        val ratio = minOf(1f, MAX_EDGE.toFloat() / maxOf(source.width, source.height))
+        if (ratio >= 1f) return source
+        return try {
+            Bitmap.createScaledBitmap(
+                source,
+                (source.width * ratio).toInt().coerceAtLeast(1),
+                (source.height * ratio).toInt().coerceAtLeast(1),
+                true
+            )
+        } finally {
+            source.recycle()
+        }
+    }
+
+    private fun inspectFrame(
+        bitmap: Bitmap,
+        segmenter: Segmenter,
+        timeMs: Long
+    ): AutoKeyframePlanner.Sample {
+        check(!Thread.currentThread().isInterrupted) { "Auto Keyframe analysis cancelled." }
+        val mask = Tasks.await(
+            segmenter.process(InputImage.fromBitmap(bitmap, 0)),
+            30,
+            TimeUnit.SECONDS
+        )
+        val maskWidth = mask.width
+        val maskHeight = mask.height
+        var minX = maskWidth
+        var minY = maskHeight
+        var maxX = -1
+        var maxY = -1
+        var total = 0.0
+        val values = mask.buffer.duplicate().order(ByteOrder.nativeOrder()).asFloatBuffer()
+        for (y in 0 until maskHeight) {
+            if (Thread.currentThread().isInterrupted) throw InterruptedException("Auto Keyframe analysis cancelled.")
+            for (x in 0 until maskWidth) {
+                val confidence = values.get(y * maskWidth + x).coerceIn(0f, 1f)
+                if (confidence >= SUBJECT_THRESHOLD) {
+                    minX = minOf(minX, x); minY = minOf(minY, y)
+                    maxX = maxOf(maxX, x); maxY = maxOf(maxY, y)
+                    total += confidence
+                }
+            }
+        }
+        val hasSubject = maxX >= minX && maxY >= minY &&
+            total >= maskWidth.toDouble() * maskHeight * MIN_SUBJECT_COVERAGE
+        val centerX = if (hasSubject) (minX + maxX + 1f) / (2f * maskWidth) else 0.5f
+        val centerY = if (hasSubject) (minY + maxY + 1f) / (2f * maskHeight) else 0.5f
+        val subjectWidth = if (hasSubject) (maxX - minX + 1f) / maskWidth else 0f
+        val subjectHeight = if (hasSubject) (maxY - minY + 1f) / maskHeight else 0f
+        var brightness = 0.0
+        var samples = 0
+        for (gy in 0 until LUMA_GRID) for (gx in 0 until LUMA_GRID) {
+            val x = ((gx + 0.5f) * bitmap.width / LUMA_GRID).toInt().coerceIn(0, bitmap.width - 1)
+            val y = ((gy + 0.5f) * bitmap.height / LUMA_GRID).toInt().coerceIn(0, bitmap.height - 1)
+            val color = bitmap.getPixel(x, y)
+            brightness += (0.2126 * android.graphics.Color.red(color) +
+                0.7152 * android.graphics.Color.green(color) +
+                0.0722 * android.graphics.Color.blue(color)) / 255.0
+            samples++
+        }
+        return AutoKeyframePlanner.Sample(
+            timeMs = timeMs,
+            centerX = centerX.coerceIn(0f, 1f),
+            centerY = centerY.coerceIn(0f, 1f),
+            subjectWidth = subjectWidth.coerceIn(0f, 1f),
+            subjectHeight = subjectHeight.coerceIn(0f, 1f),
+            luminance = (brightness / samples.coerceAtLeast(1)).toFloat().coerceIn(0f, 1f)
+        )
+    }
+
+    private const val MAX_EDGE = 640
+    private const val MAX_SAMPLES = 24
+    private const val LUMA_GRID = 24
+    private const val SUBJECT_THRESHOLD = 0.55f
+    private const val MIN_SUBJECT_COVERAGE = 0.008
+}
