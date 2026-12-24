@@ -58,6 +58,13 @@ internal object TransitionTimelinePlanner {
         val untransitionableBoundaryIndices: List<Int>
     )
 
+    /** Keeps short image clips at least 1 ms in both export and timeline offsets. */
+    fun imageOutputDurationMs(sourceDurationMs: Long, playbackSpeed: Float): Long {
+        require(sourceDurationMs > 0L) { "Image duration must be positive." }
+        require(playbackSpeed.isFinite() && playbackSpeed > 0f) { "Playback speed must be finite and positive." }
+        return (sourceDurationMs / playbackSpeed.coerceIn(0.2f, 8f)).toLong().coerceAtLeast(1L)
+    }
+
     fun plan(
         clips: List<ClipTiming>,
         requests: List<TransitionRequest>,
