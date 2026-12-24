@@ -3961,7 +3961,18 @@ class EditorActivity : Activity() {
             val autoReframePoints = autoReframeTrack?.second.orEmpty()
             val clipSplitPoints = clipSplits[clipStateKey(mediaIndex)] ?: if (raw == sourceVideo && mediaIndex == mediaSources.indexOfFirst { it == sourceVideo }) splitMarkers else emptyList()
             val splitPoints = if (isVideo) clipSplitPoints.filter { it > clipStart && it < clipEnd }.distinct().sorted() else emptyList()
-            val boundaries = (listOf(clipStart) + splitPoints + listOf(clipEnd)).distinct().sorted()
+            val motionMap = toolSettings.optJSONObject("edit.auto_motion_segments") ?: JSONObject()
+            val motionCandidates = motionMap.keys().asSequence().mapNotNull { key ->
+                if (!key.startsWith("segment:$mediaIndex:")) return@mapNotNull null
+                val start = key.substringAfterLast(':').toLongOrNull() ?: return@mapNotNull null
+                val value = motionMap.optJSONObject(key) ?: return@mapNotNull null
+                val durationMs = value.optLong("clipDurationMs", clipEnd - clipStart).coerceAtLeast(1L)
+                Triple(start, durationMs, value)
+            }.sortedBy { it.first }.toList()
+            val motionSceneBoundaries = motionCandidates.flatMap { (start, durationMs, _) ->
+                listOf(start, start + durationMs)
+            }.filter { it > clipStart && it < clipEnd }
+            val boundaries = (listOf(clipStart) + splitPoints + motionSceneBoundaries + listOf(clipEnd)).distinct().sorted()
             val splitAudioInspection = if (isVideo && splitPoints.isNotEmpty() && !audioMuted) {
                 inspectAudioTracks(uri)
             } else null
@@ -4052,10 +4063,14 @@ class EditorActivity : Activity() {
                 val transitionIn=incomingName!="None"
                 val transitionInDuration=transitionBoundaryDurationMs(incomingKey,incomingTransition)
                 val transitionOutDuration=transitionBoundaryDurationMs(outgoingKey,outgoingTransition)
-                val motionSettings=toolSettings.optJSONObject("edit.auto_motion_segments")?.optJSONObject(segmentTransitionKey(mediaIndex,clipStart))
+                val motionEntry = motionCandidates.firstOrNull { (sceneStart, sceneDuration, _) ->
+                    segmentStart >= sceneStart && segmentStart < sceneStart + sceneDuration
+                } ?: motionCandidates.filter { it.first <= segmentStart }.maxByOrNull { it.first }
+                val motionSettings = motionEntry?.third
+                val motionSceneStartMs = motionEntry?.first ?: clipStart
                 val motionStyle=motionSettings?.optString("style","Static") ?: "Static"
                 val motionIntensity=motionSettings?.optDouble("intensity",0.55)?.toFloat()?.coerceIn(0f,1f) ?: 0f
-                val motionClipDurationMs = motionSettings?.optLong("clipDurationMs", clipEnd - clipStart)?.coerceAtLeast(1L) ?: (clipEnd - clipStart).coerceAtLeast(1L)
+                val motionClipDurationMs = motionEntry?.second ?: (clipEnd - clipStart).coerceAtLeast(1L)
                 segmentEffects.add(object : MatrixTransformation {
                     override fun getMatrix(presentationTimeUs: Long): Matrix {
                         val localMs=presentationTimeUs/1000L
@@ -4075,7 +4090,7 @@ class EditorActivity : Activity() {
                         val shakeOffset = if (fxPreset == "Shake") kotlin.math.sin(localMs / 38f) * 0.025f else 0f
                         // Slide and Zoom are rendered by the two-input compositor so preview/export use one transition curve.
                         val transform=toolSettings.optString("edit.transform","None")
-                        val motionProgress=AutoMotionProfile.progressAtSourceTime(segmentStart+localMs,clipStart,motionClipDurationMs)
+                        val motionProgress=AutoMotionProfile.progressAtSourceTime(segmentStart+localMs,motionSceneStartMs,motionClipDurationMs)
                         val motion=AutoMotionProfile.evaluate(motionStyle,motionProgress,motionIntensity)
                         return Matrix().apply {
                             val reframeScale=if(toolSettings.optBoolean("edit.center_reframe",false))1.12f else 1f
