@@ -68,6 +68,24 @@ class ExportTempFileCleanupTest {
     }
 
     @Test
+    fun cleanupIsIdempotentAndLeavesFreshOwnedFilesInPlace() {
+        val directory = createTempDirectory("vcs-cleanup-repeat-test").toFile()
+        try {
+            val now = 300_000_000L
+            val fresh = java.io.File(directory, "silence-9000.wav.tmp").apply {
+                writeBytes(byteArrayOf(1))
+                setLastModified(now - 1_000L)
+            }
+            assertEquals(0, ExportTempFileCleanup.cleanup(directory, now))
+            assertTrue(fresh.exists())
+            assertEquals(0, ExportTempFileCleanup.cleanup(directory, now))
+            assertTrue(fresh.exists())
+        } finally {
+            directory.deleteRecursively()
+        }
+    }
+
+    @Test
     fun customAgeThresholdIsRespected() {
         assertFalse(ExportTempFileCleanup.isExpiredTransitionTail(
             "vcs-transition-tail-123.png", 9_500L, 10_000L, 1_000L
