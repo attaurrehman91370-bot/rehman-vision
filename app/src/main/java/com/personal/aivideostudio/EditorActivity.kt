@@ -1226,7 +1226,13 @@ class EditorActivity : Activity() {
     }
 
     private fun normalizeAudioTracks(rawUris: List<String>, label: String) {
-        if (audioNormalizationInProgress) { announce("Audio normalization is already running."); return }
+        if (!HeavyProcessingPolicy.mayStartAnotherOperation(
+                audioNormalizationInProgress, activeDenoiseTransformer != null, activeTransformer != null,
+                activeAutoMotion, activeAutoTransitions, backgroundRemovalInProgress
+            )) {
+            announce("Another media processing operation is already running.")
+            return
+        }
         val unique = rawUris.distinct()
         if (unique.isEmpty()) { announce("No audio clips are available to normalize."); return }
         audioNormalizationInProgress = true
@@ -1284,7 +1290,8 @@ class EditorActivity : Activity() {
 
     private fun denoiseImportedAudioForPreview(rawUri: String, isVoice: Boolean) {
         if (!HeavyProcessingPolicy.mayStartAnotherOperation(
-                activeDenoiseTransformer != null, activeTransformer != null, activeAutoMotion, activeAutoTransitions
+                activeDenoiseTransformer != null, activeTransformer != null, activeAutoMotion, activeAutoTransitions,
+                audioNormalizationInProgress, backgroundRemovalInProgress
             )) {
             announce("Another media processing operation is already running.")
             return
@@ -2048,7 +2055,8 @@ class EditorActivity : Activity() {
 
     private fun analyzeAndApplyAutoTransitions(regenerate: Boolean) {
         if (!HeavyProcessingPolicy.mayStartAnotherOperation(
-                activeAutoTransitions, activeAutoMotion, activeTransformer != null, activeDenoiseTransformer != null
+                activeAutoTransitions, activeAutoMotion, activeTransformer != null, activeDenoiseTransformer != null,
+                audioNormalizationInProgress, backgroundRemovalInProgress
             )) { announce("Another media processing operation is already running."); return }
         val mediaSnapshot = previewMediaUris.toList()
         if (mediaSnapshot.isEmpty()) {
@@ -2411,7 +2419,8 @@ class EditorActivity : Activity() {
 
     private fun analyzeAndApplyAutoMotion(regenerate: Boolean) {
         if (!HeavyProcessingPolicy.mayStartAnotherOperation(
-                activeAutoMotion, activeAutoTransitions, activeTransformer != null, activeDenoiseTransformer != null
+                activeAutoMotion, activeAutoTransitions, activeTransformer != null, activeDenoiseTransformer != null,
+                audioNormalizationInProgress, backgroundRemovalInProgress
             )) {
             announce("Another media processing operation is already running.")
             return
@@ -3551,7 +3560,8 @@ class EditorActivity : Activity() {
 
     private fun exportProject() {
         if (!HeavyProcessingPolicy.mayStartAnotherOperation(
-                activeTransformer != null, activeDenoiseTransformer != null, activeAutoMotion, activeAutoTransitions
+                activeTransformer != null, activeDenoiseTransformer != null, activeAutoMotion, activeAutoTransitions,
+                audioNormalizationInProgress, backgroundRemovalInProgress
             )) {
             announce("Another media processing operation is already running.")
             return
@@ -6065,6 +6075,10 @@ class EditorActivity : Activity() {
         denoiseProgressHandler.removeCallbacksAndMessages(null)
         denoiseDialog?.dismiss()
         denoiseDialog = null
+        normalizationDialog?.dismiss()
+        normalizationDialog = null
+        exportDialog?.dismiss()
+        exportDialog = null
         releaseClipAudioEffects()
         releaseSplitPreviewAudio()
         videoPlayer = null
@@ -6089,6 +6103,8 @@ class EditorActivity : Activity() {
         playbackHandler.removeCallbacksAndMessages(null)
         exportProgressHandler.removeCallbacksAndMessages(null)
         shakeAnimator?.cancel()
+        animationPreviewAnimator?.cancel()
+        animationPreviewAnimator = null
         stopSfxPreview()
         if (selfieSegmenterLazy.isInitialized()) runCatching { selfieSegmenter.close() }
         backgroundRemovedBitmap?.recycle()
