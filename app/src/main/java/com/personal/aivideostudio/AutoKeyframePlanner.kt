@@ -48,13 +48,13 @@ internal object AutoKeyframePlanner {
         maxFrames: Int = MAX_KEYFRAMES
     ): Plan {
         val duration = durationMs.coerceAtLeast(1L)
-        val ordered = samples.asSequence()
+        val candidates = samples.asSequence()
             .filter { it.timeMs in 0L..duration }
             .sortedBy { it.timeMs }
             .distinctBy { it.timeMs }
-            .take(MAX_SAMPLES)
             .toList()
-        if (ordered.isEmpty()) return Plan(emptySet(), emptyList())
+        if (candidates.isEmpty()) return Plan(emptySet(), emptyList())
+        val ordered = if (candidates.size > MAX_SAMPLES) evenlySample(candidates, MAX_SAMPLES) else candidates
         val timelineSamples = if (ordered.size == 1 && duration > 1L) {
             listOf(ordered.first().copy(timeMs = 0L), ordered.first().copy(timeMs = duration))
         } else ordered
