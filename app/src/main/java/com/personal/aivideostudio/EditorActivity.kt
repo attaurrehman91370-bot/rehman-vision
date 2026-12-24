@@ -5582,6 +5582,7 @@ class EditorActivity : Activity() {
             addPreviewOverlays()
             applyAspectRatio()
             applyTransform()
+            applyInterpolatedTransform()
         }
         if (autoplay && previewPlaying) playbackHandler.post(playbackTicker)
         return true
