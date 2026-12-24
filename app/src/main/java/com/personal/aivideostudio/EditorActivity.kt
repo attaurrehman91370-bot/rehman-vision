@@ -290,12 +290,11 @@ class EditorActivity : Activity() {
     private val previewClipIds = mutableListOf<String>()
     private fun clipStateKey(index: Int): String = ClipInstanceIdentity.key(previewClipIds.getOrNull(index).orEmpty().ifBlank { "missing-$index" })
     private fun migrateLegacyClipState() {
-        previewMediaUris.forEachIndexed { index, uri ->
-            val legacy = uri.toString(); val stable = clipStateKey(index)
-            if (!clipTrims.containsKey(stable)) clipTrims[legacy]?.let { clipTrims[stable] = it }
-            if (!clipSplits.containsKey(stable)) clipSplits[legacy]?.let { clipSplits[stable] = it.toMutableList() }
-        }
-        previewMediaUris.forEach { uri -> clipTrims.remove(uri.toString()); clipSplits.remove(uri.toString()) }
+        val uris = previewMediaUris.map { it.toString() }
+        val migratedTrims = ClipInstanceIdentity.migrateLegacyEntries(uris, previewClipIds, clipTrims)
+        val migratedSplits = ClipInstanceIdentity.migrateLegacyEntries(uris, previewClipIds, clipSplits)
+        clipTrims.clear(); clipTrims.putAll(migratedTrims)
+        clipSplits.clear(); clipSplits.putAll(migratedSplits)
     }
     private var savedMediaOrder: List<String> = emptyList()
     private var currentPreviewIndex = 0
