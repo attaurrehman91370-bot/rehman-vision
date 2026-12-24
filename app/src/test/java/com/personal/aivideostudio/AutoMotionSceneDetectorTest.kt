@@ -50,9 +50,11 @@ class AutoMotionSceneDetectorTest {
         val samples = listOf(
             AutoMotionSceneDetector.FrameSample(0L, dark),
             AutoMotionSceneDetector.FrameSample(1_000L, light),
-            AutoMotionSceneDetector.FrameSample(1_500L, dark),
-            AutoMotionSceneDetector.FrameSample(2_200L, light),
-            AutoMotionSceneDetector.FrameSample(3_500L, dark)
+            AutoMotionSceneDetector.FrameSample(1_500L, light),
+            AutoMotionSceneDetector.FrameSample(2_200L, dark),
+            AutoMotionSceneDetector.FrameSample(3_000L, dark),
+            AutoMotionSceneDetector.FrameSample(3_500L, light),
+            AutoMotionSceneDetector.FrameSample(4_500L, light)
         )
         assertEquals(
             listOf(1_000L, 2_200L, 3_500L),
