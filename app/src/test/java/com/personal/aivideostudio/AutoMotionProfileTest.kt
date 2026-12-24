@@ -1,5 +1,7 @@
 package com.personal.aivideostudio
 
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertTrue
@@ -225,5 +227,29 @@ class AutoMotionProfileTest {
     @Test(expected = IllegalArgumentException::class)
     fun sourceTimeProgressRejectsZeroDuration() {
         AutoMotionProfile.progressAtSourceTime(1_000L, 1_000L, 0L)
+    }
+
+    @Test
+    fun autoReframeDoesNotCropWhenNoSubjectWasDetected() {
+        assertNull(AutoReframeTracker.cropForSubject(null, 16f / 9f, 9f / 16f))
+        assertNull(AutoReframeTracker.at(emptyList(), 2_000L))
+    }
+
+    @Test
+    fun autoReframeCropsAroundDetectedSubjectAndClampsToEdges() {
+        val subject = AutoReframeTracker.Point(1_000L, 0.8f, 0.4f)
+        val crop = AutoReframeTracker.cropForSubject(subject, 16f / 9f, 9f / 16f)
+        assertNotNull(crop)
+        assertEquals(AutoReframeTracker.crop(0.8f, 0.4f, 16f / 9f, 9f / 16f), crop)
+
+        val left = AutoReframeTracker.cropForSubject(
+            AutoReframeTracker.Point(0L, 0f, 0.5f), 16f / 9f, 9f / 16f
+        )
+        val right = AutoReframeTracker.cropForSubject(
+            AutoReframeTracker.Point(0L, 1f, 0.5f), 16f / 9f, 9f / 16f
+        )
+        assertNotNull(left)
+        assertNotNull(right)
+        assertEquals(-right!!.translateX, left!!.translateX, 0.0001f)
     }
 }
