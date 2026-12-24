@@ -19,14 +19,21 @@ class AutoMotionProfileTest {
     @Test
     fun everyGeneratedMotionRemainsFiniteAndWithinSafeTransformBounds() {
         val checkpoints = listOf(0f, 0.1f, 0.25f, 0.5f, 0.75f, 0.9f, 1f)
+        val intensities = listOf(0f, 0.1f, 0.35f, 0.7f, 1f)
+        assertEquals(900, AutoMotionProfile.effects.size)
         AutoMotionProfile.effects.forEach { effect ->
             checkpoints.forEach { progress ->
-                val transform = AutoMotionProfile.evaluate(effect.id, progress, 1f)
-                assertTrue("Non-finite scale in ${effect.id}", transform.scale.isFinite())
-                assertTrue("Unsafe scale in ${effect.id}", transform.scale in 0.5f..1.5f)
-                assertTrue("Non-finite x in ${effect.id}", transform.x.isFinite())
-                assertTrue("Non-finite y in ${effect.id}", transform.y.isFinite())
-                assertTrue("Non-finite rotation in ${effect.id}", transform.rotation.isFinite())
+                intensities.forEach { intensity ->
+                    val transform = AutoMotionProfile.evaluate(effect.id, progress, intensity)
+                    assertTrue("Non-finite scale in ${effect.id}", transform.scale.isFinite())
+                    assertTrue("Unsafe scale in ${effect.id}", transform.scale in 0.5f..1.5f)
+                    assertTrue("Non-finite x in ${effect.id}", transform.x.isFinite())
+                    assertTrue("Unsafe x in ${effect.id}", transform.x in -0.25f..0.25f)
+                    assertTrue("Non-finite y in ${effect.id}", transform.y.isFinite())
+                    assertTrue("Unsafe y in ${effect.id}", transform.y in -0.25f..0.25f)
+                    assertTrue("Non-finite rotation in ${effect.id}", transform.rotation.isFinite())
+                    assertTrue("Unsafe rotation in ${effect.id}", transform.rotation in -5f..5f)
+                }
             }
         }
     }
