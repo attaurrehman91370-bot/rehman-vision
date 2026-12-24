@@ -104,6 +104,27 @@ class AutoKeyframePlannerTest {
         assertFalse(AutoKeyframePlanner.Property.OPACITY in plan.properties)
     }
 
+    @Test fun detectsFadeOutFromConsistentLuminanceFall() {
+        val plan = AutoKeyframePlanner.create(1000, listOf(
+            AutoKeyframePlanner.Sample(0, luminance = 0.52f),
+            AutoKeyframePlanner.Sample(300, luminance = 0.34f),
+            AutoKeyframePlanner.Sample(650, luminance = 0.17f),
+            AutoKeyframePlanner.Sample(1000, luminance = 0.03f)
+        ))
+        assertTrue(AutoKeyframePlanner.Property.OPACITY in plan.properties)
+        assertEquals(100, plan.frames.first().opacity)
+        assertEquals(0, plan.frames.last().opacity)
+    }
+
+    @Test fun silhouetteAxisWraparoundDoesNotInventLargeRotation() {
+        val plan = AutoKeyframePlanner.create(1000, listOf(
+            AutoKeyframePlanner.Sample(0, orientationDegrees = 89f),
+            AutoKeyframePlanner.Sample(500, orientationDegrees = -89f),
+            AutoKeyframePlanner.Sample(1000, orientationDegrees = 88f)
+        ))
+        assertFalse(AutoKeyframePlanner.Property.ROTATION in plan.properties)
+    }
+
     @Test fun generatedKeyframesRespectCallerFrameLimit() {
         val samples = (0..23).map { index ->
             AutoKeyframePlanner.Sample(
