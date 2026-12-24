@@ -1228,6 +1228,7 @@ class EditorActivity : Activity() {
     }
 
     private fun normalizeAudioTracks(rawUris: List<String>, label: String) {
+        if (!hasMemoryHeadroom("Audio normalization")) return
         if (!HeavyProcessingPolicy.mayStartAnotherOperation(
                 audioNormalizationInProgress, activeDenoiseTransformer != null, activeTransformer != null,
                 activeAutoMotion, activeAutoTransitions, backgroundRemovalInProgress, autoReframeThread != null
@@ -2059,6 +2060,7 @@ class EditorActivity : Activity() {
     }
 
     private fun analyzeAndApplyAutoTransitions(regenerate: Boolean) {
+        if (!hasMemoryHeadroom("Auto Transitions")) return
         if (!HeavyProcessingPolicy.mayStartAnotherOperation(
                 activeAutoTransitions, activeAutoMotion, activeTransformer != null, activeDenoiseTransformer != null,
                 audioNormalizationInProgress, backgroundRemovalInProgress, autoReframeThread != null
@@ -2424,6 +2426,7 @@ class EditorActivity : Activity() {
     }
 
     private fun analyzeAndApplyAutoMotion(regenerate: Boolean) {
+        if (!hasMemoryHeadroom("Auto Motion")) return
         if (!HeavyProcessingPolicy.mayStartAnotherOperation(
                 activeAutoMotion, activeAutoTransitions, activeTransformer != null, activeDenoiseTransformer != null,
                 audioNormalizationInProgress, backgroundRemovalInProgress, autoReframeThread != null
@@ -3604,6 +3607,7 @@ class EditorActivity : Activity() {
     }
 
     private fun exportProject() {
+        if (!hasMemoryHeadroom("Video export")) return
         if (!HeavyProcessingPolicy.mayStartAnotherOperation(
                 activeTransformer != null, activeDenoiseTransformer != null, activeAutoMotion, activeAutoTransitions,
                 audioNormalizationInProgress, backgroundRemovalInProgress, autoReframeThread != null
@@ -5857,6 +5861,7 @@ class EditorActivity : Activity() {
     }
 
     private fun runAutoReframe() {
+        if (!hasMemoryHeadroom("Auto Reframe")) return
         if (!HeavyProcessingPolicy.mayStartAnotherOperation(
                 autoReframeThread != null, activeDenoiseTransformer != null, activeTransformer != null,
                 activeAutoMotion, activeAutoTransitions, audioNormalizationInProgress, backgroundRemovalInProgress
