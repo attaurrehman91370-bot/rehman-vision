@@ -2541,9 +2541,19 @@ class EditorActivity : Activity() {
                         return@Thread
                     }
             } else null
+            val existingMotionMap = JSONObject(toolSettings.optJSONObject("edit.auto_motion_segments")?.toString() ?: "{}")
             val generated = JSONObject()
+            // Manual profiles survive both Apply and Regenerate. Only old auto-generated
+            // profiles are replaced by the newly analyzed scene map.
+            existingMotionMap.keys().forEach { key ->
+                val existing = existingMotionMap.optJSONObject(key) ?: return@forEach
+                if (existing.optString("source") != "auto") {
+                    generated.put(key, JSONObject(existing.toString()))
+                }
+            }
             val categoryCounts = mutableMapOf<String, Int>()
             var processedClips = 0
+            var processedScenes = 0
             try {
                 mediaSnapshot.forEachIndexed { mediaIndex, uri ->
                     if (!editorAsyncGuard.isCurrent(asyncToken)) return@Thread
@@ -2562,35 +2572,56 @@ class EditorActivity : Activity() {
                     }.getOrElse { throw IllegalStateException("Auto Motion could not detect scenes in clip ${mediaIndex + 1}.", it) }
                     else emptyList<Long>() to 1
                     if (!editorAsyncGuard.isCurrent(asyncToken)) throw InterruptedException("Auto Motion cancelled")
-                    val labels = if (visualLabeler != null) runCatching {
-                        autoMotionImageLabels(visualLabeler, uri, isVideo, startMs + clipDuration / 2L)
-                    }.getOrElse { throw IllegalStateException("Smart Auto Motion could not analyze clip ${mediaIndex + 1}.", it) } else emptyList()
-                    val visualMatch = if (categoryId == "auto") AutoMotionVisualClassifier.recommend(labels)
-                        else AutoMotionVisualClassifier.Match(categoryId, 0f, emptyList())
-                    val selectedCategory = if (categoryId == "auto") visualMatch.categoryId else categoryId
-                    categoryCounts[selectedCategory] = (categoryCounts[selectedCategory] ?: 0) + 1
-                    val acceptedVisualLabels = labels.filter { it.confidence.isFinite() && it.confidence >= 0.25f }
-                    val visualLuminanceSignal = if (categoryId == "auto") visualMatch.confidence else 0.20f
-                    val visualColorSignal = if (categoryId == "auto" && acceptedVisualLabels.isNotEmpty()) {
-                        acceptedVisualLabels.map { it.confidence.coerceIn(0f, 1f) }.average().toFloat()
-                    } else 0.20f
-                    val effect = AutoMotionProfile.recommendEffect(
-                        selectedCategory, clipDuration, visualLuminanceSignal, visualColorSignal,
-                        mediaIndex + if (regenerate) 11 else 0
-                    )
-                    generated.put(segmentTransitionKey(mediaIndex, startMs), JSONObject()
-                        .put("style", effect.id)
-                        .put("effectName", effect.name)
-                        .put("category", selectedCategory)
-                        .put("visualConfidence", visualMatch.confidence.toDouble())
-                        .put("visualEvidence", JSONArray(visualMatch.evidence))
-                        .put("target", "Clip")
-                        .put("clipIndex", mediaIndex)
-                        .put("intensity", intensity)
-                        .put("source", "auto")
-                        .put("clipDurationMs", clipDuration)
-                        .put("sceneBoundariesMs", JSONArray(sceneAnalysis.first))
-                        .put("sceneSampleCount", sceneAnalysis.second))
+                    val scenes = AutoMotionProfile.sceneRanges(startMs, endMs, sceneAnalysis.first)
+                    if (scenes.isEmpty()) throw IllegalStateException("Auto Motion found no valid scenes in clip ${mediaIndex + 1}.")
+                    scenes.forEachIndexed { sceneIndex, scene ->
+                        if (!editorAsyncGuard.isCurrent(asyncToken)) throw InterruptedException("Auto Motion cancelled")
+                        val sceneMidpoint = scene.startMs + scene.durationMs / 2L
+                        val labels = if (visualLabeler != null) runCatching {
+                            autoMotionImageLabels(visualLabeler, uri, isVideo, sceneMidpoint)
+                        }.getOrElse {
+                            throw IllegalStateException(
+                                "Smart Auto Motion could not analyze scene ${sceneIndex + 1} in clip ${mediaIndex + 1}.", it
+                            )
+                        } else emptyList()
+                        val visualMatch = if (categoryId == "auto") AutoMotionVisualClassifier.recommend(labels)
+                            else AutoMotionVisualClassifier.Match(categoryId, 0f, emptyList())
+                        val selectedCategory = if (categoryId == "auto") visualMatch.categoryId else categoryId
+                        categoryCounts[selectedCategory] = (categoryCounts[selectedCategory] ?: 0) + 1
+                        val acceptedVisualLabels = labels.filter { it.confidence.isFinite() && it.confidence >= 0.25f }
+                        val visualLuminanceSignal = if (categoryId == "auto") visualMatch.confidence else 0.20f
+                        val visualColorSignal = if (categoryId == "auto" && acceptedVisualLabels.isNotEmpty()) {
+                            acceptedVisualLabels.map { it.confidence.coerceIn(0f, 1f) }.average().toFloat()
+                        } else 0.20f
+                        val effect = AutoMotionProfile.recommendEffect(
+                            selectedCategory, scene.durationMs, visualLuminanceSignal, visualColorSignal,
+                            mediaIndex * 81 + sceneIndex + if (regenerate) 11 else 0
+                        )
+                        val sceneKey = segmentTransitionKey(mediaIndex, scene.startMs)
+                        val manualOverride = existingMotionMap.optJSONObject(sceneKey)
+                            ?.takeIf { it.optString("source") != "auto" }
+                        if (manualOverride != null) {
+                            generated.put(sceneKey, JSONObject(manualOverride.toString()))
+                        } else {
+                            generated.put(sceneKey, JSONObject()
+                                .put("style", effect.id)
+                                .put("effectName", effect.name)
+                                .put("category", selectedCategory)
+                                .put("visualConfidence", visualMatch.confidence.toDouble())
+                                .put("visualEvidence", JSONArray(visualMatch.evidence))
+                                .put("target", "Scene")
+                                .put("clipIndex", mediaIndex)
+                                .put("sceneIndex", sceneIndex)
+                                .put("sceneStartMs", scene.startMs)
+                                .put("sceneEndMs", scene.endMs)
+                                .put("intensity", intensity)
+                                .put("source", "auto")
+                                .put("clipDurationMs", scene.durationMs)
+                                .put("sceneBoundariesMs", JSONArray(sceneAnalysis.first))
+                                .put("sceneSampleCount", sceneAnalysis.second))
+                        }
+                        processedScenes++
+                    }
                     processedClips++
                     val overall = (((mediaIndex + 1f) / mediaSnapshot.size) * 95f).toInt().coerceIn(0, 95)
                     runOnUiThread {
@@ -2631,7 +2662,7 @@ class EditorActivity : Activity() {
                 toolSettings.put("edit.auto_motion_segments", generated)
                 saveDraft()
                 val summary = categoryCounts.entries.sortedByDescending { it.value }.joinToString { (name, count) -> "$name: $count" }
-                announce((if (categoryId == "auto") "Smart Auto Motion" else categoryId) + " applied to " + processedClips + " clips. " + summary)
+                announce((if (categoryId == "auto") "Smart Auto Motion" else categoryId) + " applied to " + processedScenes + " scenes across " + processedClips + " clips. " + summary)
                 fxMode = "Auto Motion"; openTool("FX")
             }
         }.start()
