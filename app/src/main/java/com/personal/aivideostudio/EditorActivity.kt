@@ -2134,8 +2134,8 @@ class EditorActivity : Activity() {
             }
             val raw = uri.toString()
             if ((resolvedMediaMimeType(uri) ?: "").startsWith("video/")) {
-                val duration = mediaDurationMs(uri).toLong().coerceAtLeast(1L)
-                val trim = clipTrimFor(index, duration)
+                val duration = runCatching { mediaDurationMs(uri).toLong() }.getOrDefault(1L).coerceAtLeast(1L)
+                val trim = runCatching { clipTrimFor(index, duration) }.getOrElse { ClipTrim(0, duration.coerceAtMost(Int.MAX_VALUE.toLong()).toInt()) }
                 clipSplits[clipStateKey(index)].orEmpty().filter { it > trim.startMs && it < trim.endMs }.distinct().sorted().forEach { splitMs ->
                     val key = segmentTransitionKey(index, splitMs)
                     val splitTimeMs = splitMs.toLong()
@@ -2257,6 +2257,15 @@ class EditorActivity : Activity() {
                     saveDraft()
                     announce("Auto Transitions complete. ${tasks.size} clip and split boundaries processed. Manual choices and duration settings were preserved.")
                     openTool("Auto Transitions")
+                }
+            } catch (error: OutOfMemoryError) {
+                runOnUiThread {
+                    if (!editorAsyncGuard.isCurrent(asyncToken) || isFinishing || isDestroyed) return@runOnUiThread
+                    activeAutoTransitions = false
+                    if (progress.isShowing) progress.dismiss()
+                    autoTransitionsDialog = null
+                    System.gc()
+                    announce("Auto Transitions stopped because the device ran low on memory. Existing transition settings were preserved.")
                 }
             } catch (error: Exception) {
                 runOnUiThread {
