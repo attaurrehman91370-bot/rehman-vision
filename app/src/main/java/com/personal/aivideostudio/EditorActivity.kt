@@ -1620,17 +1620,18 @@ class EditorActivity : Activity() {
     private fun syncAudioPlayer(player: MediaPlayer?, startOffsetMs: Long, isVoice: Boolean) {
         if (player == null) return
         runCatching {
-            val localPosition = playhead - startOffsetMs
-            if (!previewPlaying || localPosition < 0L) {
+            val duration = player.duration.coerceAtLeast(0).toLong()
+            val position = IndependentAudioTimelinePolicy.positionAt(
+                playhead.coerceAtLeast(0L),
+                startOffsetMs.coerceAtLeast(0L),
+                duration,
+                player.isLooping
+            )
+            if (!previewPlaying || !position.active) {
                 if (player.isPlaying) player.pause()
                 return
             }
-            val duration = player.duration.coerceAtLeast(0)
-            val targetPosition = if (player.isLooping && duration > 0) (localPosition % duration).toInt() else localPosition.coerceAtMost(Int.MAX_VALUE.toLong()).toInt()
-            if (!player.isLooping && duration > 0 && targetPosition >= duration) {
-                if (player.isPlaying) player.pause()
-                return
-            }
+            val targetPosition = position.sourcePositionMs.coerceAtMost(Int.MAX_VALUE.toLong()).toInt()
             if (!player.isPlaying) {
                 player.seekTo(targetPosition)
                 player.start()
@@ -4690,10 +4691,15 @@ class EditorActivity : Activity() {
         fun seek(player: MediaPlayer?, startOffset: Long) {
             if (player == null) return
             runCatching {
-                val local = (playhead - startOffset).coerceAtLeast(0L)
-                val duration = player.duration.coerceAtLeast(0)
-                val position = if (player.isLooping && duration > 0) (local % duration).toInt() else local.coerceAtMost(Int.MAX_VALUE.toLong()).toInt()
-                if (duration <= 0 || position < duration) player.seekTo(position)
+                val position = IndependentAudioTimelinePolicy.positionAt(
+                    playhead.coerceAtLeast(0L),
+                    startOffset.coerceAtLeast(0L),
+                    player.duration.coerceAtLeast(0).toLong(),
+                    player.isLooping
+                )
+                if (position.active || player.duration <= 0) {
+                    player.seekTo(position.sourcePositionMs.coerceAtMost(Int.MAX_VALUE.toLong()).toInt())
+                }
             }
         }
         seek(audioPlayer, audioStartMs)
