@@ -5,6 +5,7 @@ package com.personal.aivideostudio
  * The outgoing decoder reaches the split point at the end of the overlap;
  * the incoming decoder starts at the split point and advances by one overlap.
  */
+@androidx.media3.common.util.UnstableApi
 internal object TransitionPreviewPlanner {
     data class Overlap(
         val durationMs: Long,
