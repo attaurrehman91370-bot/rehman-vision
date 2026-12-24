@@ -1291,7 +1291,7 @@ class EditorActivity : Activity() {
     private fun denoiseImportedAudioForPreview(rawUri: String, isVoice: Boolean) {
         if (!HeavyProcessingPolicy.mayStartAnotherOperation(
                 activeDenoiseTransformer != null, activeTransformer != null, activeAutoMotion, activeAutoTransitions,
-                audioNormalizationInProgress, backgroundRemovalInProgress
+                audioNormalizationInProgress, backgroundRemovalInProgress, autoReframeThread != null
             )) {
             announce("Another media processing operation is already running.")
             return
@@ -2056,7 +2056,7 @@ class EditorActivity : Activity() {
     private fun analyzeAndApplyAutoTransitions(regenerate: Boolean) {
         if (!HeavyProcessingPolicy.mayStartAnotherOperation(
                 activeAutoTransitions, activeAutoMotion, activeTransformer != null, activeDenoiseTransformer != null,
-                audioNormalizationInProgress, backgroundRemovalInProgress
+                audioNormalizationInProgress, backgroundRemovalInProgress, autoReframeThread != null
             )) { announce("Another media processing operation is already running."); return }
         val mediaSnapshot = previewMediaUris.toList()
         if (mediaSnapshot.isEmpty()) {
@@ -2420,7 +2420,7 @@ class EditorActivity : Activity() {
     private fun analyzeAndApplyAutoMotion(regenerate: Boolean) {
         if (!HeavyProcessingPolicy.mayStartAnotherOperation(
                 activeAutoMotion, activeAutoTransitions, activeTransformer != null, activeDenoiseTransformer != null,
-                audioNormalizationInProgress, backgroundRemovalInProgress
+                audioNormalizationInProgress, backgroundRemovalInProgress, autoReframeThread != null
             )) {
             announce("Another media processing operation is already running.")
             return
@@ -3222,12 +3222,18 @@ class EditorActivity : Activity() {
     private fun ensureBackgroundRemoved(rawUri: String) {
         if (backgroundRemovalUri == rawUri && backgroundRemovedBitmap != null) return
         if (backgroundRemovalInProgress) return
+        if (!HeavyProcessingPolicy.mayStartAnotherOperation(
+                activeDenoiseTransformer != null, activeTransformer != null, activeAutoMotion, activeAutoTransitions,
+                audioNormalizationInProgress, autoReframeThread != null
+            )) {
+            announce("Another media processing operation is already running.")
+            pendingExportAfterBackgroundRemoval = false
+            return
+        }
         backgroundRemovalInProgress = true
         announce("AI background removal started")
         val source = runCatching {
-            contentResolver.openInputStream(Uri.parse(rawUri))?.use { stream ->
-                BitmapFactory.decodeStream(stream, null, BitmapFactory.Options().apply { inSampleSize = 2 })
-            }
+            decodeBitmapBounded(Uri.parse(rawUri), 1024)
         }.getOrNull()
         if (source == null) {
             backgroundRemovalInProgress = false
@@ -3561,7 +3567,7 @@ class EditorActivity : Activity() {
     private fun exportProject() {
         if (!HeavyProcessingPolicy.mayStartAnotherOperation(
                 activeTransformer != null, activeDenoiseTransformer != null, activeAutoMotion, activeAutoTransitions,
-                audioNormalizationInProgress, backgroundRemovalInProgress
+                audioNormalizationInProgress, backgroundRemovalInProgress, autoReframeThread != null
             )) {
             announce("Another media processing operation is already running.")
             return
@@ -5811,7 +5817,13 @@ class EditorActivity : Activity() {
     }
 
     private fun runAutoReframe() {
-        if (autoReframeThread != null) { announce("Auto Reframe analysis is already running."); return }
+        if (!HeavyProcessingPolicy.mayStartAnotherOperation(
+                autoReframeThread != null, activeDenoiseTransformer != null, activeTransformer != null,
+                activeAutoMotion, activeAutoTransitions, audioNormalizationInProgress, backgroundRemovalInProgress
+            )) {
+            announce("Another media processing operation is already running.")
+            return
+        }
         if (previewMediaUris.isEmpty()) { announce("Import clips before running Auto Reframe."); return }
         val clips = previewMediaUris.toList()
         val dialog = ProgressDialog(this).apply {
