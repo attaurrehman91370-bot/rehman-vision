@@ -95,7 +95,7 @@ internal object AutoKeyframePlanner {
             }
             Transform(
                 timeMs = sample.timeMs.coerceIn(0L, duration),
-                zoom = if (Property.SCALE in properties) (base.zoom * (if (ordered.size == 1 || sizeValues.isEmpty()) gentleImageZoom else subjectScale)).toInt().coerceIn(10, 500) else base.zoom,
+                zoom = if (Property.SCALE in properties) (base.zoom * (if (ordered.size == 1 || sizeValues.isEmpty() || sizeVariation < SCALE_THRESHOLD) gentleImageZoom else subjectScale)).toInt().coerceIn(10, 500) else base.zoom,
                 x = if (Property.POSITION in properties) (base.x + relativeX * 40f).toInt().coerceIn(-100, 100) else base.x,
                 y = if (Property.POSITION in properties) (base.y + relativeY * 40f).toInt().coerceIn(-100, 100) else base.y,
                 rotation = if (Property.ROTATION in properties) (base.rotation + rotationOffset).toInt().coerceIn(-180, 180) else base.rotation,
