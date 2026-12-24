@@ -4056,7 +4056,8 @@ class EditorActivity : Activity() {
                         evenWidth,
                         evenHeight,
                         minimumContinuousAudioEndMs,
-                        expectRenderedAudio
+                        expectRenderedAudio,
+                        TransitionTimelinePlanner.transitionBoundarySampleTimesMs(transitionPlan.transitions)
                     )
                     runOnUiThread {
                         if (verificationFailure != null) {
@@ -4168,7 +4169,8 @@ class EditorActivity : Activity() {
         expectedVideoWidth: Int,
         expectedVideoHeight: Int,
         minimumAudioDurationMs: Long,
-        expectAudioTrack: Boolean
+        expectAudioTrack: Boolean,
+        transitionBoundarySampleTimesMs: List<Long> = emptyList()
     ): String? {
         if (!file.exists() || file.length() <= 0L) return "The rendered MP4 is missing or empty."
         val extractor = MediaExtractor()
@@ -4220,11 +4222,14 @@ class EditorActivity : Activity() {
                     return "The continuous embedded audio ends too early. Expected at least ${minimumAudioDurationMs} ms, found ${actualAudioDurationMs} ms."
                 }
             }
-            val sampleTimesUs = listOf(
-                0L,
-                (actualVideoDurationMs / 2L) * 1_000L,
-                ((actualVideoDurationMs - 100L).coerceAtLeast(0L)) * 1_000L
-            ).distinct()
+            val lastValidFrameTimeMs = (actualVideoDurationMs - 1L).coerceAtLeast(0L)
+            val sampleTimesUs = (
+                listOf(
+                    0L,
+                    actualVideoDurationMs / 2L,
+                    (actualVideoDurationMs - 100L).coerceAtLeast(0L)
+                ) + transitionBoundarySampleTimesMs.map { it.coerceIn(0L, lastValidFrameTimeMs) }
+            ).distinct().sorted().map { it * 1_000L }
             for (timeUs in sampleTimesUs) {
                 val frame = retriever.getFrameAtTime(timeUs, MediaMetadataRetriever.OPTION_CLOSEST_SYNC)
                     ?: return "A representative rendered video frame could not be decoded at ${timeUs / 1_000L} ms."
