@@ -34,4 +34,24 @@ internal object ClipInstanceIdentity {
             idsByUri[uri]?.pollFirst() ?: newId()
         }
     }
+    /**
+     * Migrate legacy URI-keyed state to one independent entry per clip occurrence.
+     * Existing stable entries win; legacy data is copied only where no stable
+     * value exists, then the ambiguous URI key is removed.
+     */
+    fun <T> migrateLegacyEntries(
+        uris: List<String>,
+        ids: List<String>,
+        entries: Map<String, T>
+    ): Map<String, T> {
+        val migrated = entries.toMutableMap()
+        uris.forEachIndexed { index, uri ->
+            val id = ids.getOrNull(index)?.takeIf { it.isNotBlank() } ?: return@forEachIndexed
+            val key = key(id)
+            if (!migrated.containsKey(key)) entries[uri]?.let { migrated[key] = it }
+        }
+        uris.distinct().forEach { migrated.remove(it) }
+        return migrated
+    }
+
 }
