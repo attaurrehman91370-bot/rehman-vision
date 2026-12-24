@@ -3629,6 +3629,7 @@ class EditorActivity : Activity() {
         } else null
         val videoItems = mutableListOf<EditedMediaItem>()
         val transitionVideoSources = mutableListOf<TransitionVideoCompositionFactory.SourceSegment>()
+        var skippedEmbeddedVideoSilenceRemoval = false
         // Split source videos get a dedicated audio-only sequence. This reads the
         // original compressed audio samples directly, avoiding an intermediate
         // lossy transcode or changes to the user's separate Music/Voiceover tracks.
@@ -3844,7 +3845,13 @@ class EditorActivity : Activity() {
                 val speedCurveName = toolSettings.optString("speed.speed_curve", "None")
                 val segmentAudioEffects = mutableListOf<AudioProcessor>()
                 if (isVideo && hasSourceAudio && !audioMuted) {
-                    if (silenceRemovalEnabled(raw)) segmentAudioEffects.add(SilenceRemovalAudioProcessor(silenceKeepDurationMs(raw)))
+                    if (silenceRemovalEnabled(raw)) {
+                        // Removing PCM frames from audio embedded in a video changes its
+                        // clock without removing matching video frames. Keep A/V sync by
+                        // skipping this effect for embedded video audio; independent
+                        // Music/Voiceover tracks can still use Silence Remover.
+                        skippedEmbeddedVideoSilenceRemoval = true
+                    }
                     val clipGain = (toolSettings.optInt("audio.clip_volume",100) / 100f * audioNormalizationGain(raw)).coerceIn(0f,2f)
                     val clipChannelGain = ChannelMixingAudioProcessor().apply {
                         putChannelMixingMatrix(ChannelMixingMatrix.createForConstantGain(1,1).scaleBy(clipGain))
@@ -3895,6 +3902,9 @@ class EditorActivity : Activity() {
                 videoItems.add(item)
             }
             sequenceOffsetMs += if (isVideo) TransitionSpeedTimeline.outputDurationMs(clipStart, clipEnd, playbackSpeed, toolSettings.optString("speed.speed_curve", "None")) else TransitionTimelinePlanner.imageOutputDurationMs(clipEnd - clipStart, playbackSpeed)
+        }
+        if (skippedEmbeddedVideoSilenceRemoval) {
+            announce("Silence Remover was skipped on embedded video audio to keep the original video and audio synchronized. Use it on separate Music or Voiceover tracks.")
         }
         if (videoItems.isEmpty()) {
             Toast.makeText(this, "No valid clips are available for export.", Toast.LENGTH_LONG).show()
