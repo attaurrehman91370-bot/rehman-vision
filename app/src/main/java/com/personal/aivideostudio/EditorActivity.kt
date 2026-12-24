@@ -651,7 +651,7 @@ class EditorActivity : Activity() {
         val activeSplitCount = if (splitTargetAudio) {
             val rawAudio = if (audioTargetTrack == "SFX/Voiceover") voiceUri else audioUri
             rawAudio?.let { clipSplits["audio:" + it]?.size } ?: 0
-        } else previewMediaUris.getOrNull(currentPreviewIndex)?.toString()?.let { clipSplits[it]?.size } ?: splitMarkers.size
+        } else if (currentPreviewIndex in previewMediaUris.indices) clipSplits[clipStateKey(currentPreviewIndex)]?.size ?: splitMarkers.size else splitMarkers.size
         addView(label("Keyframes: ${frames.size}   Splits: $activeSplitCount   Playhead: ${clock(playhead)}", 11, Color.LTGRAY), lp(-1, dp(25)))
     }
     private fun toolbar() = HorizontalScrollView(this).apply {
@@ -883,11 +883,11 @@ class EditorActivity : Activity() {
                     panel.addView(label("Selected clip "+(currentPreviewIndex+1)+" · Source position: "+clock(localPosition)+" · Range: "+clock(trim.startMs.toLong())+"–"+clock(trim.endMs.toLong()),12,Color.WHITE))
                     if(!isVideo||raw==null)panel.addView(label("Select a video clip to use split controls. Images can still be trimmed or duplicated.",12,Color.LTGRAY))
                     else{
-                        panel.addView(button("Split at Playhead","Cut selected clip at playhead"){addVideoSplitAt(raw,localPosition)},lp(-1,dp(44)))
+                        panel.addView(button("Split at Playhead","Cut selected clip at playhead"){addVideoSplitAt(currentPreviewIndex,localPosition)},lp(-1,dp(44)))
                         panel.addView(button("Precise Split","Enter exact source time in seconds"){
                             showSplitNumberDialog("Precise Split · seconds","Example: 12.5",""+(localPosition/1000.0),false){v->
                                 val ms=runCatching{(v.toDouble()*1000.0).toLong()}.getOrNull()
-                                if(ms==null)announce("Enter a valid time in seconds.")else addVideoSplitAt(raw,ms)
+                                if(ms==null)announce("Enter a valid time in seconds.")else addVideoSplitAt(currentPreviewIndex,ms)
                             }
                         },lp(-1,dp(44)))
                         panel.addView(button("Split into Multiple Parts","Divide selected clip into equal parts"){
@@ -905,8 +905,8 @@ class EditorActivity : Activity() {
                         },lp(-1,dp(44)))
                         panel.addView(button("Split All Video Clips","Split every video at the same relative position"){splitVideoClipBatch(previewMediaUris.indices.filter{(resolvedMediaMimeType(previewMediaUris[it])?:"").startsWith("video/")},currentPreviewIndex)},lp(-1,dp(44)))
                         panel.addView(button("Batch Split · Choose Clips","Choose video clips to split"){showBatchSplitDialog(currentPreviewIndex)},lp(-1,dp(44)))
-                        panel.addView(button("Split and Delete Left Part","Keep only the portion right of playhead"){trimSelectedSide(raw,localPosition,true)},lp(-1,dp(44)))
-                        panel.addView(button("Split and Delete Right Part","Keep only the portion left of playhead"){trimSelectedSide(raw,localPosition,false)},lp(-1,dp(44)))
+                        panel.addView(button("Split and Delete Left Part","Keep only the portion right of playhead"){trimSelectedSide(currentPreviewIndex,localPosition,true)},lp(-1,dp(44)))
+                        panel.addView(button("Split and Delete Right Part","Keep only the portion left of playhead"){trimSelectedSide(currentPreviewIndex,localPosition,false)},lp(-1,dp(44)))
                         panel.addView(button("Close Gaps","Remove empty timeline gaps"){
                             announce("Clips are already arranged consecutively. The export sequence contains no empty gaps.")
                         },lp(-1,dp(44)))
@@ -1123,8 +1123,8 @@ class EditorActivity : Activity() {
             "adjust.vignette" -> { if((value as? Int ?: 0)>0)fxPreset="Vignette" else if(fxPreset=="Vignette")fxPreset="None" }
             "adjust.fade" -> { if((value as? Int ?: 0)>0)fxPreset="Fade" else if(fxPreset=="Fade")fxPreset="None" }
             "edit.transform" -> applyClipTransform(value as? String ?: "None")
-            "edit.trim_start" -> {trimStartMs=(value as? Int ?: trimStartMs).coerceIn(0,(trimEndMs-100).coerceAtLeast(0));previewMediaUris.getOrNull(currentPreviewIndex)?.toString()?.let{clipTrims[it]=ClipTrim(trimStartMs,trimEndMs)};currentPreviewSourceStartMs=trimStartMs.toLong();videoView?.seekTo(trimStartMs)}
-            "edit.trim_end" -> {trimEndMs=(value as? Int ?: trimEndMs).coerceAtLeast(trimStartMs+100);previewMediaUris.getOrNull(currentPreviewIndex)?.toString()?.let{clipTrims[it]=ClipTrim(trimStartMs,trimEndMs)};currentPreviewSourceEndMs=trimEndMs.toLong();if((videoView?.currentPosition?:0)>=trimEndMs)videoView?.seekTo((trimEndMs-1).coerceAtLeast(trimStartMs))}
+            "edit.trim_start" -> {trimStartMs=(value as? Int ?: trimStartMs).coerceIn(0,(trimEndMs-100).coerceAtLeast(0));if(currentPreviewIndex in previewMediaUris.indices)clipTrims[clipStateKey(currentPreviewIndex)]=ClipTrim(trimStartMs,trimEndMs);currentPreviewSourceStartMs=trimStartMs.toLong();videoView?.seekTo(trimStartMs)}
+            "edit.trim_end" -> {trimEndMs=(value as? Int ?: trimEndMs).coerceAtLeast(trimStartMs+100);if(currentPreviewIndex in previewMediaUris.indices)clipTrims[clipStateKey(currentPreviewIndex)]=ClipTrim(trimStartMs,trimEndMs);currentPreviewSourceEndMs=trimEndMs.toLong();if((videoView?.currentPosition?:0)>=trimEndMs)videoView?.seekTo((trimEndMs-1).coerceAtLeast(trimStartMs))}
             "edit.crop" -> { imagePreviewView?.scaleType=when(value as? String){"Fill"->ImageView.ScaleType.CENTER_CROP;"Center"->ImageView.ScaleType.CENTER;else->ImageView.ScaleType.FIT_CENTER} }
             else -> if (key.startsWith("video.audio.")) applyClipAudioEffects(videoPlayer)
         }
@@ -1790,7 +1790,7 @@ class EditorActivity : Activity() {
             if (isVideo) {
                 val duration = mediaDurationMs(uri).toLong().coerceAtLeast(1L)
                 val trim = clipTrimFor(mediaIndex, duration)
-                clipSplits[raw].orEmpty().filter { it > trim.startMs && it < trim.endMs }.distinct().sorted().forEach { splitMs ->
+                clipSplits[clipStateKey(index)].orEmpty().filter { it > trim.startMs && it < trim.endMs }.distinct().sorted().forEach { splitMs ->
                     val key = segmentTransitionKey(mediaIndex, splitMs)
                     val current = AutoTransitionSuggestion.normalize(transitions.optJSONObject(key)?.optString("name", "Fade"))
                     panel.addView(label("Clip ${mediaIndex + 1} split at ${clock(splitMs)} · $current", 12, Color.WHITE), lp(-1, dp(28)))
@@ -1909,7 +1909,7 @@ class EditorActivity : Activity() {
         }
         if (!type.startsWith("video/")) return null
         val duration = mediaDurationMs(uri).toLong().coerceAtLeast(1L)
-        val trim = clipTrims[raw]
+        val trim = clipTrims[clipStateKey(mediaIndex)]
         val startMs = (trim?.startMs?.toLong() ?: 0L).coerceAtLeast(0L)
         val endMs = (trim?.endMs?.toLong()?.takeIf { it > startMs } ?: duration).coerceAtMost(duration)
         val frameMs = atTimeMs?.coerceIn(startMs, (endMs - 1L).coerceAtLeast(startMs)) ?: if (atEnd) (endMs - 120L).coerceAtLeast(startMs) else (startMs + 120L).coerceAtMost(endMs - 1L)
@@ -2005,7 +2005,7 @@ class EditorActivity : Activity() {
             if ((resolvedMediaMimeType(uri) ?: "").startsWith("video/")) {
                 val duration = mediaDurationMs(uri).toLong().coerceAtLeast(1L)
                 val trim = clipTrimFor(index, duration)
-                clipSplits[raw].orEmpty().filter { it > trim.startMs && it < trim.endMs }.distinct().sorted().forEach { splitMs ->
+                clipSplits[clipStateKey(index)].orEmpty().filter { it > trim.startMs && it < trim.endMs }.distinct().sorted().forEach { splitMs ->
                     val key = segmentTransitionKey(index, splitMs)
                     val splitTimeMs = splitMs.toLong()
                     tasks.add(BoundaryTask(key, "Clip ${index + 1} split at ${clock(splitMs)}", uri, uri,
@@ -2341,7 +2341,7 @@ class EditorActivity : Activity() {
                     val raw = uri.toString()
                     val isVideo = (resolvedMediaMimeType(uri) ?: "").startsWith("video/")
                     val duration = mediaDurationMs(uri).toLong().let { if (isVideo) it.coerceAtLeast(1L) else it.coerceAtLeast(1000L) }
-                    val trim = clipTrims[raw]
+                    val trim = clipTrims[clipStateKey(mediaIndex)]
                     val isFirstVideo = mediaIndex == mediaSnapshot.indexOfFirst { (resolvedMediaMimeType(it) ?: "").startsWith("video/") }
                     val startMs = (trim?.startMs?.toLong() ?: if (isFirstVideo) trimStartMs.toLong() else 0L).coerceAtLeast(0L)
                     val selectedEnd = trim?.endMs?.toLong()?.takeIf { it > startMs }
@@ -2780,10 +2780,10 @@ class EditorActivity : Activity() {
         AlertDialog.Builder(this).setTitle(title).setView(field).setNegativeButton("Cancel",null).setPositiveButton("Continue"){_,_->onValue(field.text.toString().trim())}.show()
     }
 
-    private fun addVideoSplitAt(raw:String,sourcePositionMs:Long){
-        val index=previewMediaUris.indexOfFirst{it.toString()==raw}
-        if(index<0){announce("Select a video clip first.");return}
-        val duration=mediaDurationMs(Uri.parse(raw)).coerceAtLeast(1L)
+    private fun addVideoSplitAt(index:Int,sourcePositionMs:Long){
+        if(index !in previewMediaUris.indices){announce("Select a video clip first.");return}
+        val uri=previewMediaUris[index]
+        val duration=mediaDurationMs(uri).coerceAtLeast(1L)
         val range=clipTrimFor(index,duration)
         val point=sourcePositionMs.coerceIn(range.startMs.toLong(),range.endMs.toLong())
         if(point-range.startMs<100L||range.endMs-point<100L){announce("Move the split at least 0.1 seconds inside the clip.");return}
@@ -2817,9 +2817,9 @@ class EditorActivity : Activity() {
             .setNegativeButton("Cancel",null).setPositiveButton("Split selected"){_,_->splitVideoClipBatch(indices.filterIndexed{i,_->checked[i]},referenceIndex)}.show()
     }
 
-    private fun trimSelectedSide(raw:String,sourcePositionMs:Long,keepRight:Boolean){
-        val index=previewMediaUris.indexOfFirst{it.toString()==raw};if(index<0)return
-        val range=clipTrimFor(index,mediaDurationMs(Uri.parse(raw)).coerceAtLeast(1L))
+    private fun trimSelectedSide(index:Int,sourcePositionMs:Long,keepRight:Boolean){
+        if(index !in previewMediaUris.indices)return
+        val range=clipTrimFor(index,mediaDurationMs(previewMediaUris[index]).coerceAtLeast(1L))
         val point=sourcePositionMs.coerceIn(range.startMs.toLong(),range.endMs.toLong())
         if(point-range.startMs<100L||range.endMs-point<100L){announce("Playhead must leave at least 0.1 seconds on both sides.");return}
         saveSnapshot();val next=if(keepRight)ClipTrim(point.toInt(),range.endMs)else ClipTrim(range.startMs,point.toInt())
@@ -4472,7 +4472,7 @@ class EditorActivity : Activity() {
         playhead = (playhead + delta).coerceIn(lower, upper)
         if (toolSettings.optBoolean("pro.magnetic_snap", false)) {
             val snapPoints = (frames.map { it.time } + splitMarkers +
-                (previewMediaUris.getOrNull(currentPreviewIndex)?.toString()?.let { clipSplits[it].orEmpty() } ?: emptyList()))
+                (if(currentPreviewIndex in previewMediaUris.indices)clipSplits[clipStateKey(currentPreviewIndex)].orEmpty() else emptyList()))
             val nearest = snapPoints.minByOrNull { kotlin.math.abs(it - playhead) }
             if (nearest != null && kotlin.math.abs(nearest - playhead) <= 120L) playhead = nearest.coerceIn(lower, upper)
         }
