@@ -132,6 +132,7 @@ internal object AutoMotionProfile {
     private fun evaluateEffect(effect: MotionEffect, progress: Float, intensity: Float): Transform {
         val t = progress.coerceIn(0f, 1f)
         val strength = intensity.coerceIn(0f, 1f)
+        if (strength <= 0f) return Transform(1f, 0f, 0f, 0f)
         val smooth = (1f - cos(t * PI.toFloat())) / 2f
         val wave = sin(t * 2f * PI.toFloat() * (1f + effect.variation * 0.12f))
         val variationScale = (0.42f + effect.variation.coerceIn(0, 18) * 0.065f)
