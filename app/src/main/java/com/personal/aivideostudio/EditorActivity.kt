@@ -4993,7 +4993,7 @@ class EditorActivity : Activity() {
                 }
                 val result = plan ?: return@runOnUiThread
                 saveSnapshot()
-                frames.removeAll { it.clipId == clipId && it.origin == "auto" }
+                frames.removeAll { ClipKeyframeScope.isAutoFrameForClip(it.clipId, it.origin, clipId) }
                 var added = 0
                 result.frames.forEach { generated ->
                     val clipLocalTime = generated.timeMs
@@ -5002,7 +5002,11 @@ class EditorActivity : Activity() {
                         clipLocalTime,
                         clipId
                     )
-                    if (!manualExists) {
+                    if (ClipKeyframeScope.shouldAddGeneratedFrame(
+                        frames.map { ClipKeyframeScope.Entry(it.time, it.clipId, it.origin) },
+                        clipLocalTime,
+                        clipId
+                    )) {
                         frames.add(Frame(
                             clipLocalTime, generated.zoom, generated.x, generated.y,
                             generated.rotation, generated.opacity, "Ease In", clipId, "auto"
