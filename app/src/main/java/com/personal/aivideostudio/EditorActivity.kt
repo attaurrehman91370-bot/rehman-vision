@@ -1789,7 +1789,7 @@ class EditorActivity : Activity() {
             if (isVideo) {
                 val duration = mediaDurationMs(uri).toLong().coerceAtLeast(1L)
                 val trim = clipTrimFor(mediaIndex, duration)
-                clipSplits[clipStateKey(index)].orEmpty().filter { it > trim.startMs && it < trim.endMs }.distinct().sorted().forEach { splitMs ->
+                clipSplits[clipStateKey(mediaIndex)].orEmpty().filter { it > trim.startMs && it < trim.endMs }.distinct().sorted().forEach { splitMs ->
                     val key = segmentTransitionKey(mediaIndex, splitMs)
                     val current = AutoTransitionSuggestion.normalize(transitions.optJSONObject(key)?.optString("name", "Fade"))
                     panel.addView(label("Clip ${mediaIndex + 1} split at ${clock(splitMs)} · $current", 12, Color.WHITE), lp(-1, dp(28)))
