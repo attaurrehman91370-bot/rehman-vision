@@ -82,6 +82,35 @@ class AudioTimelinePlannerTest {
     }
 
     @Test
+    fun keepsMusicAndVoiceoverAsIndependentAudioLanesWithTheirOwnOffsets() {
+        val plan = AudioTimelinePlanner.plan(
+            listOf(
+                AudioTimelinePlanner.SegmentRequest(
+                    sourceStartMs = 0L,
+                    sourceEndMs = 8_000L,
+                    timelineStartMs = 1_250L,
+                    outputDurationMs = 4_000L
+                ),
+                AudioTimelinePlanner.SegmentRequest(
+                    sourceStartMs = 0L,
+                    sourceEndMs = 3_000L,
+                    timelineStartMs = 2_750L,
+                    outputDurationMs = 2_500L
+                )
+            ),
+            totalDurationMs = 7_000L
+        )
+
+        // Music and Voiceover are independent sequences, not coalesced into
+        // the embedded-audio lane belonging to a manually split video.
+        assertEquals(2, plan.lanes.size)
+        assertEquals(listOf(1_250L, 2_750L), plan.lanes.map { it.timelineStartMs })
+        assertEquals(listOf(4_000L, 2_500L), plan.lanes.map { it.outputDurationMs })
+        assertEquals(5_250L, plan.lanes[0].timelineEndMs)
+        assertEquals(5_250L, plan.lanes[1].timelineEndMs)
+    }
+
+    @Test
     fun omitsMutedAndSilentSourcesButCountsThem() {
         val plan = AudioTimelinePlanner.plan(
             listOf(
