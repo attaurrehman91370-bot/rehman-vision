@@ -13,4 +13,11 @@ class HeavyProcessingPolicyTest {
         assertFalse(HeavyProcessingPolicy.mayStartAnotherOperation(false, false, true, false))
         assertFalse(HeavyProcessingPolicy.mayStartAnotherOperation(false, false, false, true))
     }
+    @Test
+    fun blocksRepeatedAndCrossFeatureHeavyOperations() {
+        assertFalse(HeavyProcessingPolicy.mayStartAnotherOperation(false, false, false, false, false, false, true))
+        assertFalse(HeavyProcessingPolicy.mayStartAnotherOperation(false, false, false, false, false, false, false, true))
+        assertTrue(HeavyProcessingPolicy.mayStartAnotherOperation(false, false, false, false, false, false, false, false))
+    }
+
 }
