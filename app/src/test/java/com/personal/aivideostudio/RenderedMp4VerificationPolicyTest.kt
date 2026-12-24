@@ -46,7 +46,7 @@ class RenderedMp4VerificationPolicyTest {
         ).failure.orEmpty()
         assertTrue("Expected duration mismatch details, got: $durationFailure",
             durationFailure.contains("duration mismatch", ignoreCase = true) &&
-                durationFailure.contains("10,000") && durationFailure.contains("30,000"))
+                durationFailure.contains("10000") && durationFailure.contains("30000"))
     }
 
     @Test fun usesContainerDurationFallbackWhenTrackDurationIsUnavailable() {
