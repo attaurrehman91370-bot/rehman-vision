@@ -4907,7 +4907,7 @@ class EditorActivity : Activity() {
         }
         if (!hasMemoryHeadroom("Auto Keyframe")) return
         if (!HeavyProcessingPolicy.mayStartAnotherOperation(
-                autoReframeThread != null || autoKeyframeThread != null || autoKeyframeThread != null,
+                autoReframeThread != null || autoKeyframeThread != null,
                 activeDenoiseTransformer != null, activeTransformer != null,
                 activeAutoMotion, activeAutoTransitions, audioNormalizationInProgress,
                 backgroundRemovalInProgress
