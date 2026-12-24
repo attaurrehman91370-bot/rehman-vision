@@ -6033,6 +6033,15 @@ class EditorActivity : Activity() {
     }
 
     private fun runAutoReframe() {
+        if (previewMediaUris.size > 100) {
+            AlertDialog.Builder(this)
+                .setTitle("Auto Reframe clip limit")
+                .setMessage("Auto Reframe supports up to 100 clips in one run. Reduce the selection and try again.")
+                .setPositiveButton("OK", null)
+                .show()
+            announce("Auto Reframe supports up to 100 clips per run.")
+            return
+        }
         if (!hasMemoryHeadroom("Auto Reframe")) return
         if (!HeavyProcessingPolicy.mayStartAnotherOperation(
                 autoReframeThread != null, activeDenoiseTransformer != null, activeTransformer != null,
