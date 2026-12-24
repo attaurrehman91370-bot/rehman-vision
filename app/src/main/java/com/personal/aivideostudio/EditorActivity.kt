@@ -4782,7 +4782,7 @@ class EditorActivity : Activity() {
         previewClipIds.clear()
         previewClipIds.addAll(ClipInstanceIdentity.restoreIds(oldUris, oldIds, previewMediaUris.map { it.toString() }))
         savedMediaOrder = previewMediaUris.map { it.toString() }
-        while (previewClipIds.size < previewMediaUris.size) previewClipIds.add(java.util.UUID.randomUUID().toString())
+        while (previewClipIds.size < previewMediaUris.size) previewClipIds.add(ClipInstanceIdentity.newId())
         migrateLegacyClipState()
         val firstVideoUri = previewMediaUris.firstOrNull { resolvedMediaMimeType(it)?.startsWith("video/") == true }
         previewMediaUris.forEachIndexed { index, uri ->
