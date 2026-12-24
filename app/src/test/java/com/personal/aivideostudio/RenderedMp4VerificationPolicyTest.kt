@@ -1,0 +1,68 @@
+package com.personal.aivideostudio
+
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
+import org.junit.Test
+
+class RenderedMp4VerificationPolicyTest {
+    private val video = RenderedMp4VerificationPolicy.Track("video/avc", 10_000_000L, 1920, 1080)
+    private val audio = RenderedMp4VerificationPolicy.Track("audio/mp4a-latm", 10_000_000L)
+
+    @Test fun acceptsExpectedVideoAndAudioTracksAndDuration() {
+        val result = RenderedMp4VerificationPolicy.verify(
+            listOf(video, audio), 0L, 10_000L, 1920, 1080, true, 9_500L, true
+        )
+        assertNull(result.failure)
+        assertEquals(10_000L, result.videoDurationMs)
+    }
+
+    @Test fun rejectsMissingVideoTrack() {
+        val result = RenderedMp4VerificationPolicy.verify(
+            listOf(audio), 10_000L, 10_000L, 1920, 1080, true, 0L, false
+        )
+        assertEquals("The rendered file has no video track.", result.failure)
+    }
+
+    @Test fun rejectsMissingExpectedAudioTrack() {
+        val result = RenderedMp4VerificationPolicy.verify(
+            listOf(video), 10_000L, 10_000L, 1920, 1080, true, 0L, false
+        )
+        assertEquals("The rendered file is missing its expected audio track.", result.failure)
+    }
+
+    @Test fun rejectsResolutionAndTotalDurationMismatch() {
+        val wrongSize = video.copy(width = 1280)
+        assertEquals(
+            "Export resolution mismatch. Requested 1920×1080, rendered 1280×1080.",
+            RenderedMp4VerificationPolicy.verify(
+                listOf(wrongSize), 10_000L, 10_000L, 1920, 1080, false, 0L, false
+            ).failure
+        )
+        val wrongDuration = video.copy(durationUs = 30_000_000L)
+        assertEquals(
+            "Rendered duration mismatch. Expected about 10,000 ms, found 30,000 ms.",
+            RenderedMp4VerificationPolicy.verify(
+                listOf(wrongDuration), 10_000L, 10_000L, 1920, 1080, false, 0L, false
+            ).failure
+        )
+    }
+
+    @Test fun usesContainerDurationFallbackWhenTrackDurationIsUnavailable() {
+        val unknownDuration = video.copy(durationUs = 0L)
+        val result = RenderedMp4VerificationPolicy.verify(
+            listOf(unknownDuration), 10_000L, 10_000L, 1920, 1080, false, 0L, false
+        )
+        assertNull(result.failure)
+        assertEquals(10_000L, result.videoDurationMs)
+    }
+
+    @Test fun rejectsTruncatedContinuousAudioTrack() {
+        val shortAudio = audio.copy(durationUs = 4_000_000L)
+        assertEquals(
+            "The continuous embedded audio ends too early. Expected at least 9,500 ms, found 4,000 ms.",
+            RenderedMp4VerificationPolicy.verify(
+                listOf(video, shortAudio), 10_000L, 10_000L, 1920, 1080, true, 9_500L, false
+            ).failure
+        )
+    }
+}
