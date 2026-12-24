@@ -3770,7 +3770,7 @@ class EditorActivity : Activity() {
                         isVideo = isVideo,
                         sourceStartMs = segmentStart,
                         sourceEndMs = segmentEnd,
-                        durationMs = if (isVideo) TransitionSpeedTimeline.outputDurationMs(segmentStart, segmentEnd, playbackSpeed, speedCurveName) else ((segmentEnd - segmentStart) / playbackSpeed.coerceIn(0.2f, 8f)).toLong().coerceAtLeast(1L),
+                        durationMs = if (isVideo) TransitionSpeedTimeline.outputDurationMs(segmentStart, segmentEnd, playbackSpeed, speedCurveName) else TransitionTimelinePlanner.imageOutputDurationMs(segmentEnd - segmentStart, playbackSpeed),
                         audioEffects = segmentAudioEffects.toList(),
                         videoEffects = segmentEffects.toList(),
                         removeAudio = isVideo && (audioMuted || separateSplitAudio),
@@ -3788,7 +3788,7 @@ class EditorActivity : Activity() {
                     .build()
                 videoItems.add(item)
             }
-            sequenceOffsetMs += if (isVideo) TransitionSpeedTimeline.outputDurationMs(clipStart, clipEnd, playbackSpeed, toolSettings.optString("speed.speed_curve", "None")) else ((clipEnd - clipStart) / playbackSpeed.coerceIn(0.2f, 8f)).toLong()
+            sequenceOffsetMs += if (isVideo) TransitionSpeedTimeline.outputDurationMs(clipStart, clipEnd, playbackSpeed, toolSettings.optString("speed.speed_curve", "None")) else TransitionTimelinePlanner.imageOutputDurationMs(clipEnd - clipStart, playbackSpeed)
         }
         if (videoItems.isEmpty()) {
             Toast.makeText(this, "No valid clips are available for export.", Toast.LENGTH_LONG).show()
