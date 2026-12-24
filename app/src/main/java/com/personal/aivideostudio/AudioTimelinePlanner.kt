@@ -193,6 +193,9 @@ internal object AudioTimelinePlanner {
                     next.playbackSpeed.toBits() != first.playbackSpeed.toBits() ||
                     next.speedCurve != first.speedCurve
                 ) break
+                require(next.timelineStartMs >= 0L) {
+                    "Source audio timeline start cannot be negative."
+                }
                 require(next.sourceEndMs > next.sourceStartMs) { "Source audio range is invalid." }
                 require(next.outputDurationMs > 0L) { "Source audio output duration must be positive." }
                 require(outputDuration <= Long.MAX_VALUE - next.outputDurationMs) {
