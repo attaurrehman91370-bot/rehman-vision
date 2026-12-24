@@ -4044,10 +4044,14 @@ class EditorActivity : Activity() {
             }
         }
         fun buildAudioSequence(rawUri: String, looping: Boolean, startOffsetMs: Long): EditedMediaItemSequence {
-            val offsetMs = startOffsetMs.coerceIn(0L, independentAudioTimelineDurationMs.coerceAtLeast(0L))
-            val remainingDurationMs = (independentAudioTimelineDurationMs - offsetMs).coerceAtLeast(1L)
             val sourceDurationMs = mediaDurationMs(Uri.parse(rawUri)).toLong().coerceAtLeast(1L)
-            val trackDurationMs = if (looping) remainingDurationMs else minOf(sourceDurationMs,remainingDurationMs).coerceAtLeast(1L)
+            val trackDurationMs = IndependentAudioDurationPolicy.trackDurationMs(
+                sourceDurationMs,
+                looping,
+                independentAudioTimelineDurationMs,
+                startOffsetMs
+            )
+            val offsetMs = startOffsetMs.coerceIn(0L, independentAudioTimelineDurationMs.coerceAtLeast(0L))
             val splitKey = "audio:" + rawUri
             val splitPoints = clipSplits[splitKey].orEmpty().filter { it > 0L && it < sourceDurationMs }.distinct().sorted()
             val duckMusic = rawUri != voiceUri && toolSettings.optBoolean("audio.auto_ducking",false) && !voiceUri.isNullOrBlank()
