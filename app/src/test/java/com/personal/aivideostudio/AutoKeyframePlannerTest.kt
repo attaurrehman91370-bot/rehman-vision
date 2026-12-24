@@ -17,6 +17,15 @@ class AutoKeyframePlannerTest {
         assertEquals(3000L, plan.frames.last().timeMs)
     }
 
+    @Test fun stillImageGetsGentleScaleAnimation() {
+        val plan = AutoKeyframePlanner.create(5000, listOf(
+            AutoKeyframePlanner.Sample(0, subjectWidth = 0.2f, subjectHeight = 0.4f)
+        ))
+        assertTrue(AutoKeyframePlanner.Property.SCALE in plan.properties)
+        assertEquals(2, plan.frames.size)
+        assertTrue(plan.frames.last().zoom > plan.frames.first().zoom)
+    }
+
     @Test fun detectsScaleChangeFromSubjectSize() {
         val plan = AutoKeyframePlanner.create(1000, listOf(
             AutoKeyframePlanner.Sample(0, subjectWidth = 0.1f, subjectHeight = 0.2f),
