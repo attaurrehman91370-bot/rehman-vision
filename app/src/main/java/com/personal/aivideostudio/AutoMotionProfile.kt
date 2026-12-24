@@ -58,6 +58,26 @@ internal object AutoMotionProfile {
         }
     }
 
+    data class SceneRange(val startMs: Long, val endMs: Long) {
+        val durationMs: Long get() = (endMs - startMs).coerceAtLeast(1L)
+    }
+
+    /**
+     * Builds non-overlapping source-time ranges from detected cuts. Invalid, duplicate,
+     * out-of-clip and unsorted boundaries are discarded deterministically.
+     */
+    fun sceneRanges(startMs: Long, endMs: Long, boundaries: List<Long>): List<SceneRange> {
+        if (startMs < 0L || endMs <= startMs) return emptyList()
+        val cuts = boundaries.asSequence()
+            .filter { it > startMs && it < endMs }
+            .distinct()
+            .sorted()
+            .toList()
+        val points = listOf(startMs) + cuts + endMs
+        return points.zipWithNext { start, end -> SceneRange(start, end) }
+            .filter { it.endMs > it.startMs }
+    }
+
     val styles = listOf(
         "Cinematic Push", "Cinematic Pull", "Pan Left", "Pan Right",
         "Tilt Up", "Tilt Down", "Orbit Left", "Orbit Right",
