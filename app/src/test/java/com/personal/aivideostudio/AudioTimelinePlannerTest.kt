@@ -208,6 +208,20 @@ class AudioTimelinePlannerTest {
         assertEquals(5_000L, lane.timelineEndMs)
     }
 
+    @Test(expected = IllegalArgumentException::class)
+    fun rejectsNegativeTimelineStartOnCoalescedSplitSegment() {
+        AudioTimelinePlanner.groupContiguousSourceSegments(
+            listOf(
+                AudioTimelinePlanner.SplitSourceSegmentRequest(
+                    1, 0L, 1_000L, 0L, 1_000L
+                ),
+                AudioTimelinePlanner.SplitSourceSegmentRequest(
+                    1, 1_000L, 2_000L, -1L, 1_000L
+                )
+            )
+        )
+    }
+
     @Test
     fun doesNotMergeDifferentImportedSourcesOrDiscontinuousRanges() {
         val lanes = AudioTimelinePlanner.groupContiguousSourceSegments(
