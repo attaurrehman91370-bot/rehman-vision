@@ -5,6 +5,22 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class TransitionTimelinePlannerTest {
+    @Test fun shortImageDurationNeverCollapsesToZeroAtMaximumSpeed() {
+        assertEquals(1L, TransitionTimelinePlanner.imageOutputDurationMs(1L, 8f))
+        assertEquals(1L, TransitionTimelinePlanner.imageOutputDurationMs(7L, 8f))
+        assertEquals(2L, TransitionTimelinePlanner.imageOutputDurationMs(16L, 8f))
+    }
+
+    @Test(expected = IllegalArgumentException::class)
+    fun rejectsInvalidImageSourceDuration() {
+        TransitionTimelinePlanner.imageOutputDurationMs(0L, 1f)
+    }
+
+    @Test(expected = IllegalArgumentException::class)
+    fun rejectsInvalidImagePlaybackSpeed() {
+        TransitionTimelinePlanner.imageOutputDurationMs(100L, Float.NaN)
+    }
+
     @Test fun emptyTimelineProducesEmptyPlan() {
         val plan = TransitionTimelinePlanner.plan(emptyList(), emptyList())
         assertTrue(plan.mainSegments.isEmpty())
