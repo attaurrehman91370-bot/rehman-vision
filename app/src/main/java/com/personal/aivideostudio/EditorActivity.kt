@@ -3649,7 +3649,7 @@ class EditorActivity : Activity() {
                 val legacyTransitionDuration=(toolSettings.optInt("fx.transition_duration",5)*100L).coerceIn(100L,3000L)
                 val autoTransitionDefaultDuration=toolSettings.optInt("edit.auto_transition_duration",250).toLong().coerceIn(50L,3000L)
                 val transitionMap=toolSettings.optJSONObject("edit.auto_transitions") ?: JSONObject()
-                val incomingKey=if(segmentIndex>0)segmentTransitionKey(mediaIndex,segmentStart) else TransitionBoundarySettings.clipKey(mediaIndex-1)
+                val incomingKey=if(segmentIndex>0)segmentTransitionKey(mediaIndex,segmentStart) else if(mediaIndex>0)TransitionBoundarySettings.clipKey(mediaIndex-1) else "none"
                 val outgoingKey=if(segmentIndex<boundaries.size-2)segmentTransitionKey(mediaIndex,segmentEnd) else TransitionBoundarySettings.clipKey(mediaIndex)
                 val incomingTransition=transitionMap.optJSONObject(incomingKey)
                 val outgoingTransition=transitionMap.optJSONObject(outgoingKey)
