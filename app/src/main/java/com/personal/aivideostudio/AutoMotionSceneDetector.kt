@@ -9,6 +9,40 @@ import kotlin.math.abs
 internal object AutoMotionSceneDetector {
     const val DEFAULT_CHANGE_THRESHOLD = 0.42f
 
+    data class FrameSample(val timestampMs: Long, val signature: IntArray)
+
+    /**
+     * Returns source timestamps for detected cuts. Samples are compared in chronological
+     * order; minimum spacing suppresses duplicate boundaries from rapid visual flashes.
+     */
+    fun detectBoundaries(
+        samples: List<FrameSample>,
+        threshold: Float = DEFAULT_CHANGE_THRESHOLD,
+        minimumSpacingMs: Long = 1_000L,
+        maximumBoundaries: Int = 80
+    ): List<Long> {
+        if (!threshold.isFinite() || maximumBoundaries <= 0) return emptyList()
+        val ordered = samples.sortedBy { it.timestampMs }
+        if (ordered.size < 2) return emptyList()
+        val spacing = minimumSpacingMs.coerceAtLeast(0L)
+        val result = ArrayList<Long>()
+        var previous = ordered.first()
+        var lastBoundary = Long.MIN_VALUE
+        for (sample in ordered.drop(1)) {
+            val timestamp = sample.timestampMs
+            if (timestamp > previous.timestampMs &&
+                isSceneChange(previous.signature, sample.signature, threshold) &&
+                (lastBoundary == Long.MIN_VALUE || timestamp - lastBoundary >= spacing)
+            ) {
+                result.add(timestamp)
+                lastBoundary = timestamp
+                if (result.size >= maximumBoundaries) break
+            }
+            previous = sample
+        }
+        return result
+    }
+
     fun changeScore(previous: IntArray, current: IntArray): Float {
         if (previous.isEmpty() || previous.size != current.size) return 0f
         var difference = 0L
