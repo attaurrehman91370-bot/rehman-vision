@@ -121,6 +121,31 @@ class AutoMotionProfileTest {
         }
     }
 
+    @Test
+    fun sceneRangesSortDeduplicateAndClampDetectedBoundaries() {
+        val ranges = AutoMotionProfile.sceneRanges(
+            1_000L, 9_000L, listOf(5_000L, 3_000L, 5_000L, 1_000L, 9_000L, -5L, 12_000L)
+        )
+        assertEquals(
+            listOf(
+                AutoMotionProfile.SceneRange(1_000L, 3_000L),
+                AutoMotionProfile.SceneRange(3_000L, 5_000L),
+                AutoMotionProfile.SceneRange(5_000L, 9_000L)
+            ),
+            ranges
+        )
+        assertTrue(ranges.all { it.durationMs > 0L })
+    }
+
+    @Test
+    fun sceneRangesReturnOneFullRangeWhenNoCutsExist() {
+        assertEquals(
+            listOf(AutoMotionProfile.SceneRange(0L, 2_500L)),
+            AutoMotionProfile.sceneRanges(0L, 2_500L, emptyList())
+        )
+        assertTrue(AutoMotionProfile.sceneRanges(2_500L, 2_500L, listOf(1_000L)).isEmpty())
+    }
+
     @Test fun legacyProfessionalMotionStylesRemainSupported() {
         assertTrue(AutoMotionProfile.styles.size >= 12)
         assertTrue(AutoMotionProfile.styles.contains("Ken Burns"))
