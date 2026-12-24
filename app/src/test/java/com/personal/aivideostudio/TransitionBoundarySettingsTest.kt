@@ -52,6 +52,22 @@ class TransitionBoundarySettingsTest {
         assertEquals(true, TransitionBoundarySettings.shouldRegenerateBoundary(null))
     }
 
+    @Test
+    fun manualDurationOverridesRemainIsolatedAcrossAdjacentBoundaries() {
+        val keys = listOf(
+            TransitionBoundarySettings.clipKey(0),
+            TransitionBoundarySettings.clipKey(1),
+            TransitionBoundarySettings.splitKey(0, 1_500L)
+        )
+        assertEquals(3, keys.distinct().size)
+
+        val resolved = keys.mapIndexed { index, key ->
+            val override = if (index == 1) 900L else null
+            TransitionBoundarySettings.resolveDurationMs(override, null, 250L)
+        }
+        assertEquals(listOf(250L, 900L, 250L), resolved)
+    }
+
     @Test(expected = IllegalArgumentException::class)
     fun rejectsNegativeClipBoundaryIndex() {
         TransitionBoundarySettings.clipKey(-1)
