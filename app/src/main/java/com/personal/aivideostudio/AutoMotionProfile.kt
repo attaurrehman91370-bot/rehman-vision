@@ -30,7 +30,7 @@ internal object AutoMotionProfile {
         "Slow Push", "Slow Pull", "Left Pan", "Right Pan",
         "Upward Tilt", "Downward Tilt", "Orbit", "Handheld Drift"
     )
-    private val variations = listOf("Soft", "Balanced", "Wide", "Tight", "Extended")
+    private val variations = listOf("Micro", "Soft", "Gentle", "Smooth", "Subtle", "Balanced", "Standard", "Bold", "Strong", "Dynamic", "Wide", "Deep", "Extended", "Cinematic", "Dramatic", "Ultra", "Slow", "Rapid", "Signature")
     private val categoryNames = mapOf(
         "documentary" to listOf("Evidence Reveal", "Archive Drift", "Interview Focus", "Research Sweep", "Historic Push", "Map Journey", "Portrait Hold", "Field Report"),
         "cinematic" to listOf("Epic Reveal", "Hero Push", "Anamorphic Drift", "Suspense Crawl", "Dramatic Orbit", "Close-up Pull", "Scene Glide", "Finale Rise"),
@@ -39,13 +39,15 @@ internal object AutoMotionProfile {
         "social" to listOf("Hook Zoom", "Beat Push", "Punch In", "Swipe Pan", "Creator Focus", "Product Reveal", "Loop Drift", "Trend Snap"),
         "minimal" to listOf("Clean Push", "Presentation Drift", "Product Focus", "Soft Parallax", "Steady Pan", "Corporate Glide", "Detail Reveal", "Quiet Pull")
     )
+    // 8 motion families × 19 genuinely different strength profiles = 152 possible
+    // combinations. Keep 150 per category so every entry has a distinct applied transform.
     val effects: List<MotionEffect> = categories.flatMapIndexed { categoryIndex, category ->
-        (0 until 40).map { index ->
-            val family = index / 5
-            val variation = index % 5
+        (0 until 150).map { index ->
+            val family = index / variations.size
+            val variation = index % variations.size
             val title = categoryNames.getValue(category.id)[family] + " " + variations[variation]
             MotionEffect(
-                id = "${category.id}_${(index + 1).toString().padStart(2, '0')}",
+                id = "${category.id}_${(index + 1).toString().padStart(3, '0')}",
                 name = title,
                 categoryId = category.id,
                 categoryTitle = category.title,
@@ -86,8 +88,20 @@ internal object AutoMotionProfile {
             else -> 0
         }
         val family = (durationClass + motionClass + categoryBias + sceneIndex) % 8
-        val variation = ((sceneDurationMs / 1700L).toInt() + (motionScore * 10f).toInt() + sceneIndex) % 5
-        return available[family * 5 + variation]
+        val variation = Math.floorMod((sceneDurationMs / 1700L).toInt() + (motionScore * 19f).toInt() + sceneIndex, variations.size)
+        return available[family * variations.size + variation.coerceIn(0, variations.lastIndex)]
+    }
+
+    /**
+     * Returns normalized progress using absolute source-media timestamps.
+     * Preview and export both call this helper so trims and manual splits
+     * cannot restart or accelerate an automatically applied clip motion.
+     */
+    fun progressAtSourceTime(sourceTimeMs: Long, clipStartMs: Long, clipDurationMs: Long): Float {
+        require(clipStartMs >= 0L) { "Clip start cannot be negative." }
+        require(clipDurationMs > 0L) { "Clip duration must be positive." }
+        val elapsedMs = if (sourceTimeMs <= clipStartMs) 0L else sourceTimeMs - clipStartMs
+        return (elapsedMs.toDouble() / clipDurationMs.toDouble()).toFloat().coerceIn(0f, 1f)
     }
 
     fun evaluate(style: String, progress: Float, intensity: Float): Transform {
@@ -120,7 +134,7 @@ internal object AutoMotionProfile {
         val strength = intensity.coerceIn(0f, 1f)
         val smooth = (1f - cos(t * PI.toFloat())) / 2f
         val wave = sin(t * 2f * PI.toFloat() * (1f + effect.variation * 0.12f))
-        val variationScale = listOf(0.55f, 0.75f, 1f, 1.2f, 1.45f)[effect.variation]
+        val variationScale = (0.42f + effect.variation.coerceIn(0, 18) * 0.065f)
         val categoryScale = when (effect.categoryId) {
             "documentary" -> 0.62f
             "cinematic" -> 1.08f

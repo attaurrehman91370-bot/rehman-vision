@@ -28,13 +28,16 @@ class AutoMotionProfileTest {
         assertEquals(AutoMotionProfile.Transform(1f, 0f, 0f, 0f), fixed)
     }
 
-    @Test fun catalogContainsSixCategoriesAndFortyEffectsEach() {
+    @Test fun catalogContainsSixCategoriesAndOneHundredFiftyEffectsEach() {
         assertEquals(6, AutoMotionProfile.categories.size)
         AutoMotionProfile.categories.forEach { category ->
-            assertEquals(40, AutoMotionProfile.effectsForCategory(category.id).size)
+            val categoryEffects = AutoMotionProfile.effectsForCategory(category.id)
+            assertEquals(150, categoryEffects.size)
+            assertEquals(150, categoryEffects.map { it.id }.distinct().size)
+            assertTrue(categoryEffects.all { it.name.isNotBlank() && it.categoryId == category.id })
         }
-        assertEquals(240, AutoMotionProfile.effects.size)
-        assertEquals(240, AutoMotionProfile.effects.map { it.id }.distinct().size)
+        assertEquals(900, AutoMotionProfile.effects.size)
+        assertEquals(900, AutoMotionProfile.effects.map { it.id }.distinct().size)
     }
 
     @Test fun catalogEffectsProduceDifferentAppliedTransforms() {
@@ -66,5 +69,40 @@ class AutoMotionProfileTest {
         assertTrue(AutoMotionProfile.styles.size >= 12)
         assertTrue(AutoMotionProfile.styles.contains("Ken Burns"))
         assertTrue(AutoMotionProfile.styles.contains("Subtle Handheld"))
+    }
+
+    @Test
+    fun sourceTimeProgressIsContinuousAcrossManualSplitSegments() {
+        val clipStartMs = 1_000L
+        val clipDurationMs = 8_000L
+        val splitAtMs = 4_500L
+
+        val beforeSplit = AutoMotionProfile.progressAtSourceTime(splitAtMs - 1L, clipStartMs, clipDurationMs)
+        val afterSplit = AutoMotionProfile.progressAtSourceTime(splitAtMs, clipStartMs, clipDurationMs)
+
+        assertEquals(0.437375f, beforeSplit, 0.00001f)
+        assertEquals(0.4375f, afterSplit, 0.00001f)
+        assertTrue(afterSplit > beforeSplit)
+    }
+
+    @Test
+    fun sourceTimeProgressUsesTheWholeTrimmedClipForEachSegment() {
+        val wholeClipProgress = AutoMotionProfile.progressAtSourceTime(6_000L, 2_000L, 8_000L)
+        val splitSegmentProgress = AutoMotionProfile.progressAtSourceTime(6_000L, 2_000L, 8_000L)
+
+        assertEquals(0.5f, wholeClipProgress, 0.00001f)
+        assertEquals(wholeClipProgress, splitSegmentProgress, 0.00001f)
+    }
+
+    @Test
+    fun sourceTimeProgressClampsOutsideClipAndRejectsInvalidDuration() {
+        assertEquals(0f, AutoMotionProfile.progressAtSourceTime(500L, 1_000L, 2_000L), 0f)
+        assertEquals(0f, AutoMotionProfile.progressAtSourceTime(Long.MIN_VALUE, 1_000L, 2_000L), 0f)
+        assertEquals(1f, AutoMotionProfile.progressAtSourceTime(4_000L, 1_000L, 2_000L), 0f)
+    }
+
+    @Test(expected = IllegalArgumentException::class)
+    fun sourceTimeProgressRejectsZeroDuration() {
+        AutoMotionProfile.progressAtSourceTime(1_000L, 1_000L, 0L)
     }
 }

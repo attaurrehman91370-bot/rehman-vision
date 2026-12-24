@@ -1,0 +1,77 @@
+package com.personal.aivideostudio
+
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+class TransitionSpeedTimelineTest {
+    @Test fun noneCurveRetainsConstantSpeedMath() {
+        assertEquals(2_000L, TransitionSpeedTimeline.outputDurationMs(0L, 4_000L, 2f, "None"))
+        assertEquals(1_000L, TransitionSpeedTimeline.sourceOffsetMsForOutputMs(0L, 4_000L, 2f, "None", 500L))
+    }
+
+    @Test fun montageDurationIntegratesEachOneSecondSourcePhase() {
+        assertEquals(4_188L, TransitionSpeedTimeline.outputDurationMs(0L, 4_000L, 1f, "Montage"))
+    }
+
+    @Test fun subSecondMontageSpanUsesItsActualSpeedPhase() {
+        // A 4 ms source span remains inside the first 1-second Montage phase.
+        // At 1.8x it produces about 2.22 ms, rounded once to 2 ms.
+        assertEquals(2L, TransitionSpeedTimeline.outputDurationMs(0L, 4L, 1f, "Montage"))
+    }
+
+    @Test fun splittingAtSpeedPhaseBoundariesDoesNotAccumulateRoundingDrift() {
+        val whole = TransitionSpeedTimeline.outputDurationMs(0L, 120_000L, 1f, "Montage")
+        val split = (0L until 120_000L step 1_000L).sumOf { start ->
+            TransitionSpeedTimeline.outputDurationMs(start, start + 1_000L, 1f, "Montage")
+        }
+        assertTrue(kotlin.math.abs(whole - split) <= 1L)
+    }
+
+    @Test fun sourceOffsetMappingRemainsMonotonicAcrossSpeedPhases() {
+        val offsets = (0L..4_000L step 250L).map { output ->
+            TransitionSpeedTimeline.sourceOffsetMsForOutputMs(0L, 8_000L, 1f, "Montage", output)
+        }
+        assertTrue(offsets.zipWithNext().all { (a, b) -> b >= a })
+        assertTrue(offsets.all { it in 0L..8_000L })
+    }
+
+    @Test fun sourceOffsetInvertsTheIntegratedMontageTimeline() {
+        assertEquals(1_289L, TransitionSpeedTimeline.sourceOffsetMsForOutputMs(0L, 4_000L, 1f, "Montage", 1_000L))
+    }
+
+    @Test fun speedProviderUsesEditedItemZeroAsOriginalClippedSourceStart() {
+        val provider = TransitionSpeedTimeline.speedProvider(1_500L, 1f, "Montage")
+        assertEquals(0.65f, provider.getSpeed(0L), 0f)
+        assertEquals(1.8f, provider.getSpeed(500_000L), 0f)
+        assertEquals(500_000L, provider.getNextSpeedChangeTimeUs(0L))
+    }
+
+    @Test fun overlapClippedStartKeepsOriginalSpeedCurvePhase() {
+        val clippedSourceStart = TransitionSpeedTimeline.sourceOffsetMsForOutputMs(0L, 4_000L, 1f, "Montage", 700L)
+        assertEquals(1_094L, clippedSourceStart)
+        assertEquals(0.65f, TransitionSpeedTimeline.speedProvider(clippedSourceStart, 1f, "Montage").getSpeed(0L), 0f)
+        assertEquals(1.8f, TransitionSpeedTimeline.speedProvider(0L, 1f, "Montage").getSpeed(0L), 0f)
+    }
+
+    @Test fun speedCurvePhaseIsAnchoredToOriginalSourceTimeAcrossSplits() {
+        assertEquals(1.8f, TransitionSpeedTimeline.speedAt(0L, 0L, 1f, "Montage"), 0f)
+        assertEquals(0.65f, TransitionSpeedTimeline.speedAt(0L, 1_000_000L, 1f, "Montage"), 0f)
+        assertEquals(0.65f, TransitionSpeedTimeline.speedAt(1_000L, 0L, 1f, "Montage"), 0f)
+        assertEquals(1.8f, TransitionSpeedTimeline.speedAt(2_000L, 0L, 1f, "Montage"), 0f)
+    }
+
+    @Test fun nextChangeTimeUsesOriginalSourceClock() {
+        assertEquals(500_000L, TransitionSpeedTimeline.nextSpeedChangeTimeUs(500L, 0L))
+        assertEquals(1_500_000L, TransitionSpeedTimeline.nextSpeedChangeTimeUs(500L, 1_000_000L))
+    }
+
+    @Test fun durationAndInverseMappingStayBoundedForHeroAndJumpCut() {
+        listOf("Hero", "Jump Cut").forEach { curve ->
+            val duration = TransitionSpeedTimeline.outputDurationMs(250L, 5_250L, 1.25f, curve)
+            assertTrue(duration > 0L)
+            val source = TransitionSpeedTimeline.sourceOffsetMsForOutputMs(250L, 5_250L, 1.25f, curve, duration / 2L)
+            assertTrue(source in 0L..5_000L)
+        }
+    }
+}

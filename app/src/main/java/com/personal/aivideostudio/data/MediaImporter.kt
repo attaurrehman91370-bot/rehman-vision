@@ -9,6 +9,8 @@ import android.graphics.Paint
 import android.graphics.Rect
 import android.media.MediaMetadataRetriever
 import android.net.Uri
+import android.os.Build
+import com.personal.aivideostudio.BitmapDecodeSizing
 import java.io.File
 import java.io.FileOutputStream
 import java.text.SimpleDateFormat
@@ -71,32 +73,32 @@ class MediaImporter(
 
     private fun makeThumbnail(uri: Uri, isVideo: Boolean, id: String): String? {
         val source = (if (isVideo) videoFrame(uri) else decodeImage(uri)) ?: return null
-        val out = Bitmap.createBitmap(THUMB_W, THUMB_H, Bitmap.Config.ARGB_8888)
-        val canvas = Canvas(out)
-        val targetRatio = THUMB_W.toFloat() / THUMB_H.toFloat()
-        val w = source.width
-        val h = source.height
-        val srcRect = if (w.toFloat() / h.toFloat() > targetRatio) {
-            val cropW = (h * targetRatio).toInt()
-            val left = (w - cropW) / 2
-            Rect(left, 0, left + cropW, h)
-        } else {
-            val cropH = (w / targetRatio).toInt()
-            val top = (h - cropH) / 2
-            Rect(0, top, w, top + cropH)
-        }
-        canvas.drawBitmap(source, srcRect, Rect(0, 0, THUMB_W, THUMB_H), Paint(Paint.FILTER_BITMAP_FLAG))
-        source.recycle()
-
-        thumbsDir.mkdirs()
-        val file = File(thumbsDir, "$id.jpg")
+        var output: Bitmap? = null
         return try {
-            FileOutputStream(file).use { out.compress(Bitmap.CompressFormat.JPEG, 85, it) }
+            val thumbnail = Bitmap.createBitmap(THUMB_W, THUMB_H, Bitmap.Config.ARGB_8888)
+            output = thumbnail
+            val targetRatio = THUMB_W.toFloat() / THUMB_H.toFloat()
+            val w = source.width
+            val h = source.height
+            val srcRect = if (w.toFloat() / h.toFloat() > targetRatio) {
+                val cropW = (h * targetRatio).toInt()
+                val left = (w - cropW) / 2
+                Rect(left, 0, left + cropW, h)
+            } else {
+                val cropH = (w / targetRatio).toInt()
+                val top = (h - cropH) / 2
+                Rect(0, top, w, top + cropH)
+            }
+            Canvas(thumbnail).drawBitmap(source, srcRect, Rect(0, 0, THUMB_W, THUMB_H), Paint(Paint.FILTER_BITMAP_FLAG))
+            thumbsDir.mkdirs()
+            val file = File(thumbsDir, "$id.jpg")
+            FileOutputStream(file).use { thumbnail.compress(Bitmap.CompressFormat.JPEG, 85, it) }
             file.absolutePath
         } catch (e: Exception) {
             null
         } finally {
-            out.recycle()
+            source.recycle()
+            output?.recycle()
         }
     }
 
@@ -104,8 +106,18 @@ class MediaImporter(
         val retriever = MediaMetadataRetriever()
         return try {
             retriever.setDataSource(context, uri)
-            retriever.getFrameAtTime(1_000_000L, MediaMetadataRetriever.OPTION_CLOSEST_SYNC)
-                ?: retriever.getFrameAtTime(0L)
+            val width = retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_VIDEO_WIDTH)?.toIntOrNull() ?: 0
+            val height = retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_VIDEO_HEIGHT)?.toIntOrNull() ?: 0
+            fun frameAt(timeUs: Long): Bitmap? {
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O_MR1 && width > 0 && height > 0) {
+                    val scale = minOf(1f, MAX_VIDEO_FRAME_EDGE.toFloat() / maxOf(width, height))
+                    val targetWidth = (width * scale).toInt().coerceAtLeast(1)
+                    val targetHeight = (height * scale).toInt().coerceAtLeast(1)
+                    return retriever.getScaledFrameAtTime(timeUs, MediaMetadataRetriever.OPTION_CLOSEST_SYNC, targetWidth, targetHeight)
+                }
+                return retriever.getFrameAtTime(timeUs, MediaMetadataRetriever.OPTION_CLOSEST_SYNC)
+            }
+            frameAt(1_000_000L) ?: frameAt(0L)
         } catch (e: Exception) {
             null
         } finally {
@@ -121,8 +133,7 @@ class MediaImporter(
         return try {
             val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
             context.contentResolver.openInputStream(uri)?.use { BitmapFactory.decodeStream(it, null, bounds) }
-            var sample = 1
-            while (bounds.outWidth / sample > MAX_DECODE_W) sample *= 2
+            val sample = BitmapDecodeSizing.inSampleSize(bounds.outWidth, bounds.outHeight, MAX_DECODE_EDGE)
             val opts = BitmapFactory.Options().apply { inSampleSize = sample }
             context.contentResolver.openInputStream(uri)?.use { BitmapFactory.decodeStream(it, null, opts) }
         } catch (e: Exception) {
@@ -134,6 +145,7 @@ class MediaImporter(
         const val IMAGE_DURATION_MS = 3000L
         private const val THUMB_W = 640
         private const val THUMB_H = 400
-        private const val MAX_DECODE_W = 1280
+        private const val MAX_DECODE_EDGE = 1280
+        private const val MAX_VIDEO_FRAME_EDGE = 1280
     }
 }

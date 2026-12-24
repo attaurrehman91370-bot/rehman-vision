@@ -16,9 +16,7 @@ import java.nio.ByteBuffer
 class RnnoiseAudioProcessor : BaseAudioProcessor() {
     private var channels = 0
     private var denoisers: List<Rnnoise> = emptyList()
-    private var inputFrames = emptyArray<FloatArray>()
-    private var outputFrames = emptyArray<FloatArray>()
-    private var pendingSamples = 0
+    private var chunker: RnnoiseFrameChunker? = null
 
     override fun onConfigure(inputAudioFormat: AudioProcessor.AudioFormat): AudioProcessor.AudioFormat {
         if (inputAudioFormat.encoding != C.ENCODING_PCM_16BIT ||
@@ -29,55 +27,47 @@ class RnnoiseAudioProcessor : BaseAudioProcessor() {
         closeDenoisers()
         channels = inputAudioFormat.channelCount
         denoisers = List(channels) { createRnnoise() }
-        inputFrames = Array(channels) { FloatArray(480) }
-        outputFrames = Array(channels) { FloatArray(480) }
-        pendingSamples = 0
+        chunker = newChunker()
         return inputAudioFormat
     }
 
     override fun queueInput(inputBuffer: ByteBuffer) {
-        if (!inputBuffer.hasRemaining() || channels == 0) return
-        val output = replaceOutputBuffer(inputBuffer.remaining() + pendingSamples * 2)
-        while (inputBuffer.remaining() >= 2) {
-            val channel = pendingSamples % channels
-            inputFrames[channel][pendingSamples / channels] =
-                inputBuffer.short.toFloat() / 32768f
-            if (channel == channels - 1) {
-                val frameIndex = pendingSamples / channels
-                if (frameIndex == 479) {
-                    for (c in 0 until channels) {
-                        denoisers[c].processFrame(inputFrames[c], outputFrames[c])
-                    }
-                    for (i in 0 until 480) {
-                        for (c in 0 until channels) {
-                            val sample = (outputFrames[c][i].coerceIn(-1f, 1f) * 32767f).toInt()
-                            output.putShort(sample.toShort())
-                        }
-                    }
-                    pendingSamples = 0
-                    continue
-                }
-            }
-            pendingSamples++
-        }
+        val activeChunker = chunker ?: return
+        if (!inputBuffer.hasRemaining()) return
+        val output = replaceOutputBuffer(activeChunker.maxOutputBytes(inputBuffer.remaining()))
+        activeChunker.queue(inputBuffer, output)
+        output.flip()
+    }
+
+    override fun onQueueEndOfStream() {
+        val activeChunker = chunker ?: return
+        val bytes = activeChunker.flushOutputBytes()
+        if (bytes <= 0) return
+        val output = replaceOutputBuffer(bytes)
+        activeChunker.flush(output)
         output.flip()
     }
 
     override fun onFlush() {
-        pendingSamples = 0
+        chunker?.reset()
         // RNNoise carries temporal state. Recreate it at each new stream flush.
         val old = denoisers
         denoisers = emptyList()
         old.forEach { runCatching { it.close() } }
-        if (channels in 1..2) denoisers = List(channels) { createRnnoise() }
+        if (channels in 1..2) {
+            denoisers = List(channels) { createRnnoise() }
+            chunker = newChunker()
+        }
     }
 
     override fun onReset() {
         closeDenoisers()
         channels = 0
-        inputFrames = emptyArray()
-        outputFrames = emptyArray()
-        pendingSamples = 0
+        chunker = null
+    }
+
+    private fun newChunker() = RnnoiseFrameChunker(channels) { channel, input, output ->
+        denoisers[channel].processFrame(input, output)
     }
 
     private fun closeDenoisers() {

@@ -5,39 +5,37 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class AutoTransitionSuggestionTest {
-    @Test fun strongBrightnessChangeSuggestsFade() {
-        assertEquals("Fade", AutoTransitionSuggestion.suggest(0.5f, 0.1f))
-    }
+    private fun metrics(luma: Float = 0.05f, color: Float = 0.10f, horizontal: Float = 0.05f,
+        vertical: Float = 0.05f, center: Float = 0.05f, edge: Float = 0.05f) =
+        AutoTransitionSuggestion.VisualMetrics(luma, color, horizontal, vertical, center, edge)
 
-    @Test fun strongColorChangeSuggestsFlash() {
-        assertEquals("Flash", AutoTransitionSuggestion.suggest(0.1f, 0.6f))
+    @Test fun highColorAndBrightnessChangeSelectsFlash() {
+        assertEquals("flash", TransitionCatalog.find(AutoTransitionSuggestion.suggest(metrics(luma = 0.44f, color = 0.55f)))?.familyId)
     }
-
-    @Test fun moderateColorChangeSuggestsDissolve() {
-        assertEquals("Dissolve", AutoTransitionSuggestion.suggest(0.1f, 0.4f))
+    @Test fun highLuminanceChangeSelectsFade() {
+        assertEquals("fade", TransitionCatalog.find(AutoTransitionSuggestion.suggest(metrics(luma = 0.48f, color = 0.10f)))?.familyId)
     }
-
-    @Test fun moderateBrightnessChangeSuggestsSlide() {
-        assertEquals("Slide", AutoTransitionSuggestion.suggest(0.25f, 0.1f))
+    @Test fun dominantHorizontalChangeSelectsHorizontalSlide() {
+        assertEquals("slide_left", TransitionCatalog.find(AutoTransitionSuggestion.suggest(metrics(horizontal = 0.42f, vertical = 0.12f)))?.familyId)
     }
-
-    @Test fun similarFramesSuggestZoom() {
-        assertEquals("Zoom", AutoTransitionSuggestion.suggest(0.05f, 0.1f))
+    @Test fun dominantVerticalChangeSelectsVerticalSlide() {
+        assertEquals("slide_up", TransitionCatalog.find(AutoTransitionSuggestion.suggest(metrics(horizontal = 0.10f, vertical = 0.38f)))?.familyId)
     }
-
-    @Test fun regenerationKeepsAlternativesAppropriateForSimilarFrames() {
-        assertEquals("Zoom", AutoTransitionSuggestion.suggest(0.05f, 0.1f, 0))
-        assertEquals("Slide", AutoTransitionSuggestion.suggest(0.05f, 0.1f, 1))
-        assertEquals("Dissolve", AutoTransitionSuggestion.suggest(0.05f, 0.1f, 2))
+    @Test fun centerWeightedChangeSelectsCrossZoom() {
+        assertEquals("cross_zoom", TransitionCatalog.find(AutoTransitionSuggestion.suggest(metrics(center = 0.42f, edge = 0.18f)))?.familyId)
     }
-
-    @Test fun invalidMetricsAreHandledSafely() {
-        assertEquals("Zoom", AutoTransitionSuggestion.suggest(Float.NaN, Float.POSITIVE_INFINITY))
+    @Test fun ambiguousOrInvalidMetricsFallBackToFade() {
+        assertEquals("fade", TransitionCatalog.find(AutoTransitionSuggestion.suggest(metrics()))?.familyId)
+        assertEquals("fade", TransitionCatalog.find(AutoTransitionSuggestion.suggest(metrics(
+            luma = Float.NaN, color = Float.POSITIVE_INFINITY, horizontal = Float.NaN,
+            vertical = Float.NaN, center = Float.NaN, edge = Float.NaN
+        )))?.familyId)
     }
-
-    @Test fun regenerationCanOfferAnAlternative() {
-        val first = AutoTransitionSuggestion.suggest(0.5f, 0.1f, 0)
-        val regenerated = AutoTransitionSuggestion.suggest(0.5f, 0.1f, 1)
-        assertTrue(first != regenerated)
+    @Test fun legacyAndUnknownNamesResolveSafely() {
+        listOf("Fade", "Flash", "Slide", "Zoom", "Dissolve").forEach {
+            assertTrue(TransitionCatalog.find(AutoTransitionSuggestion.normalize(it)) != null)
+        }
+        assertEquals(TransitionCatalog.legacy("Fade")!!.name, AutoTransitionSuggestion.normalize("Unknown"))
+        assertEquals(TransitionCatalog.legacy("Fade")!!.name, AutoTransitionSuggestion.normalize(null))
     }
 }

@@ -13,12 +13,12 @@ class VcsPresetCatalogTest {
     }
 
     @Test
-    fun animationLibraryContainsFiftyPresetsForEachType() {
-        assertEquals(150, VcsPresetCatalog.animations.size)
-        assertEquals(150, VcsPresetCatalog.animations.map { it.name }.distinct().size)
-        assertEquals(50, VcsPresetCatalog.animations.count { it.kind == "In" })
-        assertEquals(50, VcsPresetCatalog.animations.count { it.kind == "Out" })
-        assertEquals(50, VcsPresetCatalog.animations.count { it.kind == "Combo" })
+    fun animationLibraryContainsTwoHundredFiftyPresetsAcrossTypes() {
+        assertEquals(250, VcsPresetCatalog.animations.size)
+        assertEquals(250, VcsPresetCatalog.animations.map { it.name }.distinct().size)
+        assertEquals(84, VcsPresetCatalog.animations.count { it.kind == "In" })
+        assertEquals(83, VcsPresetCatalog.animations.count { it.kind == "Out" })
+        assertEquals(83, VcsPresetCatalog.animations.count { it.kind == "Combo" })
         assertTrue(VcsPresetCatalog.animations.all {
             it.category in listOf("Documentary", "Islamic", "Nature") && it.motion.isNotBlank()
         })
