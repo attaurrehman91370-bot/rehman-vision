@@ -5227,7 +5227,7 @@ class EditorActivity : Activity() {
                 start()
             }
             setOnCompletionListener {
-                if (!previewOverlapLoadGuard.isCurrent(overlapLoadToken) || currentPreviewIndex != sourceIndex) return@setOnCompletionListener
+                if (!previewOverlapLoadGuard.isCurrent(overlapLoadToken) || currentPreviewIndex != sourceIndex || previewOverlapVideoView !== this) return@setOnCompletionListener
                 if (previewOverlapNextIndex == next) promotePreviewOverlap(next)
                 else if (currentPreviewIndex == next && videoView === this) advancePreviewMedia()
             }
