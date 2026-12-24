@@ -21,6 +21,24 @@ class TransitionSpeedTimelineTest {
         assertEquals(4L, TransitionSpeedTimeline.outputDurationMs(0L, 4L, 1f, "Montage"))
     }
 
+    @Test fun splittingAtSpeedPhaseBoundariesDoesNotAccumulateRoundingDrift() {
+        val whole = TransitionSpeedTimeline.outputDurationMs(0L, 120_000L, 1f, "Montage")
+        val split = (0L until 120_000L step 1_000L).sumOf { start ->
+            TransitionSpeedTimeline.outputDurationMs(start, start + 1_000L, 1f, "Montage")
+        }
+        assertTrue(kotlin.math.abs(whole - split) <= 1L)
+    }
+
+    @Test fun sourceOffsetMappingRemainsMonotonicAcrossSpeedPhases() {
+        val offsets = (0L..4_000L step 250L).map { output ->
+            TransitionSpeedTimeline.sourceOffsetMsForOutputMs(
+                0L, 8_000L, 1f, "Montage", output
+            )
+        }
+        assertTrue(offsets.zipWithNext().all { (a, b) -> b >= a })
+        assertTrue(offsets.all { it in 0L..8_000L })
+    }
+
     @Test fun sourceOffsetInvertsTheIntegratedMontageTimeline() {
         val sourceOffset = TransitionSpeedTimeline.sourceOffsetMsForOutputMs(
             0L, 4_000L, 1f, "Montage", 1_000L
