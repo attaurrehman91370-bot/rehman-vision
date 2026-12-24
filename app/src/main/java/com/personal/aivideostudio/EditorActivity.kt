@@ -2966,16 +2966,56 @@ class EditorActivity : Activity() {
         if(previewMediaUris.size<=1){announce("At least one source clip must remain.");return}
         saveSnapshot();val a=previewMediaUris.toMutableList();a.removeAt(currentPreviewIndex);previewMediaUris=a;if(currentPreviewIndex in previewClipIds.indices){val removedKey=ClipInstanceIdentity.key(previewClipIds.removeAt(currentPreviewIndex));clipTrims.remove(removedKey);clipSplits.remove(removedKey)};currentPreviewIndex=currentPreviewIndex.coerceAtMost(a.lastIndex);savedMediaOrder=a.map{it.toString()};saveDraft();render();announce("Clip deleted.")
     }
-    private fun freezeCurrentFrame(){
-        val uri=previewMediaUris.getOrNull(currentPreviewIndex)?:return
-        runCatching{
-            val retriever=MediaMetadataRetriever()
-            val bitmap=try{retriever.setDataSource(this,uri);retriever.getFrameAtTime((videoView?.currentPosition?:0).toLong()*1000,MediaMetadataRetriever.OPTION_CLOSEST_SYNC)}finally{retriever.release()}
-            if(bitmap==null){announce("Could not capture this frame.");return}
-            val file=projectMediaFile("freeze-frame","jpg")
-            FileOutputStream(file).use{bitmap.compress(Bitmap.CompressFormat.JPEG,94,it)}
-            saveSnapshot();val frozen=FileProvider.getUriForFile(this,"${packageName}.fileprovider",file);val a=previewMediaUris.toMutableList();a.add(currentPreviewIndex+1,frozen);previewMediaUris=a;previewClipIds.add(currentPreviewIndex+1,ClipInstanceIdentity.newId());savedMediaOrder=a.map{it.toString()};currentPreviewIndex++;saveDraft();render();announce("Freeze frame inserted as a still clip.")
-        }.onFailure{announce("Freeze frame failed: "+(it.message?:"unknown error"))}
+    private fun freezeCurrentFrame() {
+        val uri = previewMediaUris.getOrNull(currentPreviewIndex) ?: return
+        var outputFile: File? = null
+        runCatching {
+            val retriever = MediaMetadataRetriever()
+            val bitmap = try {
+                retriever.setDataSource(this, uri)
+                val timeUs = (videoView?.currentPosition ?: 0).toLong().coerceAtLeast(0L) * 1_000L
+                val width = retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_VIDEO_WIDTH)?.toIntOrNull()?.coerceAtLeast(1) ?: 640
+                val height = retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_VIDEO_HEIGHT)?.toIntOrNull()?.coerceAtLeast(1) ?: 640
+                val scale = minOf(1f, 1280f / maxOf(width, height).toFloat())
+                val targetWidth = (width * scale).toInt().coerceAtLeast(1)
+                val targetHeight = (height * scale).toInt().coerceAtLeast(1)
+                if (Build.VERSION.SDK_INT >= 27) {
+                    retriever.getScaledFrameAtTime(timeUs, MediaMetadataRetriever.OPTION_CLOSEST_SYNC, targetWidth, targetHeight)
+                } else {
+                    retriever.getFrameAtTime(timeUs, MediaMetadataRetriever.OPTION_CLOSEST_SYNC)
+                }
+            } finally {
+                retriever.release()
+            } ?: run {
+                announce("Could not capture this frame.")
+                return
+            }
+            val file = projectMediaFile("freeze-frame", "jpg")
+            outputFile = file
+            try {
+                FileOutputStream(file).use { stream ->
+                    if (!bitmap.compress(Bitmap.CompressFormat.JPEG, 94, stream)) {
+                        throw IllegalStateException("Could not write the captured frame.")
+                    }
+                }
+            } finally {
+                bitmap.recycle()
+            }
+            saveSnapshot()
+            val frozen = FileProvider.getUriForFile(this, "${packageName}.fileprovider", file)
+            val updated = previewMediaUris.toMutableList()
+            updated.add(currentPreviewIndex + 1, frozen)
+            previewMediaUris = updated
+            previewClipIds.add(currentPreviewIndex + 1, ClipInstanceIdentity.newId())
+            savedMediaOrder = updated.map { it.toString() }
+            currentPreviewIndex++
+            saveDraft()
+            render()
+            announce("Freeze frame inserted as a still clip.")
+        }.onFailure {
+            outputFile?.delete()
+            announce("Freeze frame failed: " + (it.message ?: "unknown error"))
+        }
     }
     private fun extractSelectedAudio(){
         val uri=previewMediaUris.getOrNull(currentPreviewIndex)?:return
@@ -4425,8 +4465,11 @@ class EditorActivity : Activity() {
                 transitionBoundarySampleTimesMs
             ).map { TransitionTimelinePlanner.millisecondsToMicroseconds(it) }
             for (timeUs in sampleTimesUs) {
-                val frame = retriever.getFrameAtTime(timeUs, MediaMetadataRetriever.OPTION_CLOSEST)
-                    ?: return "A representative rendered video frame could not be decoded at ${timeUs / 1_000L} ms."
+                val frame = if (Build.VERSION.SDK_INT >= 27) {
+                    retriever.getScaledFrameAtTime(timeUs, MediaMetadataRetriever.OPTION_CLOSEST, 640, 640)
+                } else {
+                    retriever.getFrameAtTime(timeUs, MediaMetadataRetriever.OPTION_CLOSEST)
+                } ?: return "A representative rendered video frame could not be decoded at ${timeUs / 1_000L} ms."
                 frame.recycle()
             }
             null
