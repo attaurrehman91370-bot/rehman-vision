@@ -11,6 +11,7 @@ import kotlin.math.roundToLong
  * SpeedProvider. Source time is absolute within the imported clip, so splitting
  * a clip does not restart the curve or shift the embedded audio phase.
  */
+@androidx.media3.common.util.UnstableApi
 internal object TransitionSpeedTimeline {
     private const val PHASE_DURATION_MS = 1_000L
 
@@ -63,12 +64,7 @@ internal object TransitionSpeedTimeline {
         return (nextBoundaryUs - sourceStartMs * 1_000L).coerceAtLeast(relativeTimeUs + 1L)
     }
 
-    fun outputDurationMs(
-        sourceStartMs: Long,
-        sourceEndMs: Long,
-        baseSpeed: Float,
-        curve: String
-    ): Long {
+    fun outputDurationMs(sourceStartMs: Long, sourceEndMs: Long, baseSpeed: Float, curve: String): Long {
         validateRange(sourceStartMs, sourceEndMs, baseSpeed)
         if (curve == "None" || curve.isBlank()) {
             return ((sourceEndMs - sourceStartMs) / baseSpeed.coerceIn(0.2f, 8f)).toLong().coerceAtLeast(1L)
@@ -81,15 +77,12 @@ internal object TransitionSpeedTimeline {
             val nextBoundary = if (cursor > Long.MAX_VALUE - step) sourceEndMs else cursor + step
             val end = minOf(sourceEndMs, nextBoundary)
             val speed = (baseSpeed.coerceIn(0.2f, 8f) * factorAt(cursor, curve)).coerceIn(0.2f, 8f)
-            // Keep fractional output time across phase boundaries. Rounding each
-            // one-second bucket independently accumulates drift on long clips.
             outputMs += (end - cursor).toDouble() / speed.toDouble()
             cursor = end
         }
         return outputMs.roundToLong().coerceAtLeast(1L)
     }
 
-    /** Finds the source span ending at a boundary that represents an output-time duration. */
     fun sourceSpanForTrailingOutputDurationMs(
         lowerSourceBoundMs: Long,
         boundarySourceMs: Long,
@@ -104,8 +97,6 @@ internal object TransitionSpeedTimeline {
         val available = outputDurationMs(lowerSourceBoundMs, boundarySourceMs, baseSpeed, curve)
         if (available <= requestedOutputDurationMs) return boundarySourceMs - lowerSourceBoundMs
         if (curve == "None" || curve.isBlank()) {
-            // Invert constant-speed timing directly. Binary-searching a truncated
-            // output duration can over-extend the source span by one millisecond.
             val speed = baseSpeed.coerceIn(0.2f, 8f).toDouble()
             val exactSpan = (requestedOutputDurationMs.toDouble() * speed).roundToLong()
             return exactSpan.coerceIn(1L, boundarySourceMs - lowerSourceBoundMs)
@@ -124,7 +115,6 @@ internal object TransitionSpeedTimeline {
         return boundarySourceMs - bestStart
     }
 
-    /** Maps an output-time offset back to the corresponding source-time offset. */
     fun sourceOffsetMsForOutputMs(
         sourceStartMs: Long,
         sourceEndMs: Long,
@@ -148,8 +138,6 @@ internal object TransitionSpeedTimeline {
             val end = minOf(sourceEndMs, nextBoundary)
             val speed = (baseSpeed.coerceIn(0.2f, 8f) * factorAt(cursor, curve)).coerceIn(0.2f, 8f)
             val sourceSpan = end - cursor
-            // Match outputDurationMs: phase fractions are accumulated without
-            // per-phase rounding, then source position is rounded only once.
             val outputSpan = sourceSpan.toDouble() / speed.toDouble()
             if (remainingOutput <= outputSpan) {
                 val sourceDelta = (remainingOutput * speed.toDouble()).roundToLong()
