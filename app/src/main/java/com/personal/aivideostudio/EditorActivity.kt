@@ -436,10 +436,27 @@ class EditorActivity : Activity() {
     private fun render() {
         sheet?.let { (it.parent as? ViewGroup)?.removeView(it) }
         root.removeAllViews()
-        when (screen) {
-            "home" -> renderHome()
-            "settings" -> renderSettings()
-            else -> renderEditor()
+        try {
+            when (screen) {
+                "home" -> renderHome()
+                "settings" -> renderSettings()
+                else -> renderEditor()
+            }
+        } catch (error: Exception) {
+            android.util.Log.e("VisionCraftEditor", "Screen render failed: $screen", error)
+            sheet = null
+            root.removeAllViews()
+            root.gravity = Gravity.CENTER
+            root.addView(label("Editor could not load this screen. Your project draft is preserved.", 14, Color.WHITE), lp(-1, dp(72)))
+            root.addView(button("Retry Editor", "Retry loading the editor screen") {
+                screen = "editor"
+                render()
+            }, lp(-1, dp(52)))
+            root.addView(button("Return to Projects", "Close the editor and return to projects") {
+                saveDraft()
+                finish()
+            }, lp(-1, dp(52)))
+            announce("Editor screen failed to load. Your draft has been preserved.")
         }
     }
 
@@ -488,11 +505,12 @@ class EditorActivity : Activity() {
         base.addView(playback(),lp(-1,dp(48)))
         base.addView(timeline(),LinearLayout.LayoutParams(-1,0,3.2f))
         if (sheet == null) base.addView(toolbar(),lp(-1,dp(52)))
-        base.importantForAccessibility=View.IMPORTANT_FOR_ACCESSIBILITY_AUTO
+        base.importantForAccessibility = if (sheet != null) View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS else View.IMPORTANT_FOR_ACCESSIBILITY_AUTO
         editorFrame.addView(base,FrameLayout.LayoutParams(-1,-1))
         sheet?.let { dock ->
             dock.importantForAccessibility=View.IMPORTANT_FOR_ACCESSIBILITY_YES
             dock.isFocusable=false
+            ViewCompat.setAccessibilityPaneTitle(dock, activeToolName + " controls")
             editorFrame.addView(dock,FrameLayout.LayoutParams(-1,dp(240),Gravity.BOTTOM))
             editorFrame.post { if(dock.parent===editorFrame){val h=(editorFrame.height*0.36f).toInt().coerceIn(dp(190),dp(280));dock.layoutParams=FrameLayout.LayoutParams(-1,h,Gravity.BOTTOM)} }
         }
@@ -1103,8 +1121,14 @@ class EditorActivity : Activity() {
             }
         }
         render()
-        sheet?.sendAccessibilityEvent(android.view.accessibility.AccessibilityEvent.TYPE_WINDOW_CONTENT_CHANGED)
-        panel.getChildAt(0)?.requestFocus()
+        sheet?.post {
+            val header = panel.getChildAt(0) as? ViewGroup
+            val firstControl = header?.getChildAt(0) ?: panel.getChildAt(0)
+            firstControl?.requestFocus()
+            firstControl?.sendAccessibilityEvent(android.view.accessibility.AccessibilityEvent.TYPE_VIEW_FOCUSED)
+            sheet?.sendAccessibilityEvent(android.view.accessibility.AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED)
+            announce(name + " controls opened.")
+        }
     }
 
     private fun settingKey(tool:String,name:String)=tool.lowercase().replace(" ","_")+"."+name.lowercase().replace(" ","_").replace("/","_")
@@ -1840,10 +1864,24 @@ class EditorActivity : Activity() {
     }
 
     private fun addAutoTransitionControls(panel: LinearLayout) {
-        panel.addView(label("400 rendered transition profiles in 5 categories. Search or browse by category. Auto selection uses low-resolution visual-change analysis, not semantic scene detection.", 11, Color.LTGRAY), lp(-1, dp(58)))
-        panel.addView(button("Analyze & Apply Clip Transitions", "Compare the ending and starting frames of adjacent clips and choose transitions") {
+        val selectedTransitionCategory = toolSettings.optString("edit.auto_transition_category", "blend")
+            .takeIf { id -> TransitionCatalog.categories.any { it.id == id } } ?: "blend"
+        panel.addView(label("400 transition profiles · 5 categories. Choose a category, then select a style for each boundary.", 11, Color.LTGRAY), lp(-1, dp(44)))
+        categoryButtons(panel, listOf("Blend & Light", "Zoom & Reveal", "Directional", "Push", "Motion"), TransitionCatalog.categories.first { it.id == selectedTransitionCategory }.title) { title ->
+            TransitionCatalog.categories.firstOrNull { it.title == title }?.let { category ->
+                toolSettings.put("edit.auto_transition_category", category.id)
+                saveDraft()
+                openTool("Auto Transitions")
+            }
+        }
+        panel.addView(button("Auto Transition", "Select automatic transition analysis mode") {
+            fxMode = "Auto Transition"
+            announce("Auto Transition selected. Press OK to analyze and apply transitions.")
+            openTool("FX")
+        }, lp(-1, dp(46)))
+        panel.addView(button("OK · Apply Auto Transition", "Analyze clip and split boundaries, then apply the suggested transitions") {
             analyzeAndApplyAutoTransitions(false)
-        }, lp(-1, dp(48)))
+        }, lp(-1, dp(50)))
         panel.addView(button("Regenerate Auto Transitions", "Reanalyze clip and split boundaries while preserving manual choices") {
             analyzeAndApplyAutoTransitions(true)
         }, lp(-1, dp(46)))
@@ -1856,12 +1894,12 @@ class EditorActivity : Activity() {
                 val current = AutoTransitionSuggestion.normalize(transitions.optJSONObject(key)?.optString("name", "Fade"))
                 panel.addView(label("Clip ${mediaIndex + 1} → Clip ${mediaIndex + 2} · $current", 12, Color.WHITE), lp(-1, dp(28)))
                 val choices = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
-                listOf("Fade", "Slide", "Zoom", "Flash").forEach { choice ->
-                    choices.addView(button(if (current == choice) "✓ $choice" else choice, "Set transition between clip ${mediaIndex + 1} and ${mediaIndex + 2} to $choice") {
-                        setAutoTransitionForBoundary(key, "Clip ${mediaIndex + 1} to ${mediaIndex + 2}", choice)
-                    }, LinearLayout.LayoutParams(dp(104), dp(44)).apply { setMargins(dp(2), 0, dp(2), 0) })
+                TransitionCatalog.search("", selectedTransitionCategory).take(12).forEach { definition ->
+                    choices.addView(button(if (current == definition.name || current == definition.familyId) "✓ ${definition.name}" else definition.name, "Set transition between clip ${mediaIndex + 1} and ${mediaIndex + 2} to ${definition.name}") {
+                        setAutoTransitionForBoundary(key, "Clip ${mediaIndex + 1} to ${mediaIndex + 2}", definition.name)
+                    }, LinearLayout.LayoutParams(dp(148), dp(48)).apply { setMargins(dp(3), 0, dp(3), 0) })
                 }
-                panel.addView(HorizontalScrollView(this).apply { isHorizontalScrollBarEnabled = false; addView(choices) }, lp(-1, dp(48)))
+                panel.addView(HorizontalScrollView(this).apply { isHorizontalScrollBarEnabled = false; addView(choices) }, lp(-1, dp(52)))
                 panel.addView(button("Browse 400 transitions", "Search and choose a transition from five categories") {
                     showTransitionCatalogPicker(key, "Clip ${mediaIndex + 1} to ${mediaIndex + 2}", current)
                 }, lp(-1, dp(44)))
@@ -1880,12 +1918,12 @@ class EditorActivity : Activity() {
                     val current = AutoTransitionSuggestion.normalize(transitions.optJSONObject(key)?.optString("name", "Fade"))
                     panel.addView(label("Clip ${mediaIndex + 1} split at ${clock(splitMs)} · $current", 12, Color.WHITE), lp(-1, dp(28)))
                     val choices = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
-                    listOf("Fade", "Slide", "Zoom", "Flash").forEach { choice ->
-                        choices.addView(button(if (current == choice) "✓ $choice" else choice, "Set transition at clip ${mediaIndex + 1} split ${clock(splitMs)} to $choice") {
-                            setAutoTransitionForBoundary(key, "Clip ${mediaIndex + 1} split at ${clock(splitMs)}", choice)
-                        }, LinearLayout.LayoutParams(dp(104), dp(44)).apply { setMargins(dp(2), 0, dp(2), 0) })
+                    TransitionCatalog.search("", selectedTransitionCategory).take(12).forEach { definition ->
+                        choices.addView(button(if (current == definition.name || current == definition.familyId) "✓ ${definition.name}" else definition.name, "Set transition at clip ${mediaIndex + 1} split ${clock(splitMs)} to ${definition.name}") {
+                            setAutoTransitionForBoundary(key, "Clip ${mediaIndex + 1} split at ${clock(splitMs)}", definition.name)
+                        }, LinearLayout.LayoutParams(dp(148), dp(48)).apply { setMargins(dp(3), 0, dp(3), 0) })
                     }
-                    panel.addView(HorizontalScrollView(this).apply { isHorizontalScrollBarEnabled = false; addView(choices) }, lp(-1, dp(48)))
+                    panel.addView(HorizontalScrollView(this).apply { isHorizontalScrollBarEnabled = false; addView(choices) }, lp(-1, dp(52)))
                     panel.addView(button("Browse 400 transitions", "Search and choose a transition from five categories") {
                         showTransitionCatalogPicker(key, "Clip ${mediaIndex + 1} split at ${clock(splitMs)}", current)
                     }, lp(-1, dp(44)))
@@ -2237,25 +2275,23 @@ class EditorActivity : Activity() {
         val selectedCategory = VcsEffectCatalog.categories.firstOrNull { it.id == categoryId }
             ?: VcsEffectCatalog.categories.first()
         panel.addView(label("EFFECT CATEGORIES · REAL-TIME EXPORT RENDERERS", 11, Color.LTGRAY))
-        VcsEffectCatalog.categories.forEach { category ->
-            panel.addView(button(
-                if (category.id == selectedCategory.id) "✓  ${category.title}" else category.title,
-                "Show ${category.title} effects"
-            ) {
+        categoryButtons(panel, VcsEffectCatalog.categories.map { it.title }, selectedCategory.title) { title ->
+            VcsEffectCatalog.categories.firstOrNull { it.title == title }?.let { category ->
                 toolSettings.put("fx.effect_category", category.id)
                 toolSettings.put("fx.effect_page", 0)
                 saveDraft()
                 openTool("FX")
-            }, lp(-1, dp(42)))
+            }
         }
         val allPresets = VcsEffectCatalog.presetsForCategory(selectedCategory.id)
         val page = toolSettings.optInt("fx.effect_page", 0).coerceIn(0, 9)
         val visiblePresets = allPresets.drop(page * 15).take(15)
         panel.addView(label("${selectedCategory.title.uppercase()} · ${allPresets.size} EFFECTS · PAGE ${page + 1}/10", 11, Color.WHITE))
+        val presetRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
         visiblePresets.forEach { preset ->
             val selected = toolSettings.optString("fx.effect_id", "") == preset.id
             val pending = previewEffectId == preset.id
-            panel.addView(button(
+            presetRow.addView(button(
                 (if (selected) "✓ APPLIED · " else if (pending) "• PREVIEW · " else "") + preset.name,
                 "Select ${preset.name} for preview"
             ) {
@@ -2264,8 +2300,9 @@ class EditorActivity : Activity() {
                 updatePreviewOverlays()
                 announce("Previewing ${preset.name}. Project settings are unchanged.")
                 openTool("FX")
-            }, lp(-1, dp(42)))
+            }, LinearLayout.LayoutParams(dp(156), dp(64)).apply { setMargins(dp(3), dp(2), dp(3), dp(2)) })
         }
+        panel.addView(HorizontalScrollView(this).apply { isHorizontalScrollBarEnabled = false; addView(presetRow) }, lp(-1, dp(72)))
         panel.addView(button("Preview Selected Effect", "Preview selected effect without applying it") {
             val id = previewEffectId ?: toolSettings.optString("fx.effect_id", "")
             if (VcsEffectCatalog.find(id) == null) {
@@ -2348,24 +2385,20 @@ class EditorActivity : Activity() {
     }
 
     private fun addAutoMotionControls(panel: LinearLayout) {
-        panel.addView(label("Smart mode analyzes one representative frame from each imported clip and chooses from all six categories. You can also lock one category manually.", 12, Color.LTGRAY), lp(-1, dp(66)))
+        panel.addView(label("Smart mode analyzes each scene and chooses a suitable motion category. You can also lock one category.", 12, Color.LTGRAY), lp(-1, dp(54)))
         val categoryId = toolSettings.optString("edit.auto_motion_category", "auto")
         val smartMode = categoryId == "auto"
-        panel.addView(button(if (smartMode) "✓ Smart · All Categories" else "Smart · All Categories", "Automatically choose the most suitable category for each imported clip") {
-            putSetting("edit.auto_motion_category", "auto")
-            announce("Smart mode will choose from all categories based on image content.")
-            fxMode = "Auto Motion"; openTool("FX")
-        }, lp(-1, dp(48)))
-        AutoMotionProfile.categories.forEach { item ->
-            panel.addView(button(if (item.id == categoryId) "✓  " + item.title else item.title, "Lock Auto Motion to " + item.title + " category") {
-                putSetting("edit.auto_motion_category", item.id)
-                announce(item.title + " selected. Press Start Auto Motion to process the project.")
-                fxMode = "Auto Motion"; openTool("FX")
-            }, lp(-1, dp(46)))
+        val selectedMotionLabel = if (smartMode) "Smart · All Categories" else AutoMotionProfile.categories.firstOrNull { it.id == categoryId }?.title ?: "Documentary"
+        categoryButtons(panel, listOf("Smart · All Categories") + AutoMotionProfile.categories.map { it.title }, selectedMotionLabel) { selected ->
+            val selectedId = if (selected == "Smart · All Categories") "auto" else AutoMotionProfile.categories.first { it.title == selected }.id
+            putSetting("edit.auto_motion_category", selectedId)
+            announce(selected + " selected. Press OK to apply Auto Motion.")
+            fxMode = "Auto Motion"
+            openTool("FX")
         }
         val categoryLabel = if (smartMode) "SMART · ALL SIX CATEGORIES" else AutoMotionProfile.categories.firstOrNull { it.id == categoryId }?.title?.uppercase() ?: "DOCUMENTARY"
         panel.addView(label("SELECTED MODE: $categoryLabel · 150 MOTION PRESETS PER CATEGORY", 11, Color.WHITE), lp(-1, dp(48)))
-        panel.addView(button("START AUTO MOTION", "Detect scene changes, analyze each scene, and apply a separate category-matched motion profile") {
+        panel.addView(button("OK · Apply Auto Motion", "Detect scene changes, analyze each scene, and apply a separate category-matched motion profile") {
             analyzeAndApplyAutoMotion(false)
         }, lp(-1, dp(54)))
         val motionMap = toolSettings.optJSONObject("edit.auto_motion_segments") ?: JSONObject()
@@ -2771,20 +2804,21 @@ class EditorActivity : Activity() {
     }
 
     private fun addAnimationPicker(panel: LinearLayout) {
-        panel.addView(button("Auto Motion", "Open Auto Motion from the Animation section") { fxMode = "Auto Motion"; openTool("FX") }, lp(-1, dp(44)))
         panel.addView(label("250 animations · 84 In, 83 Out, 83 Combo. Preview before applying.", 12, Color.LTGRAY))
         val kinds = listOf("In", "Out", "Combo")
         categoryButtons(panel, kinds, animationKind) { selected -> animationKind = selected; openTool("Animation") }
         val categories = listOf("All", "Documentary", "Islamic", "Nature")
         categoryButtons(panel, categories, animationCategory) { selected -> animationCategory = selected; openTool("Animation") }
+        val animationRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
         VcsPresetCatalog.animations.filter { it.kind == animationKind && (animationCategory == "All" || it.category == animationCategory) }.forEach { preset ->
-            panel.addView(button(if (pendingAnimationName == preset.name) "• " + preset.name else preset.name + " · " + preset.category,
+            animationRow.addView(button(if (pendingAnimationName == preset.name) "• " + preset.name else preset.name + " · " + preset.category,
                 "Select " + preset.kind + " animation " + preset.name + ", " + preset.category) {
                 pendingAnimationName = preset.name
                 announce(preset.name + " selected. Preview before applying.")
                 openTool("Animation")
-            }, lp(-1, dp(46)))
+            }, LinearLayout.LayoutParams(dp(148), dp(54)).apply { setMargins(dp(3), dp(2), dp(3), dp(2)) })
         }
+        panel.addView(HorizontalScrollView(this).apply { isHorizontalScrollBarEnabled = false; addView(animationRow) }, lp(-1, dp(62)))
         panel.addView(button("Preview Animation", "Preview " + pendingAnimationName + " without applying") {
             previewAnimationName = pendingAnimationName
             previewAnimationPreset(pendingAnimationName)
@@ -2983,16 +3017,16 @@ class EditorActivity : Activity() {
             "Text"->{num("Text Size",22,8,120,"sp",listOf(1,5,10));num("Letter Spacing",0,-20,100,"",listOf(1,5,10));num("Line Spacing",100,50,300,"%",listOf(1,5,10));num("Outline",0,0,20,"px",listOf(1,2,5));num("Shadow",0,0,30,"px",listOf(1,2,5));num("Glow",0,0,30,"px",listOf(1,2,5));num("Background Opacity",0,0,100,"%",listOf(1,5,10));num("Corner Radius",0,0,60,"dp",listOf(1,5,10));pick("Font","Noto Sans","Noto Nastaliq Urdu","System");pick("Text Color","White","Yellow","Cyan","Green","Red");pick("Direction","RTL","LTR");pick("Alignment","Start","Center","End");pick("Animation In","None","Fade","Slide","Typewriter","Pop");pick("Animation Out","None","Fade","Slide","Pop");pick("Animation Loop","None","Fade","Pulse");num("Animation Duration",500,100,5000,"ms",listOf(100,250,500));panel.addView(button("Auto Captions (Urdu)","Recognize Urdu speech and add editable captions"){startAutoCaptions()},lp(-1,dp(48)));panel.addView(button("Edit Caption Text","Edit current caption text"){editCaptionText()},lp(-1,dp(48)));panel.addView(button("Export Captions as SRT","Show SRT captions"){saveCaptionsAsSrt()},lp(-1,dp(48)))}
             "Overlay"->{num("Opacity",100,0,100,"%",listOf(1,5,10));num("Mask Feather",0,0,100,"px",listOf(1,5,10));pick("Blend Mode","Normal","Screen","Overlay","Multiply");pick("Mask","None","Circle","Rectangle","Linear");toggle("Remove Background");toggle("Chroma Key");pick("Sticker","None","Star","Heart","Fire","Sparkle")}
             "FX"->{
-                val modeRow = LinearLayout(this).apply { orientation=LinearLayout.HORIZONTAL; gravity=Gravity.CENTER_VERTICAL }
-                modeRow.addView(button(if (fxMode == "Auto Motion") "✓ Auto Motion" else "Auto Motion", "Open Auto Motion controls") { fxMode = "Auto Motion"; openTool("FX") }, LinearLayout.LayoutParams(0, dp(48), 1f).apply { setMargins(dp(2), 0, dp(3), 0) })
-                modeRow.addView(button(if (fxMode == "Effects") "✓ Effects" else "Effects", "Open video effects controls") { fxMode = "Effects"; openTool("FX") }, LinearLayout.LayoutParams(0, dp(48), 1f).apply { setMargins(dp(3), 0, dp(2), 0) })
-                panel.addView(modeRow, lp(-1, dp(52)))
-                if (fxMode == "Auto Motion") {
-                    addAutoMotionControls(panel)
-                } else {
-                    addVideoEffectsControls(panel)
-                    pick("Transition","None","Fade","Dissolve","Slide","Zoom","Flash")
-                    num("Transition Duration",5,1,30,"×0.1s",listOf(1,2,5))
+                val modes = listOf("Effects", "Transitions", "Animations", "Auto Transition", "Auto Motion")
+                categoryButtons(panel, modes, if (fxMode in modes) fxMode else "Effects") { selected ->
+                    fxMode = selected
+                    openTool(if (selected == "Animations") "Animation" else "FX")
+                }
+                when (fxMode) {
+                    "Auto Motion" -> addAutoMotionControls(panel)
+                    "Auto Transition", "Transitions" -> addAutoTransitionControls(panel)
+                    "Animations" -> addAnimationPicker(panel)
+                    else -> addVideoEffectsControls(panel)
                 }
             }
             "Filter"->{filterScope="all";addFilterPicker(panel,false)}
