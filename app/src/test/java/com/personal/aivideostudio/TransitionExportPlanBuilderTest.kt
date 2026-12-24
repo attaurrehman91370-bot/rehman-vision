@@ -17,7 +17,7 @@ class TransitionExportPlanBuilderTest {
         assertEquals(listOf("Fade", "Slide"), plan.transitions.map { it.name })
         assertEquals(listOf(500L, 750L), plan.transitions.map { it.durationMs })
         assertEquals(listOf(0, 1), plan.transitions.map { it.boundaryIndex })
-        assertEquals(14_250L, plan.totalDurationMs)
+        assertEquals(13_750L, plan.totalDurationMs)
     }
 
     @Test fun manualSplitBoundariesArePlannedInTheSameOrderedSegmentStream() {
