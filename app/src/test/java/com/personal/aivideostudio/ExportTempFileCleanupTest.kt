@@ -1,5 +1,6 @@
 package com.personal.aivideostudio
 
+import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -37,6 +38,32 @@ class ExportTempFileCleanupTest {
         assertFalse(ExportTempFileCleanup.isExpiredOwnedExportTemp(
             "silence-5000.wav.tmp", now + 1L, now
         ))
+    }
+
+    @Test
+    fun cleanupDeletesOnlyExpiredOwnedTemporaryFiles() {
+        val directory = createTempDir(prefix = "vcs-cleanup-test")
+        try {
+            val now = 200_000_000L
+            val expiredTail = java.io.File(directory, "vcs-transition-tail-1.png").apply {
+                writeBytes(byteArrayOf(1))
+                setLastModified(now - 86_400_000L)
+            }
+            val expiredSilenceTemp = java.io.File(directory, "silence-5000.wav.tmp").apply {
+                writeBytes(byteArrayOf(1))
+                setLastModified(now - 86_400_000L)
+            }
+            val userFile = java.io.File(directory, "user-recording.wav.tmp").apply {
+                writeBytes(byteArrayOf(1))
+                setLastModified(now - 90_000_000L)
+            }
+            assertEquals(2, ExportTempFileCleanup.cleanup(directory, now))
+            assertFalse(expiredTail.exists())
+            assertFalse(expiredSilenceTemp.exists())
+            org.junit.Assert.assertTrue(userFile.exists())
+        } finally {
+            directory.deleteRecursively()
+        }
     }
 
     @Test
