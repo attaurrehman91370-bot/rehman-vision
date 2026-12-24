@@ -359,3 +359,25 @@ class AudioTimelinePlannerTest {
     }
 
 }
+
+class AudioVideoSyncPolicyTest {
+    @Test fun acceptsAudioDurationWithinEncoderTolerance() {
+        assertTrue(AudioVideoSyncPolicy.isWithinDurationTolerance(10_000L, 11_400L))
+        assertTrue(AudioVideoSyncPolicy.isWithinDurationTolerance(10_000L, 8_500L))
+    }
+
+    @Test fun rejectsAudioThatEndsTooEarlyOrTooLate() {
+        assertTrue(!AudioVideoSyncPolicy.isWithinDurationTolerance(10_000L, 8_499L))
+        assertTrue(!AudioVideoSyncPolicy.isWithinDurationTolerance(10_000L, 11_501L))
+    }
+
+    @Test fun reportsAbsoluteDurationDrift() {
+        assertEquals(250L, AudioVideoSyncPolicy.durationDriftMs(10_000L, 9_750L))
+        assertEquals(250L, AudioVideoSyncPolicy.durationDriftMs(10_000L, 10_250L))
+    }
+
+    @Test(expected = IllegalArgumentException::class)
+    fun rejectsNegativeExpectedAudioEnd() {
+        AudioVideoSyncPolicy.durationDriftMs(-1L, 0L)
+    }
+}
