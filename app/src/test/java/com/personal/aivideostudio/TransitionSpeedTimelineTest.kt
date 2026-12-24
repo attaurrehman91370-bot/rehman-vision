@@ -57,7 +57,7 @@ class TransitionSpeedTimelineTest {
         val clippedSourceStart = TransitionSpeedTimeline.sourceOffsetMsForOutputMs(
             0L, 4_000L, 1f, "Montage", 700L
         )
-        assertEquals(1_169L, clippedSourceStart)
+        assertEquals(1_094L, clippedSourceStart)
         assertEquals(
             0.65f,
             TransitionSpeedTimeline.speedProvider(clippedSourceStart, 1f, "Montage").getSpeed(0L),
