@@ -4245,7 +4245,7 @@ class EditorActivity : Activity() {
                     actualVideoDurationMs / 2L,
                     (actualVideoDurationMs - 100L).coerceAtLeast(0L)
                 ) + transitionBoundarySampleTimesMs.map { it.coerceIn(0L, lastValidFrameTimeMs) }
-            ).distinct().sorted().map { it * 1_000L }
+            ).distinct().sorted().map { TransitionTimelinePlanner.millisecondsToMicroseconds(it) }
             for (timeUs in sampleTimesUs) {
                 val frame = retriever.getFrameAtTime(timeUs, MediaMetadataRetriever.OPTION_CLOSEST)
                     ?: return "A representative rendered video frame could not be decoded at ${timeUs / 1_000L} ms."
