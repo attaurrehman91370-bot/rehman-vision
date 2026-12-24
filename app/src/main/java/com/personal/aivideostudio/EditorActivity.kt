@@ -3576,7 +3576,7 @@ class EditorActivity : Activity() {
             val autoReframeTrack = if (toolSettings.optBoolean("ratio.auto_reframe_all", false)) readAutoReframeTrack(raw) else null
             val autoReframeSourceRatio = autoReframeTrack?.first ?: ratio
             val autoReframePoints = autoReframeTrack?.second.orEmpty()
-            val clipSplitPoints = clipSplits[clipStateKey(mediaIndex)] ?: if (raw == sourceVideo) splitMarkers else emptyList()
+            val clipSplitPoints = clipSplits[clipStateKey(mediaIndex)] ?: if (raw == sourceVideo && mediaIndex == mediaSources.indexOfFirst { it == sourceVideo }) splitMarkers else emptyList()
             val splitPoints = if (isVideo) clipSplitPoints.filter { it > clipStart && it < clipEnd }.distinct().sorted() else emptyList()
             val boundaries = (listOf(clipStart) + splitPoints + listOf(clipEnd)).distinct().sorted()
             val hasSourceAudio = isVideo && hasAudioTrack(uri)
