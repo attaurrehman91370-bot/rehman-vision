@@ -1909,7 +1909,7 @@ class EditorActivity : Activity() {
         }
         if (!type.startsWith("video/")) return null
         val duration = mediaDurationMs(uri).toLong().coerceAtLeast(1L)
-        val trim = clipTrims[clipStateKey(mediaIndex)]
+        val trim = previewMediaUris.indexOf(uri).takeIf { it >= 0 }?.let { clipTrims[clipStateKey(it)] }
         val startMs = (trim?.startMs?.toLong() ?: 0L).coerceAtLeast(0L)
         val endMs = (trim?.endMs?.toLong()?.takeIf { it > startMs } ?: duration).coerceAtMost(duration)
         val frameMs = atTimeMs?.coerceIn(startMs, (endMs - 1L).coerceAtLeast(startMs)) ?: if (atEnd) (endMs - 120L).coerceAtLeast(startMs) else (startMs + 120L).coerceAtMost(endMs - 1L)
