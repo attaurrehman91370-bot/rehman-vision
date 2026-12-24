@@ -6,6 +6,38 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class AutoMotionProfileTest {
+    @Test
+    fun zeroIntensityKeepsEveryGeneratedMotionCompletelyStatic() {
+        AutoMotionProfile.effects.forEach { effect ->
+            assertEquals(
+                AutoMotionProfile.Transform(1f, 0f, 0f, 0f),
+                AutoMotionProfile.evaluate(effect.id, 0.63f, 0f)
+            )
+        }
+    }
+
+    @Test
+    fun everyGeneratedMotionRemainsFiniteAndWithinSafeTransformBounds() {
+        val checkpoints = listOf(0f, 0.1f, 0.25f, 0.5f, 0.75f, 0.9f, 1f)
+        AutoMotionProfile.effects.forEach { effect ->
+            checkpoints.forEach { progress ->
+                val transform = AutoMotionProfile.evaluate(effect.id, progress, 1f)
+                assertTrue("Non-finite scale in ${effect.id}", transform.scale.isFinite())
+                assertTrue("Unsafe scale in ${effect.id}", transform.scale in 0.5f..1.5f)
+                assertTrue("Non-finite x in ${effect.id}", transform.x.isFinite())
+                assertTrue("Non-finite y in ${effect.id}", transform.y.isFinite())
+                assertTrue("Non-finite rotation in ${effect.id}", transform.rotation.isFinite())
+            }
+        }
+    }
+
+    @Test
+    fun visualAnalysisSignalsInfluenceTheSelectedMotionVariation() {
+        val lowVisualSignal = AutoMotionProfile.recommendEffect("documentary", 5_000L, 0.1f, 0.1f, 2)
+        val highVisualSignal = AutoMotionProfile.recommendEffect("documentary", 5_000L, 0.9f, 0.9f, 2)
+        assertNotEquals(lowVisualSignal.id, highVisualSignal.id)
+    }
+
     @Test fun cinematicPushStartsNeutralAndEndsZoomed() {
         val start = AutoMotionProfile.evaluate("Cinematic Push", 0f, 1f)
         val end = AutoMotionProfile.evaluate("Cinematic Push", 1f, 1f)
