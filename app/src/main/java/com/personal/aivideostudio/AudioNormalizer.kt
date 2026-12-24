@@ -101,6 +101,9 @@ object AudioNormalizer {
                     }
                 }
             }
+            require(outputDone) {
+                "Audio decoding did not reach end-of-stream before the safety timeout."
+            }
             require(samples > 0L && peak > 0.00001) { "Audio is silent or could not be decoded." }
             val rms = sqrt(sumSquares / samples)
             val targetRms = 0.12589254 // -18 dBFS, moderate perceived loudness
