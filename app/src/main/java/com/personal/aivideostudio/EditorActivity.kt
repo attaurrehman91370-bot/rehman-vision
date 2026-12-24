@@ -252,6 +252,8 @@ class EditorActivity : Activity() {
     private var activeAutoTransitions = false
     private var autoReframeThread: Thread? = null
     private var autoReframeDialog: ProgressDialog? = null
+    private var autoTransitionsDialog: ProgressDialog? = null
+    private var autoMotionDialog: ProgressDialog? = null
     private var normalizationDialog: ProgressDialog? = null
     private val denoiseProgressHandler = Handler(Looper.getMainLooper())
     private val denoiseProgressTask = object : Runnable {
@@ -1295,6 +1297,7 @@ class EditorActivity : Activity() {
     }
 
     private fun denoiseImportedAudioForPreview(rawUri: String, isVoice: Boolean) {
+        if (!hasMemoryHeadroom("Audio noise removal")) return
         if (!HeavyProcessingPolicy.mayStartAnotherOperation(
                 activeDenoiseTransformer != null, activeTransformer != null, activeAutoMotion, activeAutoTransitions,
                 audioNormalizationInProgress, backgroundRemovalInProgress, autoReframeThread != null
@@ -2124,6 +2127,7 @@ class EditorActivity : Activity() {
             setCancelable(false)
             show()
         }
+        autoTransitionsDialog = progress
         Thread {
             try {
                 val generated = JSONObject()
@@ -2175,6 +2179,7 @@ class EditorActivity : Activity() {
                     if (!editorAsyncGuard.isCurrent(asyncToken) || isFinishing || isDestroyed) return@runOnUiThread
                     activeAutoTransitions = false
                     if (progress.isShowing) progress.dismiss()
+                    autoTransitionsDialog = null
                     if (mediaSnapshot != previewMediaUris) {
                         announce("Media order changed during analysis. Existing transition settings were kept; run analysis again.")
                         return@runOnUiThread
@@ -2216,6 +2221,7 @@ class EditorActivity : Activity() {
                     if (!editorAsyncGuard.isCurrent(asyncToken) || isFinishing || isDestroyed) return@runOnUiThread
                     activeAutoTransitions = false
                     if (progress.isShowing) progress.dismiss()
+                    autoTransitionsDialog = null
                     if (!isFinishing && !isDestroyed) announce("Auto Transitions failed: " + (error.message ?: "boundary comparison error"))
                 }
             }
@@ -2461,6 +2467,7 @@ class EditorActivity : Activity() {
             setCancelable(false)
             show()
         }
+        autoMotionDialog = progress
         Thread {
             val visualLabeler = if (categoryId == "auto") {
                 runCatching { ImageLabeling.getClient(ImageLabelerOptions.DEFAULT_OPTIONS) }
@@ -2525,6 +2532,7 @@ class EditorActivity : Activity() {
                     if (!editorAsyncGuard.isCurrent(asyncToken) || isFinishing || isDestroyed) return@runOnUiThread
                     activeAutoMotion = false
                     if (progress.isShowing) progress.dismiss()
+                    autoMotionDialog = null
                     announce("Auto Motion failed: " + (error.message ?: "clip analysis error"))
                 }
                 return@Thread
@@ -2536,6 +2544,7 @@ class EditorActivity : Activity() {
                 progress.progress = 100
                 progress.setMessage("Auto Motion complete · 100%")
                 if (progress.isShowing) progress.dismiss()
+                autoMotionDialog = null
                 activeAutoMotion = false
                 saveSnapshot()
                 toolSettings.put("edit.auto_motion_segments", generated)
@@ -6150,6 +6159,14 @@ class EditorActivity : Activity() {
         autoReframeDialog?.setOnCancelListener(null)
         autoReframeDialog?.dismiss()
         autoReframeDialog = null
+        autoTransitionsDialog?.dismiss()
+        autoTransitionsDialog = null
+        autoMotionDialog?.dismiss()
+        autoMotionDialog = null
+        activeAutoTransitions = false
+        activeAutoMotion = false
+        backgroundRemovalInProgress = false
+        pendingExportAfterBackgroundRemoval = false
         if (isVoiceRecording) stopVoiceRecording(false)
         activeDenoiseCancellationGuard?.cancel()
         runCatching { activeDenoiseTransformer?.cancel() }
