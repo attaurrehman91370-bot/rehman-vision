@@ -2997,7 +2997,7 @@ class EditorActivity : Activity() {
             "Filter"->{filterScope="all";addFilterPicker(panel,false)}
             "Clip Filter"->{filterScope="clip";addFilterPicker(panel,true)}
             "Adjust"->{panel.addView(button("Auto Enhance","Apply a conservative enhancement preset to export"){saveSnapshot();val enabled=!toolSettings.optBoolean("adjust.auto_enhance",false);toolSettings.put("adjust.auto_enhance",enabled);if(enabled){toolSettings.put("adjust.brightness",4);toolSettings.put("adjust.contrast",112);toolSettings.put("adjust.saturation",108);brightness=4;contrast=112;saturation=108}else{toolSettings.put("adjust.brightness",0);toolSettings.put("adjust.contrast",100);toolSettings.put("adjust.saturation",100);brightness=0;contrast=100;saturation=100};saveDraft();updatePreviewOverlays();announce(if(enabled)"Auto Enhance enabled for export" else "Auto Enhance disabled");openTool("Adjust")},lp(-1,dp(48)));listOf("Brightness","Contrast","Saturation","Exposure","Temperature","Tint","Highlights","Shadows","Sharpen","Vignette","Fade").forEach{num(it,if(it=="Contrast"||it=="Saturation")100 else 0,-100,200,"",listOf(1,5,10))}}
-            "Ratio"->{panel.addView(button(if(toolSettings.optBoolean("ratio.auto_reframe_all",false)) "✓ Auto Reframe · Detect & Track" else "Auto Reframe · Detect & Track","Detect people in every clip and keep the subject centered while reframing to the selected aspect ratio") { runAutoReframe() },lp(-1,dp(48)));panel.addView(button("Reset Auto Reframe","Turn off subject tracking and restore normal framing") { saveSnapshot(); toolSettings.put("ratio.auto_reframe_all",false); previewMediaUris.forEach { toolSettings.remove(autoReframeTrackKey(it.toString())) }; applyTransform(); saveDraft(); announce("Auto Reframe disabled."); openTool("Ratio") },lp(-1,dp(42)));pick("Aspect Ratio","9:16","16:9","1:1","4:5","4:3","21:9");pick("Canvas Background","Smart Extend","Blur Low","Blur Medium","Blur High","Black","White","Navy","Purple","Gray","Green","Gradient 1","Gradient 2","Custom Image");panel.addView(label("Auto Reframe tracks people. If no person is detected, it uses a centered crop.",11,Color.LTGRAY));panel.addView(button("Choose Background Image","Choose canvas image"){chooseFile("image/*",REQUEST_CANVAS)},lp(-1,dp(48)))}
+            "Ratio"->{panel.addView(button(if(toolSettings.optBoolean("ratio.auto_reframe_all",false)) "✓ Auto Reframe · Detect & Track" else "Auto Reframe · Detect & Track","Detect people in every clip and keep the subject centered while reframing to the selected aspect ratio") { runAutoReframe() },lp(-1,dp(48)));panel.addView(button("Reset Auto Reframe","Turn off subject tracking and restore normal framing") { saveSnapshot(); toolSettings.put("ratio.auto_reframe_all",false); previewMediaUris.forEach { toolSettings.remove(autoReframeTrackKey(it.toString())) }; applyTransform(); saveDraft(); announce("Auto Reframe disabled."); openTool("Ratio") },lp(-1,dp(42)));pick("Aspect Ratio","9:16","16:9","1:1","4:5","4:3","21:9");pick("Canvas Background","Smart Extend","Blur Low","Blur Medium","Blur High","Black","White","Navy","Purple","Gray","Green","Gradient 1","Gradient 2","Custom Image");panel.addView(label("Auto Reframe tracks detected people. If no person is detected, the full image is preserved without cropping.",11,Color.LTGRAY));panel.addView(button("Choose Background Image","Choose canvas image"){chooseFile("image/*",REQUEST_CANVAS)},lp(-1,dp(48)))}
             "Speed"->{pick("Speed Preset","0.25x","0.5x","1x","1.5x","2x","4x");num("Speed",100,20,800,"",listOf(10,50,100));pick("Speed Curve","None","Montage","Hero","Jump Cut")}
             "Audio Volume"->{panel.addView(numericStepper("Volume","audio.volume",100,0,200,"%",listOf(1,5,10)));panel.addView(toggleControl("Mute","audio.mute"),lp(-1,dp(46)))}
             "Audio Fade"->{
@@ -4101,7 +4101,7 @@ class EditorActivity : Activity() {
                         return Matrix().apply {
                             val reframeScale=if(toolSettings.optBoolean("edit.center_reframe",false))1.12f else 1f
                             val subjectPoint = if (toolSettings.optBoolean("ratio.auto_reframe_all", false)) AutoReframeTracker.at(autoReframePoints, segmentStart + localMs) else null
-                            val autoCrop = if (toolSettings.optBoolean("ratio.auto_reframe_all", false)) AutoReframeTracker.crop(subjectPoint?.x ?: 0.5f, subjectPoint?.y ?: 0.5f, autoReframeSourceRatio, ratio) else null
+                            val autoCrop = if (toolSettings.optBoolean("ratio.auto_reframe_all", false)) AutoReframeTracker.cropForSubject(subjectPoint, autoReframeSourceRatio, ratio) else null
                             val finalScale=values.zoom.coerceIn(10,500)/100f*zoomFactor*transitionScale*reframeScale*motion.scale*(autoCrop?.scale ?: 1f)
                             setScale(finalScale*(if(transform=="Flip H"||transform=="Mirror")-1f else 1f),finalScale*(if(transform=="Flip V")-1f else 1f))
                             postRotate(values.rotation.toFloat()+animationRotation+motion.rotation)
@@ -5991,9 +5991,8 @@ class EditorActivity : Activity() {
         val subject = track?.second?.let { AutoReframeTracker.at(it, sourceTime) }
         val parts = aspectRatio.split(":")
         val targetRatio = if (parts.size == 2) (parts[0].toFloatOrNull() ?: 9f) / (parts[1].toFloatOrNull() ?: 16f) else 9f / 16f
-        val crop = if (autoReframe && track != null) AutoReframeTracker.crop(subject?.x ?: 0.5f, subject?.y ?: 0.5f, track.first, targetRatio) else null
+        val crop = if (autoReframe && track != null) AutoReframeTracker.cropForSubject(subject, track.first, targetRatio) else null
         if (autoReframe) {
-            toolSettings.put("edit.crop", "Fill")
             val fillScale = crop?.scale ?: 1f
             val viewWidth = target.width.coerceAtLeast(1).toFloat()
             val viewHeight = target.height.coerceAtLeast(1).toFloat()
@@ -6011,7 +6010,8 @@ class EditorActivity : Activity() {
         target.rotation = rotation.toFloat() + motion.rotation
         target.alpha = opacity / 100f
         imagePreviewView?.scaleType = when {
-            autoReframe -> ImageView.ScaleType.CENTER_CROP
+            autoReframe && subject != null -> ImageView.ScaleType.CENTER_CROP
+            autoReframe -> ImageView.ScaleType.FIT_CENTER
             toolSettings.optString("edit.crop", "Fit") == "Fill" -> ImageView.ScaleType.CENTER_CROP
             toolSettings.optString("edit.crop", "Fit") == "Center" -> ImageView.ScaleType.CENTER
             else -> ImageView.ScaleType.FIT_CENTER
@@ -6097,7 +6097,6 @@ class EditorActivity : Activity() {
                     toolSettings.put(autoReframeTrackKey(raw), JSONObject().put("sourceRatio", analysis.sourceRatio).put("detectedSubject", analysis.detectedSubject).put("points", points))
                 }
                 toolSettings.put("ratio.auto_reframe_all", true)
-                toolSettings.put("edit.crop", "Fill")
                 toolSettings.put("edit.center_reframe", false)
                 scale = 100; xPos = 0; yPos = 0; rotation = 0; frames.clear()
                 applyTransform()
