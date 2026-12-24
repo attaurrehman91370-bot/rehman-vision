@@ -45,4 +45,22 @@ class AutoReframeTrackerTest {
         assertEquals(0f, crop.translateX, 0.0001f)
         assertEquals(-(crop.scale - 1f), crop.translateY, 0.0001f)
     }
+    @Test fun noDetectedSubjectPreservesFullSourceFrame() {
+        assertEquals(
+            null,
+            AutoReframeTracker.cropForSubject(null, 16f / 9f, 9f / 16f)
+        )
+    }
+
+    @Test fun matchingAspectRatiosDoNotCropOrTranslate() {
+        val crop = AutoReframeTracker.cropForSubject(
+            AutoReframeTracker.Point(0L, 0.9f, 0.1f),
+            16f / 9f,
+            16f / 9f
+        )!!
+        assertEquals(1f, crop.scale, 0.0001f)
+        assertEquals(0f, crop.translateX, 0.0001f)
+        assertEquals(0f, crop.translateY, 0.0001f)
+    }
+
 }
