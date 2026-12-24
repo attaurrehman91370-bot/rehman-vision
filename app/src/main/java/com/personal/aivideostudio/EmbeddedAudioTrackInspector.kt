@@ -36,4 +36,8 @@ internal object EmbeddedAudioTrackInspector {
             status = Status.INSPECTION_FAILED,
             failureType = failureType.takeIf { it.isNotBlank() }
         )
+
+    /** A split source must have a known audio-track result before export planning. */
+    fun canSafelyProcessSplit(inspection: Inspection, hasInternalSplits: Boolean): Boolean =
+        !hasInternalSplits || inspection.status != Status.INSPECTION_FAILED
 }
