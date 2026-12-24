@@ -33,6 +33,23 @@ class ContinuousSourceAudioEffectPolicyTest {
     }
 
     @Test
+    fun preservesOriginalClipVolumeAndOtherTimelineSafeEffects() {
+        val originalVolume = androidx.media3.common.audio.ChannelMixingAudioProcessor()
+        val tone = AudioToneProcessor(2f, -1f, 1f, 0.2f)
+        val spatial = AudioSpatialProcessor(20, 10, 120)
+
+        val selection = ContinuousSourceAudioEffectPolicy.preserveVideoTimeline(
+            listOf(originalVolume, tone, spatial)
+        )
+
+        assertTrue(selection.skippedEffectNames.isEmpty())
+        assertEquals(3, selection.processors.size)
+        assertSame(originalVolume, selection.processors[0])
+        assertSame(tone, selection.processors[1])
+        assertSame(spatial, selection.processors[2])
+    }
+
+    @Test
     fun handlesAnEmptyEffectList() {
         val selection = ContinuousSourceAudioEffectPolicy.preserveVideoTimeline(emptyList())
 
