@@ -2508,8 +2508,14 @@ class EditorActivity : Activity() {
                         else AutoMotionVisualClassifier.Match(categoryId, 0f, emptyList())
                     val selectedCategory = if (categoryId == "auto") visualMatch.categoryId else categoryId
                     categoryCounts[selectedCategory] = (categoryCounts[selectedCategory] ?: 0) + 1
+                    val acceptedVisualLabels = labels.filter { it.confidence.isFinite() && it.confidence >= 0.25f }
+                    val visualLuminanceSignal = if (categoryId == "auto") visualMatch.confidence else 0.20f
+                    val visualColorSignal = if (categoryId == "auto" && acceptedVisualLabels.isNotEmpty()) {
+                        acceptedVisualLabels.map { it.confidence.coerceIn(0f, 1f) }.average().toFloat()
+                    } else 0.20f
                     val effect = AutoMotionProfile.recommendEffect(
-                        selectedCategory, clipDuration, 0.20f, 0.20f, mediaIndex + if (regenerate) 11 else 0
+                        selectedCategory, clipDuration, visualLuminanceSignal, visualColorSignal,
+                        mediaIndex + if (regenerate) 11 else 0
                     )
                     generated.put(segmentTransitionKey(mediaIndex, startMs), JSONObject()
                         .put("style", effect.id)
@@ -2546,6 +2552,13 @@ class EditorActivity : Activity() {
             }
             runOnUiThread {
                 if (!editorAsyncGuard.isCurrent(asyncToken) || isFinishing || isDestroyed) return@runOnUiThread
+                if (mediaSnapshot != previewMediaUris) {
+                    activeAutoMotion = false
+                    if (progress.isShowing) progress.dismiss()
+                    autoMotionDialog = null
+                    announce("Media order changed during Auto Motion. Existing motion settings were kept; run analysis again.")
+                    return@runOnUiThread
+                }
                 progress.progress = 100
                 progress.setMessage("Auto Motion complete · 100%")
                 if (progress.isShowing) progress.dismiss()
