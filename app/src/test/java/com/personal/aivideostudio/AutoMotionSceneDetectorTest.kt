@@ -127,4 +127,37 @@ class AutoMotionSceneDetectorTest {
         )
         assertEquals(listOf(1_000L), AutoMotionSceneDetector.detectBoundaries(samples))
     }
+
+    @Test
+    fun samplingHandlesMaximumDurationWithoutOverflowOrExceedingBudget() {
+        val samples = AutoMotionSceneDetector.sampleTimestamps(
+            0L, Long.MAX_VALUE, preferredIntervalMs = 1_000L, maximumSamples = 120
+        )
+        assertEquals(120, samples.size)
+        assertEquals(0L, samples.first())
+        assertTrue(samples.last() < Long.MAX_VALUE)
+        assertTrue(samples.zipWithNext().all { (a, b) -> b > a })
+    }
+
+    @Test
+    fun samplingRejectsNegativeSourceTimestamps() {
+        assertTrue(AutoMotionSceneDetector.sampleTimestamps(-1L, 1_000L).isEmpty())
+    }
+
+    @Test
+    fun boundarySpacingRemainsSafeAcrossLargeTimestampRanges() {
+        val dark = IntArray(4) { 0xff000000.toInt() }
+        val light = IntArray(4) { 0xffffffff.toInt() }
+        val samples = listOf(
+            AutoMotionSceneDetector.FrameSample(0L, dark),
+            AutoMotionSceneDetector.FrameSample(Long.MAX_VALUE / 4L, light),
+            AutoMotionSceneDetector.FrameSample(Long.MAX_VALUE / 3L, light),
+            AutoMotionSceneDetector.FrameSample(Long.MAX_VALUE / 2L, dark),
+            AutoMotionSceneDetector.FrameSample(Long.MAX_VALUE - 1L, dark)
+        )
+        assertEquals(
+            listOf(Long.MAX_VALUE / 4L, Long.MAX_VALUE / 2L),
+            AutoMotionSceneDetector.detectBoundaries(samples, minimumSpacingMs = 1_000L)
+        )
+    }
 }
