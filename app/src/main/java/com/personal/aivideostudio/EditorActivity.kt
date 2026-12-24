@@ -1235,6 +1235,7 @@ class EditorActivity : Activity() {
         }
         val unique = rawUris.distinct()
         if (unique.isEmpty()) { announce("No audio clips are available to normalize."); return }
+        pausePreviewForHeavyProcessing()
         audioNormalizationInProgress = true
         normalizationDialog = ProgressDialog(this).apply {
             setTitle("Audio Normalization")
@@ -1306,6 +1307,7 @@ class EditorActivity : Activity() {
             return
         }
         output.delete()
+        pausePreviewForHeavyProcessing()
         val cancellationGuard = ExportCancellationGuard()
         activeDenoiseCancellationGuard = cancellationGuard
         activeDenoiseOutput = output
@@ -2063,6 +2065,7 @@ class EditorActivity : Activity() {
             announce("Import at least one clip before applying transitions.")
             return
         }
+        pausePreviewForHeavyProcessing()
         data class BoundaryTask(
             val key: String,
             val description: String,
@@ -2429,6 +2432,7 @@ class EditorActivity : Activity() {
             announce("Import video or images before applying Auto Motion.")
             return
         }
+        pausePreviewForHeavyProcessing()
         val mediaSnapshot = previewMediaUris.toList()
         val intensity = toolSettings.optInt("edit.auto_motion_intensity", 55).coerceIn(10, 100) / 100f
         val categoryId = toolSettings.optString("edit.auto_motion_category", "auto")
@@ -2731,6 +2735,19 @@ class EditorActivity : Activity() {
             generateSfx(pendingSoundName, true)
         }, lp(-1, dp(48)))
         panel.addView(button("Stop Preview", "Stop sound preview") { stopSfxPreview() }, lp(-1, dp(44)))
+    }
+
+    private fun pausePreviewForHeavyProcessing() {
+        previewPlaying = false
+        playbackHandler.removeCallbacks(playbackTicker)
+        runCatching { videoView?.pause() }
+        runCatching { overlayVideoView?.pause() }
+        runCatching { previewOverlapVideoView?.pause() }
+        runCatching { audioPlayer?.pause() }
+        runCatching { voicePlayer?.pause() }
+        runCatching { splitPreviewAudioPlayer?.pause() }
+        playButton?.text = "▶"
+        playButton?.contentDescription = "Play preview"
     }
 
     private fun releaseOwnedMediaPlayer(player: MediaPlayer?) {
@@ -3230,6 +3247,7 @@ class EditorActivity : Activity() {
             pendingExportAfterBackgroundRemoval = false
             return
         }
+        pausePreviewForHeavyProcessing()
         backgroundRemovalInProgress = true
         announce("AI background removal started")
         val source = runCatching {
@@ -3572,6 +3590,7 @@ class EditorActivity : Activity() {
             announce("Another media processing operation is already running.")
             return
         }
+        pausePreviewForHeavyProcessing()
         val backgroundUri = overlayUri
         if (backgroundUri != null && toolSettings.optBoolean("overlay.remove_background", false) && resolvedMediaMimeType(Uri.parse(backgroundUri))?.startsWith("image/") == true && (backgroundRemovalUri != backgroundUri || backgroundRemovedBitmap == null)) {
             pendingExportAfterBackgroundRemoval = true
@@ -5825,6 +5844,7 @@ class EditorActivity : Activity() {
             return
         }
         if (previewMediaUris.isEmpty()) { announce("Import clips before running Auto Reframe."); return }
+        pausePreviewForHeavyProcessing()
         val clips = previewMediaUris.toList()
         val dialog = ProgressDialog(this).apply {
             setTitle("Auto Reframe · Subject Tracking")
