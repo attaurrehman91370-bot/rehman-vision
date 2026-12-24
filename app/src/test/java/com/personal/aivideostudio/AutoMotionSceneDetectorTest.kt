@@ -71,4 +71,50 @@ class AutoMotionSceneDetectorTest {
         assertTrue(AutoMotionSceneDetector.detectBoundaries(samples, maximumBoundaries = 0).isEmpty())
     }
 
+    @Test
+    fun boundedSamplingIncludesClipEdgesAndStaysChronological() {
+        assertEquals(
+            listOf(500L, 1_500L, 2_500L, 3_499L),
+            AutoMotionSceneDetector.sampleTimestamps(500L, 3_500L)
+        )
+        assertEquals(listOf(10L), AutoMotionSceneDetector.sampleTimestamps(10L, 11L))
+        assertTrue(AutoMotionSceneDetector.sampleTimestamps(10L, 10L).isEmpty())
+    }
+
+    @Test
+    fun longVideoSamplingNeverExceedsMaximumSampleCount() {
+        val samples = AutoMotionSceneDetector.sampleTimestamps(
+            0L, 60L * 60L * 1_000L, preferredIntervalMs = 1_000L, maximumSamples = 120
+        )
+        assertEquals(120, samples.size)
+        assertTrue(samples.first() == 0L)
+        assertTrue(samples.last() < 60L * 60L * 1_000L)
+        assertTrue(samples.zipWithNext().all { (a, b) -> b > a })
+    }
+
+    @Test
+    fun oneFrameFlashDoesNotCreateSceneBoundaries() {
+        val dark = IntArray(24 * 14) { 0xff101010.toInt() }
+        val flash = IntArray(24 * 14) { 0xffffffff.toInt() }
+        val samples = listOf(
+            AutoMotionSceneDetector.FrameSample(0L, dark),
+            AutoMotionSceneDetector.FrameSample(1_000L, flash),
+            AutoMotionSceneDetector.FrameSample(2_000L, dark),
+            AutoMotionSceneDetector.FrameSample(3_000L, dark)
+        )
+        assertTrue(AutoMotionSceneDetector.detectBoundaries(samples).isEmpty())
+    }
+
+    @Test
+    fun persistentSceneChangeIsRetainedAfterConfirmation() {
+        val dark = IntArray(24 * 14) { 0xff101010.toInt() }
+        val light = IntArray(24 * 14) { 0xffeeeeee.toInt() }
+        val samples = listOf(
+            AutoMotionSceneDetector.FrameSample(0L, dark),
+            AutoMotionSceneDetector.FrameSample(1_000L, light),
+            AutoMotionSceneDetector.FrameSample(2_000L, light),
+            AutoMotionSceneDetector.FrameSample(3_000L, light)
+        )
+        assertEquals(listOf(1_000L), AutoMotionSceneDetector.detectBoundaries(samples))
+    }
 }
