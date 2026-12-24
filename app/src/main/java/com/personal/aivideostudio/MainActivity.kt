@@ -135,6 +135,7 @@ class MainActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        PerformanceBoost.apply(this)
 
         window.statusBarColor = Color.BLACK
         window.navigationBarColor = Color.BLACK
@@ -879,6 +880,9 @@ class MainActivity : ComponentActivity() {
                 AccessibilityHelper.announce(root, "Language set to " + options[which])
             }.setNegativeButton(R.string.cancel, null).show()
         }, LinearLayout.LayoutParams(MATCH, dp(48)))
+        page.addView(settingsSection("Performance"))
+        page.addView(settingsToggle("Boost App", PerformanceBoost.KEY, true))
+        page.addView(label("Boost asks for the highest screen refresh rate, keeps the processor from slowing down during long sessions, and loads clip information in the background so tools open faster.", 13f, themeSecondaryText(), false))
         page.addView(settingsSection("Accessibility"))
         page.addView(settingsToggle("TalkBack announcements", "accessibility.announcements", true))
         page.addView(settingsToggle("Touch haptics", "accessibility.haptics", true))
@@ -894,6 +898,21 @@ class MainActivity : ComponentActivity() {
         }, LinearLayout.LayoutParams(MATCH, dp(48)).apply { topMargin = dp(6) })
         page.addView(settingsSection("Notifications"))
         page.addView(settingsToggle("Update notifications", "notifications.updates", true))
+        CrashReporter.read(this)?.let { report ->
+            page.addView(settingsSection("Last crash report"))
+            page.addView(label("The app closed unexpectedly last time. Copy this report and send it to the developer.", 13f, themeSecondaryText(), false))
+            page.addView(label(report.take(1500), 11f, themeSecondaryText(), false))
+            page.addView(settingsButton("Copy Crash Report", "Copy the last crash report to the clipboard") {
+                val clipboard = getSystemService(Context.CLIPBOARD_SERVICE) as android.content.ClipboardManager
+                clipboard.setPrimaryClip(android.content.ClipData.newPlainText("Vision Craft Studio crash report", report))
+                AccessibilityHelper.announce(root, "Crash report copied")
+            }, LinearLayout.LayoutParams(MATCH, dp(48)).apply { topMargin = dp(6) })
+            page.addView(settingsButton("Clear Crash Report", "Delete the saved crash report") {
+                CrashReporter.clear(this)
+                render()
+                AccessibilityHelper.announce(root, "Crash report cleared")
+            }, LinearLayout.LayoutParams(MATCH, dp(48)).apply { topMargin = dp(6) })
+        }
         page.addView(settingsSection("Privacy"))
         page.addView(label("Projects and editing drafts are stored locally on this device. Media access is requested only when you import or select media.", 13f, themeSecondaryText(), false))
         page.addView(settingsSection("About"))
@@ -930,6 +949,7 @@ class MainActivity : ComponentActivity() {
                 return@settingsButton
             }
             settingsPrefs.edit().putBoolean(key, !settingsPrefs.getBoolean(key, default)).apply()
+            if (key == PerformanceBoost.KEY) PerformanceBoost.apply(this)
             render()
             AccessibilityHelper.announce(root, "$title " + if (!enabled) "enabled" else "disabled")
         }.also { it.isSelected = enabled }

@@ -382,12 +382,14 @@ class EditorActivity : Activity() {
     data class Frame(val time: Long, val zoom: Int, val x: Int, val y: Int, val rotation: Int, val opacity: Int, val easing: String)
     data class ClipTrim(val startMs: Int, val endMs: Int)
     data class State(val zoom: Int, val x: Int, val y: Int, val rotation: Int, val opacity: Int, val time: Long, val easing: String, val frames: List<Frame>, val trimStart: Int, val trimEnd: Int, val speed: Float, val volume: Float, val muted: Boolean, val audio: String?, val overlay: String?, val text: String, val textSize: Int, val ratio: String, val filter: String, val fx: String, val brightness: Int, val contrast: Int, val saturation: Int, val splits: List<Long>, val voice: String?, val resolution: String, val voiceVol: Float, val clipTrims: Map<String, ClipTrim>, val clipSplits: Map<String, List<Long>>, val settingsJson: String, val audioStartMs: Long, val voiceStartMs: Long)
-    companion object { const val EXTRA_PROJECT_ID = "project_id"; const val EXTRA_PROJECT_TITLE = "project_title"; const val EXTRA_MEDIA_URIS = "media_uris"; private const val REQUEST_AUDIO = 4101; private const val REQUEST_OVERLAY = 4102; private const val REQUEST_VOICE = 4103; private const val REQUEST_REPLACE = 4105; private const val REQUEST_CANVAS = 4106 }
+    companion object { const val EXTRA_PROJECT_ID = "project_id"; const val EXTRA_PROJECT_TITLE = "project_title"; const val EXTRA_MEDIA_URIS = "media_uris"; private const val REQUEST_AUDIO = 4101; private const val REQUEST_OVERLAY = 4102; private const val REQUEST_VOICE = 4103; private const val REQUEST_REPLACE = 4105; private const val REQUEST_CANVAS = 4106; private const val VIDEO_DURATION_FALLBACK_MS = 5000L }
     private val bg: Int get() = when (getSharedPreferences("vcs_settings", MODE_PRIVATE).getString("theme.mode", "Dark")) { "Black" -> Color.BLACK; "Light" -> 0xfff5f5f5.toInt(); else -> 0xff0c0c0f.toInt() }
     private val tile: Int get() = if (getSharedPreferences("vcs_settings", MODE_PRIVATE).getString("theme.mode", "Dark") == "Light") 0xffe5e5e5.toInt() else 0xff17171c.toInt()
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        PerformanceBoost.apply(this)
+        if (PerformanceBoost.isEnabled(this)) prewarmMediaInfo()
         window.statusBarColor = bg
         window.navigationBarColor = bg
         WindowCompat.setDecorFitsSystemWindows(window, false)
@@ -4583,7 +4585,23 @@ class EditorActivity : Activity() {
         }
     }
 
-    private fun resolvedMediaMimeType(uri: Uri): String {
+    private val mimeTypeCache = MediaInfoCache<String>(512)
+    private val videoDurationCache = MediaInfoCache<Long>(512)
+
+    private fun mediaCacheKey(uri: Uri): String {
+        if (uri.scheme != "file") return uri.toString()
+        val file = java.io.File(uri.path.orEmpty())
+        return uri.toString() + "|" + file.lastModified() + "|" + file.length()
+    }
+
+    /** Cached: the ContentResolver round trips used to run on the UI thread for every clip on every render. */
+    private fun resolvedMediaMimeType(uri: Uri): String =
+        mimeTypeCache.getOrCompute(
+            mediaCacheKey(uri),
+            shouldCache = { it.startsWith("video/") || it.startsWith("image/") }
+        ) { queryMediaMimeType(uri) }
+
+    private fun queryMediaMimeType(uri: Uri): String {
         val providerType = contentResolver.getType(uri).orEmpty()
         if (providerType.startsWith("video/") || providerType.startsWith("image/")) return providerType
         var mediaType = -1
@@ -4630,14 +4648,34 @@ class EditorActivity : Activity() {
             val key = "edit.clip_duration." + uri.toString().hashCode()
             return toolSettings.optLong(key, imagePreviewDurationMs).coerceIn(1000L, 60000L)
         }
-        return runCatching {
-            MediaMetadataRetriever().let { retriever ->
-                try {
-                    retriever.setDataSource(this, uri)
-                    retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_DURATION)?.toLongOrNull() ?: 5000L
-                } finally { retriever.release() }
+        // Cached: opening a MediaMetadataRetriever per call made every tool open take seconds.
+        // The 5000 ms fallback is never cached, so a transient failure is retried later.
+        return videoDurationCache.getOrCompute(
+            mediaCacheKey(uri),
+            shouldCache = { it != VIDEO_DURATION_FALLBACK_MS }
+        ) {
+            runCatching {
+                MediaMetadataRetriever().let { retriever ->
+                    try {
+                        retriever.setDataSource(this, uri)
+                        retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_DURATION)?.toLongOrNull()
+                            ?.takeIf { it > 0L } ?: VIDEO_DURATION_FALLBACK_MS
+                    } finally { retriever.release() }
+                }
+            }.getOrDefault(VIDEO_DURATION_FALLBACK_MS)
+        }.coerceAtLeast(1L)
+    }
+
+    /** Boost: read clip metadata off the UI thread so the first tool open does not wait on it. */
+    private fun prewarmMediaInfo() {
+        val uris = intent.getStringArrayListExtra(EXTRA_MEDIA_URIS).orEmpty().map { Uri.parse(it) }
+        if (uris.isEmpty()) return
+        Thread {
+            uris.forEach { uri ->
+                if (isFinishing || isDestroyed) return@Thread
+                runCatching { if (resolvedMediaMimeType(uri).startsWith("video/")) mediaDurationMs(uri) }
             }
-        }.getOrDefault(5000L).coerceAtLeast(1L)
+        }.apply { isDaemon = true; name = "vcs-media-prewarm"; priority = Thread.NORM_PRIORITY - 1 }.start()
     }
 
     private fun clipTrimFor(index: Int, durationMs: Long = mediaDurationMs(previewMediaUris[index])): ClipTrim {
