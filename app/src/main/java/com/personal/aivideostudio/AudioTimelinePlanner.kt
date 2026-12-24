@@ -10,6 +10,7 @@ package com.personal.aivideostudio
  * This class performs timeline math only. It does not construct Media3 effects,
  * resample audio, or compensate for processors that change output duration.
  */
+@androidx.media3.common.util.UnstableApi
 internal object AudioTimelinePlanner {
     data class SegmentRequest(
         val sourceStartMs: Long,
