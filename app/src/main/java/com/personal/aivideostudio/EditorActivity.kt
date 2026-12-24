@@ -171,6 +171,8 @@ class EditorActivity : Activity() {
     private var videoView: VideoView? = null
     private val previewLoadGuard = PreviewLoadGuard()
     private val previewOverlapLoadGuard = PreviewLoadGuard()
+    private val editorAsyncGuard = PreviewLoadGuard()
+    private val backgroundRemovalGuard = PreviewLoadGuard()
     private val previewOverlapFallbacks = PreviewOverlapFallbackRegistry()
     private var imagePreviewView: ImageView? = null
     private var videoPlayer: MediaPlayer? = null
@@ -1974,12 +1976,13 @@ class EditorActivity : Activity() {
 
     private fun transitionFrame(uri: Uri, atEnd: Boolean, atTimeMs: Long? = null, clipIndex: Int? = null): Bitmap? {
         val raw = uri.toString()
+        val maxEdge = ProjectScalePolicy.transitionFrameMaxEdge(previewMediaUris.size)
         val type = resolvedMediaMimeType(uri) ?: ""
         if (type.startsWith("image/")) {
             val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
             contentResolver.openInputStream(uri)?.use { BitmapFactory.decodeStream(it, null, bounds) }
             if (bounds.outWidth <= 0 || bounds.outHeight <= 0) return null
-            val sample = BitmapDecodeSizing.inSampleSize(bounds.outWidth, bounds.outHeight, 512)
+            val sample = BitmapDecodeSizing.inSampleSize(bounds.outWidth, bounds.outHeight, maxEdge)
             val options = BitmapFactory.Options().apply { inSampleSize = sample }
             return contentResolver.openInputStream(uri)?.use { BitmapFactory.decodeStream(it, null, options) }
         }
@@ -2000,7 +2003,7 @@ class EditorActivity : Activity() {
                 ?.toIntOrNull() ?: 0
             val width = if (rotation == 90 || rotation == 270) sourceHeight else sourceWidth
             val height = if (rotation == 90 || rotation == 270) sourceWidth else sourceHeight
-            val scale = minOf(1f, 512f / maxOf(width, height).toFloat())
+            val scale = minOf(1f, maxEdge.toFloat() / maxOf(width, height).toFloat())
             retriever.getScaledFrameAtTime(
                 frameMs * 1000L,
                 MediaMetadataRetriever.OPTION_CLOSEST,
@@ -2737,6 +2740,14 @@ class EditorActivity : Activity() {
         panel.addView(button("Stop Preview", "Stop sound preview") { stopSfxPreview() }, lp(-1, dp(44)))
     }
 
+    private fun hasMemoryHeadroom(operation: String): Boolean {
+        val memory = android.app.ActivityManager.MemoryInfo()
+        getSystemService(android.app.ActivityManager::class.java).getMemoryInfo(memory)
+        if (MemoryPressurePolicy.mayStartHeavyProcessing(memory.lowMemory, memory.availMem)) return true
+        announce(operation + " paused because available device memory is low. Close unused apps and try again.")
+        return false
+    }
+
     private fun pausePreviewForHeavyProcessing() {
         previewPlaying = false
         playbackHandler.removeCallbacks(playbackTicker)
@@ -3239,6 +3250,7 @@ class EditorActivity : Activity() {
     private fun ensureBackgroundRemoved(rawUri: String) {
         if (backgroundRemovalUri == rawUri && backgroundRemovedBitmap != null) return
         if (backgroundRemovalInProgress) return
+        if (!hasMemoryHeadroom("Background removal")) return
         if (!HeavyProcessingPolicy.mayStartAnotherOperation(
                 activeDenoiseTransformer != null, activeTransformer != null, activeAutoMotion, activeAutoTransitions,
                 audioNormalizationInProgress, autoReframeThread != null
@@ -3248,6 +3260,7 @@ class EditorActivity : Activity() {
             return
         }
         pausePreviewForHeavyProcessing()
+        val operationToken = backgroundRemovalGuard.begin()
         backgroundRemovalInProgress = true
         announce("AI background removal started")
         val source = runCatching {
@@ -3261,6 +3274,10 @@ class EditorActivity : Activity() {
         }
         selfieSegmenter.process(InputImage.fromBitmap(source, 0))
             .addOnSuccessListener { mask ->
+                if (!backgroundRemovalGuard.isCurrent(operationToken) || isFinishing || isDestroyed) {
+                    source.recycle()
+                    return@addOnSuccessListener
+                }
                 runCatching {
                     val maskBuffer = mask.buffer.duplicate().order(ByteOrder.nativeOrder())
                     val maskWidth = mask.width
@@ -3300,6 +3317,10 @@ class EditorActivity : Activity() {
                 }
             }
             .addOnFailureListener { error ->
+                if (!backgroundRemovalGuard.isCurrent(operationToken) || isFinishing || isDestroyed) {
+                    source.recycle()
+                    return@addOnFailureListener
+                }
                 backgroundRemovalInProgress = false
                 pendingExportAfterBackgroundRemoval = false
                 source.recycle()
@@ -6090,6 +6111,8 @@ class EditorActivity : Activity() {
     private fun announce(s:String){if(getSharedPreferences("vcs_settings",MODE_PRIVATE).getBoolean("accessibility.announcements",true))root.announceForAccessibility(s)}
     override fun onPause(){if(isVoiceRecording)stopVoiceRecording(false);stopSfxPreview();previewPlaying=false;playbackHandler.removeCallbacks(playbackTicker);videoView?.pause();overlayVideoView?.pause();previewOverlapVideoView?.pause();audioPlayer?.pause();voicePlayer?.pause();splitPreviewAudioPlayer?.pause();playButton?.text="▶";playButton?.contentDescription="Play preview";saveDraft();super.onPause()}
     override fun onDestroy() {
+        editorAsyncGuard.begin()
+        backgroundRemovalGuard.begin()
         previewLoadGuard.begin()
         previewOverlapLoadGuard.begin()
         autoReframeThread?.interrupt()
