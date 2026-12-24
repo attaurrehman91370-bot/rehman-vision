@@ -2034,6 +2034,10 @@ class EditorActivity : Activity() {
         announce(if (regenerate) "Regenerating transitions at every clip and split boundary." else "Analyzing every clip and split boundary.")
         val previous = runCatching { JSONObject(toolSettings.optJSONObject("edit.auto_transitions")?.toString() ?: "{}") }.getOrDefault(JSONObject())
         val durationMs = toolSettings.optInt("edit.auto_transition_duration", 250).coerceIn(50, 3000)
+        val boundaryDurationOverrides = tasks.associate { task ->
+            val settingKey = TransitionBoundarySettings.durationSettingKey(task.key)
+            task.key to if (toolSettings.has(settingKey)) toolSettings.optLong(settingKey) else null
+        }
         val progress = ProgressDialog(this).apply {
             setTitle("Auto Transitions")
             setMessage("Analyzing boundaries · 0%")
@@ -2065,10 +2069,9 @@ class EditorActivity : Activity() {
                         val suggestion = metric?.let { AutoTransitionSuggestion.suggest(it) } ?: "Fade"
                         val result = JSONObject()
                             .put("name", suggestion)
-                            .put("durationMs", TransitionBoundarySettings.resolveDurationMs(
-                                if (toolSettings.has(TransitionBoundarySettings.durationSettingKey(task.key))) toolSettings.optLong(TransitionBoundarySettings.durationSettingKey(task.key)) else null,
-                                null, durationMs.toLong()
-                            ).toInt())
+                            // Duration is reconciled on the UI thread at commit time so changes
+                            // made while analysis is running are not overwritten by this snapshot.
+                            .put("durationMs", durationMs)
                             .put("source", "auto")
                             .put("analysisAvailable", metric != null)
                         metric?.let {
@@ -2092,10 +2095,40 @@ class EditorActivity : Activity() {
                 runOnUiThread {
                     activeAutoTransitions = false
                     if (progress.isShowing) progress.dismiss()
+                    if (mediaSnapshot != previewMediaUris) {
+                        announce("Media order changed during analysis. Existing transition settings were kept; run analysis again.")
+                        return@runOnUiThread
+                    }
+                    // Merge the latest manual choices, not only the choices present when
+                    // analysis began. This prevents a late manual edit from being lost.
+                    val latestTransitions = runCatching {
+                        JSONObject(toolSettings.optJSONObject("edit.auto_transitions")?.toString() ?: "{}")
+                    }.getOrDefault(JSONObject())
+                    val latestIterator = latestTransitions.keys()
+                    while (latestIterator.hasNext()) {
+                        val key = latestIterator.next()
+                        val entry = latestTransitions.optJSONObject(key)
+                        if (TransitionBoundarySettings.isManualOverride(entry?.optString("source"))) {
+                            generated.put(key, JSONObject(entry.toString()))
+                        }
+                    }
+                    val latestDefaultDuration = toolSettings.optLong("edit.auto_transition_duration", durationMs.toLong())
+                    tasks.forEach { task ->
+                        val settingKey = TransitionBoundarySettings.durationSettingKey(task.key)
+                        val latestOverride = if (toolSettings.has(settingKey)) {
+                            toolSettings.optLong(settingKey)
+                        } else {
+                            boundaryDurationOverrides[task.key]
+                        }
+                        generated.optJSONObject(task.key)?.put(
+                            "durationMs",
+                            TransitionBoundarySettings.regeneratedDurationMs(latestOverride, latestDefaultDuration).toInt()
+                        )
+                    }
                     saveSnapshot()
                     toolSettings.put("edit.auto_transitions", generated)
                     saveDraft()
-                    announce("Auto Transitions complete. ${tasks.size} clip and split boundaries processed. Manual choices were preserved.")
+                    announce("Auto Transitions complete. ${tasks.size} clip and split boundaries processed. Manual choices and duration settings were preserved.")
                     openTool("Auto Transitions")
                 }
             } catch (error: Exception) {
