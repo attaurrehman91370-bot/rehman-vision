@@ -1,5 +1,7 @@
 package com.personal.aivideostudio
 
+import androidx.media3.common.C
+import androidx.media3.common.audio.SpeedProvider
 import kotlin.math.roundToLong
 
 /**
@@ -24,6 +26,19 @@ internal object TransitionSpeedTimeline {
             }
             "Jump Cut" -> if (phase % 2 == 0) 2.2f else 0.8f
             else -> 1f
+        }
+    }
+
+    fun speedProvider(sourceStartMs: Long, baseSpeed: Float, curve: String): SpeedProvider {
+        require(sourceStartMs >= 0L) { "Source start cannot be negative." }
+        require(baseSpeed.isFinite() && baseSpeed > 0f) { "Base speed must be finite and positive." }
+        return object : SpeedProvider {
+            override fun getSpeed(timeUs: Long): Float =
+                speedAt(sourceStartMs, timeUs, baseSpeed, curve)
+
+            override fun getNextSpeedChangeTimeUs(timeUs: Long): Long =
+                if (curve == "None" || curve.isBlank()) C.TIME_UNSET
+                else nextSpeedChangeTimeUs(sourceStartMs, timeUs)
         }
     }
 
