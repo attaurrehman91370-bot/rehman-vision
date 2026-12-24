@@ -3817,10 +3817,10 @@ class EditorActivity : Activity() {
                         val flashInProgress = (localMs.toFloat() / transitionInDuration.coerceAtLeast(1L)).coerceIn(0f, 1f)
                         val flashOutProgress = ((localMs - (clipDurationMs - transitionOutDuration)).toFloat() / transitionOutDuration.coerceAtLeast(1L)).coerceIn(0f, 1f)
                         val flashInAlpha = if (transitionIn && incomingIsFlash && localMs < transitionInDuration) {
-                            (1f - kotlin.math.abs(flashInProgress - 0.5f) * 2f).coerceIn(0f, 1f) * 0.9f
+                            TransitionFlashOverlayPolicy.alpha(flashInProgress)
                         } else 0f
                         val flashOutAlpha = if (transitionOut && outgoingIsFlash && localMs > clipDurationMs - transitionOutDuration) {
-                            (1f - kotlin.math.abs(flashOutProgress - 0.5f) * 2f).coerceIn(0f, 1f) * 0.9f
+                            TransitionFlashOverlayPolicy.alpha(flashOutProgress)
                         } else 0f
                         val transitionFlashAlpha=maxOf(flashInAlpha,flashOutAlpha)
                         // Fade, Slide, and Zoom are handled by the two-input compositor.
@@ -3911,10 +3911,13 @@ class EditorActivity : Activity() {
         }
         // Plan every exported segment, including manual split boundaries and imported
         // clip boundaries, then preserve continuous embedded audio beyond overlap-shortened video.
-        val transitionPlan = TransitionTimelinePlanner.plan(
-            transitionVideoSources.map { TransitionTimelinePlanner.ClipTiming(it.durationMs) },
-            transitionVideoSources.drop(1).map {
-                TransitionTimelinePlanner.TransitionRequest(it.transitionName, it.transitionDurationMs)
+        val transitionPlan = TransitionExportPlanBuilder.plan(
+            transitionVideoSources.map { source ->
+                TransitionExportPlanBuilder.Segment(
+                    durationMs = source.durationMs,
+                    incomingTransitionName = source.transitionName,
+                    incomingTransitionDurationMs = source.transitionDurationMs
+                )
             }
         )
         val continuousSplitAudioLanes = AudioTimelinePlanner.groupContiguousSourceSegments(
