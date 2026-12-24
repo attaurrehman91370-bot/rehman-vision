@@ -1751,7 +1751,19 @@ class EditorActivity : Activity() {
         group.addView(HorizontalScrollView(this).apply{isHorizontalScrollBarEnabled=false;addView(row)},lp(-1,dp(52)));return group
     }
     private fun toggleControl(title:String,key:String):View{val on=toolSettings.optBoolean(key,false);return button((if(on)"ON " else "OFF ")+title,"Toggle "+title){putSetting(key,!toolSettings.optBoolean(key,false));openTool(activeToolName);announce(title+" toggled")}.apply{minHeight=dp(48)}}
-    private fun segmentTransitionKey(mediaIndex: Int, boundaryMs: Long) = "segment:$mediaIndex:$boundaryMs"
+    private fun segmentTransitionKey(mediaIndex: Int, boundaryMs: Long) =
+        TransitionBoundarySettings.splitKey(mediaIndex, boundaryMs)
+
+    private fun transitionBoundaryDurationMs(boundaryKey: String, transition: JSONObject?): Long {
+        val durationKey = TransitionBoundarySettings.durationSettingKey(boundaryKey)
+        val override = if (toolSettings.has(durationKey)) toolSettings.optLong(durationKey) else null
+        val stored = if (transition?.has("durationMs") == true) transition.optLong("durationMs") else null
+        return TransitionBoundarySettings.resolveDurationMs(
+            override,
+            stored,
+            toolSettings.optLong("edit.auto_transition_duration", 250L)
+        )
+    }
 
     private fun addAutoTransitionControls(panel: LinearLayout) {
         panel.addView(label("400 rendered transition profiles in 5 categories. Search or browse by category. Auto selection uses low-resolution visual-change analysis, not semantic scene detection.", 11, Color.LTGRAY), lp(-1, dp(58)))
@@ -1766,7 +1778,7 @@ class EditorActivity : Activity() {
         var boundaryCount = 0
         previewMediaUris.forEachIndexed { mediaIndex, _ ->
             if (mediaIndex < previewMediaUris.lastIndex) {
-                val key = mediaIndex.toString()
+                val key = TransitionBoundarySettings.clipKey(mediaIndex)
                 val current = AutoTransitionSuggestion.normalize(transitions.optJSONObject(key)?.optString("name", "Fade"))
                 panel.addView(label("Clip ${mediaIndex + 1} → Clip ${mediaIndex + 2} · $current", 12, Color.WHITE), lp(-1, dp(28)))
                 val choices = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
@@ -1779,7 +1791,7 @@ class EditorActivity : Activity() {
                 panel.addView(button("Browse 400 transitions", "Search and choose a transition from five categories") {
                     showTransitionCatalogPicker(key, "Clip ${mediaIndex + 1} to ${mediaIndex + 2}", current)
                 }, lp(-1, dp(44)))
-                panel.addView(numericStepper("Clip boundary duration", "edit.auto_transition_duration.$key", transitions.optJSONObject(key)?.optInt("durationMs", toolSettings.optInt("edit.auto_transition_duration", 250)) ?: toolSettings.optInt("edit.auto_transition_duration", 250), 50, 3000, "ms", listOf(50, 100, 200, 250, 500)), lp(-1, dp(112)))
+                panel.addView(numericStepper("Clip boundary duration", TransitionBoundarySettings.durationSettingKey(key), transitionBoundaryDurationMs(key, transitions.optJSONObject(key)).toInt(), 50, 3000, "ms", listOf(50, 100, 200, 250, 500)), lp(-1, dp(112)))
                 boundaryCount++
             }
         }
@@ -1803,7 +1815,7 @@ class EditorActivity : Activity() {
                     panel.addView(button("Browse 400 transitions", "Search and choose a transition from five categories") {
                         showTransitionCatalogPicker(key, "Clip ${mediaIndex + 1} split at ${clock(splitMs)}", current)
                     }, lp(-1, dp(44)))
-                    panel.addView(numericStepper("Split boundary duration", "edit.auto_transition_duration.$key", transitions.optJSONObject(key)?.optInt("durationMs", toolSettings.optInt("edit.auto_transition_duration", 250)) ?: toolSettings.optInt("edit.auto_transition_duration", 250), 50, 3000, "ms", listOf(50, 100, 200, 250, 500)), lp(-1, dp(112)))
+                    panel.addView(numericStepper("Split boundary duration", TransitionBoundarySettings.durationSettingKey(key), transitionBoundaryDurationMs(key, transitions.optJSONObject(key)).toInt(), 50, 3000, "ms", listOf(50, 100, 200, 250, 500)), lp(-1, dp(112)))
                     boundaryCount++
                 }
             }
@@ -1886,7 +1898,7 @@ class EditorActivity : Activity() {
         val definition = TransitionCatalog.find(normalizedName)
         existing.put("name", normalizedName)
         definition?.let { existing.put("transitionId", it.id).put("categoryId", it.categoryId) }
-        existing.put("durationMs", toolSettings.optInt("edit.auto_transition_duration.$boundaryKey", existing.optInt("durationMs", toolSettings.optInt("edit.auto_transition_duration", 250))).coerceIn(50, 3000))
+        existing.put("durationMs", transitionBoundaryDurationMs(boundaryKey, existing).toInt())
         existing.put("source", "manual")
         transitions.put(boundaryKey, existing)
         toolSettings.put("edit.auto_transitions", transitions)
@@ -2053,7 +2065,7 @@ class EditorActivity : Activity() {
                         val suggestion = metric?.let { AutoTransitionSuggestion.suggest(it) } ?: "Fade"
                         val result = JSONObject()
                             .put("name", suggestion)
-                            .put("durationMs", toolSettings.optInt("edit.auto_transition_duration.${task.key}", durationMs).coerceIn(50, 3000))
+                            .put("durationMs", TransitionBoundarySettings.resolveDurationMs(\n                                if (toolSettings.has(TransitionBoundarySettings.durationSettingKey(task.key))) toolSettings.optLong(TransitionBoundarySettings.durationSettingKey(task.key)) else null,\n                                null, durationMs.toLong()\n                            ).toInt())
                             .put("source", "auto")
                             .put("analysisAvailable", metric != null)
                         metric?.let {
@@ -3637,8 +3649,8 @@ class EditorActivity : Activity() {
                 val legacyTransitionDuration=(toolSettings.optInt("fx.transition_duration",5)*100L).coerceIn(100L,3000L)
                 val autoTransitionDefaultDuration=toolSettings.optInt("edit.auto_transition_duration",250).toLong().coerceIn(50L,3000L)
                 val transitionMap=toolSettings.optJSONObject("edit.auto_transitions") ?: JSONObject()
-                val incomingKey=if(segmentIndex>0)segmentTransitionKey(mediaIndex,segmentStart) else (mediaIndex-1).toString()
-                val outgoingKey=if(segmentIndex<boundaries.size-2)segmentTransitionKey(mediaIndex,segmentEnd) else mediaIndex.toString()
+                val incomingKey=if(segmentIndex>0)segmentTransitionKey(mediaIndex,segmentStart) else TransitionBoundarySettings.clipKey(mediaIndex-1)
+                val outgoingKey=if(segmentIndex<boundaries.size-2)segmentTransitionKey(mediaIndex,segmentEnd) else TransitionBoundarySettings.clipKey(mediaIndex)
                 val incomingTransition=transitionMap.optJSONObject(incomingKey)
                 val outgoingTransition=transitionMap.optJSONObject(outgoingKey)
                 val hasOutgoingBoundary = segmentIndex == boundaries.size - 2 && mediaIndex < mediaSources.lastIndex
@@ -3651,8 +3663,8 @@ class EditorActivity : Activity() {
                 val incomingName=if(incomingTransition!=null || hasIncomingBoundary || hasIncomingSegmentBoundary) AutoTransitionSuggestion.normalize(incomingRawName) else "None"
                 val transitionOut=outgoingName!="None"
                 val transitionIn=incomingName!="None"
-                val transitionInDuration=toolSettings.optLong("edit.auto_transition_duration.$incomingKey",incomingTransition?.optLong("durationMs",autoTransitionDefaultDuration)?:autoTransitionDefaultDuration).coerceIn(50L,3000L)
-                val transitionOutDuration=toolSettings.optLong("edit.auto_transition_duration.$outgoingKey",outgoingTransition?.optLong("durationMs",autoTransitionDefaultDuration)?:autoTransitionDefaultDuration).coerceIn(50L,3000L)
+                val transitionInDuration=transitionBoundaryDurationMs(incomingKey,incomingTransition)
+                val transitionOutDuration=transitionBoundaryDurationMs(outgoingKey,outgoingTransition)
                 val motionSettings=toolSettings.optJSONObject("edit.auto_motion_segments")?.optJSONObject(segmentTransitionKey(mediaIndex,clipStart))
                 val motionStyle=motionSettings?.optString("style","Static") ?: "Static"
                 val motionIntensity=motionSettings?.optDouble("intensity",0.55)?.toFloat()?.coerceIn(0f,1f) ?: 0f
@@ -4977,7 +4989,7 @@ class EditorActivity : Activity() {
             val splitSourceMs = nextSplit.toLong()
             val transition = toolSettings.optJSONObject("edit.auto_transitions")
                 ?.optJSONObject(segmentTransitionKey(currentPreviewIndex, splitSourceMs))
-            val requested = (transition?.optLong("durationMs", 250L) ?: 250L).coerceIn(50L, 3000L)
+            val requested = transitionBoundaryDurationMs(segmentTransitionKey(currentPreviewIndex, splitSourceMs), transition)
             val overlap = TransitionPreviewPlanner.plan(
                 currentPreviewSourceStartMs,
                 splitSourceMs,
@@ -4993,8 +5005,8 @@ class EditorActivity : Activity() {
         }
         if (currentPreviewIndex >= previewMediaUris.lastIndex) return
         val next = currentPreviewIndex + 1
-        val transition = toolSettings.optJSONObject("edit.auto_transitions")?.optJSONObject(currentPreviewIndex.toString())
-        val duration = (transition?.optLong("durationMs", 250L) ?: 250L).coerceIn(50L, 3000L)
+        val clipBoundaryKey = TransitionBoundarySettings.clipKey(currentPreviewIndex)\n        val transition = toolSettings.optJSONObject("edit.auto_transitions")?.optJSONObject(clipBoundaryKey)
+        val duration = transitionBoundaryDurationMs(clipBoundaryKey, transition)
         val currentDuration = clipDurationMs(currentPreviewIndex)
         val nextDuration = clipDurationMs(next)
         val overlap = minOf(duration, currentDuration / 2L, nextDuration / 2L)
