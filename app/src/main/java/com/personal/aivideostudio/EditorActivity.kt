@@ -3660,7 +3660,7 @@ class EditorActivity : Activity() {
             val clipSplitPoints = clipSplits[clipStateKey(mediaIndex)] ?: if (raw == sourceVideo && mediaIndex == mediaSources.indexOfFirst { it == sourceVideo }) splitMarkers else emptyList()
             val splitPoints = if (isVideo) clipSplitPoints.filter { it > clipStart && it < clipEnd }.distinct().sorted() else emptyList()
             val boundaries = (listOf(clipStart) + splitPoints + listOf(clipEnd)).distinct().sorted()
-            val splitAudioInspection = if (isVideo && splitPoints.isNotEmpty()) {
+            val splitAudioInspection = if (isVideo && splitPoints.isNotEmpty() && !audioMuted) {
                 inspectAudioTracks(uri)
             } else null
             if (splitAudioInspection != null &&
@@ -3675,7 +3675,8 @@ class EditorActivity : Activity() {
                 announce("Embedded audio could not be inspected. Export stopped to prevent audio gaps or duplicated sound.")
                 return
             }
-            val hasSourceAudio = isVideo && (splitAudioInspection?.hasAudioTrack ?: hasAudioTrack(uri))
+            val hasSourceAudio = isVideo && !audioMuted &&
+                (splitAudioInspection?.hasAudioTrack ?: hasAudioTrack(uri))
             val separateSplitAudio = EmbeddedAudioSeparationPolicy.shouldSeparate(
                 isVideo = isVideo,
                 hasEmbeddedAudio = hasSourceAudio,
