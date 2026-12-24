@@ -24,4 +24,20 @@ class ClipKeyframeScopeTest {
         assertTrue(ClipKeyframeScope.hasManualAt(entries, 100, "clip-a"))
         assertFalse(ClipKeyframeScope.hasManualAt(entries, 200, "clip-a"))
     }
+    @Test fun rerunRemovesOnlyAutomaticFramesFromSelectedClip() {
+        assertTrue(ClipKeyframeScope.isAutoFrameForClip("clip-a", "auto", "clip-a"))
+        assertFalse(ClipKeyframeScope.isAutoFrameForClip("clip-a", "manual", "clip-a"))
+        assertFalse(ClipKeyframeScope.isAutoFrameForClip("clip-b", "auto", "clip-a"))
+    }
+
+    @Test fun generatedFrameNeverReplacesManualFrameAtSameTime() {
+        val entries = listOf(
+            ClipKeyframeScope.Entry(250, "clip-a", "manual"),
+            ClipKeyframeScope.Entry(500, "clip-a", "auto")
+        )
+        assertFalse(ClipKeyframeScope.shouldAddGeneratedFrame(entries, 250, "clip-a"))
+        assertTrue(ClipKeyframeScope.shouldAddGeneratedFrame(entries, 500, "clip-a"))
+        assertTrue(ClipKeyframeScope.shouldAddGeneratedFrame(entries, 750, "clip-a"))
+    }
+
 }
