@@ -4055,7 +4055,7 @@ class EditorActivity : Activity() {
             val splitPoints = clipSplits[splitKey].orEmpty().filter { it > 0L && it < sourceDurationMs }.distinct().sorted()
             val duckMusic = rawUri != voiceUri && toolSettings.optBoolean("audio.auto_ducking",false) && !voiceUri.isNullOrBlank()
             val normalizedGain = audioNormalizationGain(rawUri)
-            val gain = if (audioMuted) 0f else if (rawUri == voiceUri) (voiceVolume * normalizedGain).coerceIn(0f,2f) else (audioVolume * normalizedGain * (if (duckMusic) 0.28f else 1f)).coerceIn(0f,2f)
+            val gain = IndependentAudioTrackPolicy.gain(rawUri == voiceUri, voiceVolume, audioVolume, normalizedGain, duckMusic)
             val echoAmount = toolSettings.optInt("audio.echo",0).coerceIn(0,100)
             val reverbAmount = if (toolSettings.optBoolean("audio.reverb",false)) 55 else 0
             val stereoWidth = toolSettings.optInt("audio.stereo_width",100).coerceIn(0,200)
