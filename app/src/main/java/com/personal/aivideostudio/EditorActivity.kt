@@ -1102,8 +1102,16 @@ class EditorActivity : Activity() {
         when(key){
             "ratio.aspect_ratio" -> aspectRatio = value as? String ?: aspectRatio
             "ratio.canvas_background" -> applyCanvasBackground()
-            "speed.speed" -> { playbackSpeed = ((value as? Int ?: 100) / 100f).coerceIn(0.2f,8f); runCatching { videoPlayer?.playbackParams = PlaybackParams().setSpeed(playbackSpeed.coerceIn(0.2f,8f)) } }
-            "speed.speed_preset" -> { playbackSpeed = (value as? String)?.removeSuffix("x")?.toFloatOrNull() ?: playbackSpeed;runCatching{videoPlayer?.playbackParams=PlaybackParams().setSpeed(playbackSpeed.coerceIn(0.2f,8f))} }
+            "speed.speed" -> {
+                val previousSpeed = playbackSpeed
+                playbackSpeed = ((value as? Int ?: 100) / 100f).coerceIn(0.2f, 8f)
+                refreshTimelineAfterPlaybackSpeedChange(previousSpeed)
+            }
+            "speed.speed_preset" -> {
+                val previousSpeed = playbackSpeed
+                playbackSpeed = ((value as? String)?.removeSuffix("x")?.toFloatOrNull() ?: playbackSpeed).coerceIn(0.2f, 8f)
+                refreshTimelineAfterPlaybackSpeedChange(previousSpeed)
+            }
             "filter.filter" -> filterPreset = if ((value as? String) == "None") "Original" else value as? String ?: filterPreset
             "fx.video_fx" -> fxPreset = value as? String ?: fxPreset
             "overlay.opacity" -> opacity = (value as? Int ?: opacity).coerceIn(0,100)
@@ -4715,6 +4723,64 @@ class EditorActivity : Activity() {
             return ClipTrim(start, end)
         }
         return ClipTrim(0, durationMs.toInt())
+    }
+
+    /**
+     * Rebuilds project-time positions after a speed edit while keeping the
+     * currently displayed source frame stable. Clip starts are recalculated
+     * because every preceding clip may have changed duration as well.
+     */
+    private fun refreshTimelineAfterPlaybackSpeedChange(previousSpeed: Float) {
+        if (previewMediaUris.isEmpty()) return
+        val index = currentPreviewIndex.coerceIn(0, previewMediaUris.lastIndex)
+        val uri = previewMediaUris[index]
+        val isVideo = (resolvedMediaMimeType(uri) ?: "").startsWith("video/")
+        val curve = toolSettings.optString("speed.speed_curve", "None")
+        val oldClipStart = currentClipTimelineStartMs
+        val oldLocalOutput = (playhead - oldClipStart).coerceAtLeast(0L)
+        val trim = clipTrimFor(index)
+        val sourcePosition = if (isVideo) {
+            val livePosition = runCatching { videoView?.currentPosition?.toLong() }.getOrNull()
+            livePosition?.takeIf { it >= trim.startMs && it < trim.endMs }
+                ?: runCatching {
+                    trim.startMs.toLong() + TransitionSpeedTimeline.sourceOffsetMsForOutputMs(
+                        trim.startMs.toLong(), trim.endMs.toLong(), previousSpeed, curve, oldLocalOutput
+                    )
+                }.getOrDefault(trim.startMs.toLong())
+        } else null
+
+        currentClipTimelineStartMs = (0 until index).sumOf { clipDurationMs(it) }
+        if (isVideo) {
+            val boundedSource = (sourcePosition ?: trim.startMs.toLong())
+                .coerceIn(trim.startMs.toLong(), (trim.endMs - 1).coerceAtLeast(trim.startMs).toLong())
+            currentPreviewSourceStartMs = trim.startMs.toLong()
+            currentPreviewSourceEndMs = trim.endMs.toLong()
+            val localOutput = TransitionSpeedTimeline.outputDurationMs(
+                trim.startMs.toLong(), boundedSource, playbackSpeed, curve
+            )
+            playhead = currentClipTimelineStartMs + localOutput
+            if (previewOverlapVideoView != null || previewOverlapImageView != null) {
+                pendingPreviewSeekMs = boundedSource
+                displayPreviewMedia(index, previewPlaying)
+            } else {
+                pendingPreviewSeekMs = null
+                runCatching { videoView?.seekTo(boundedSource.coerceAtMost(Int.MAX_VALUE.toLong()).toInt()) }
+                applyPreviewPlaybackSpeed(videoPlayer, boundedSource)
+            }
+        } else {
+            val sourceElapsed = (oldLocalOutput.toDouble() * previousSpeed.coerceIn(0.2f, 8f)).toLong()
+            val newLocalOutput = (sourceElapsed.toDouble() / playbackSpeed.coerceIn(0.2f, 8f)).toLong()
+                .coerceIn(0L, clipDurationMs(index))
+            playhead = currentClipTimelineStartMs + newLocalOutput
+            imagePreviewBaseTime = playhead
+            imagePreviewStartedAt = android.os.SystemClock.elapsedRealtime()
+        }
+        val totalDuration = previewMediaUris.indices.sumOf { clipDurationMs(it) }.coerceAtLeast(1L)
+        timelineScrubber?.max = totalDuration.coerceAtMost(Int.MAX_VALUE.toLong()).toInt().coerceAtLeast(1)
+        timelineScrubber?.progress = playhead.coerceIn(0L, timelineScrubber?.max?.toLong() ?: Int.MAX_VALUE.toLong()).toInt()
+        timeLabel?.text = clock(playhead)
+        seekAudioPlayersToPlayhead()
+        saveDraft()
     }
 
     private fun previewPlaybackSpeedAt(sourcePositionMs: Long): Float {
