@@ -24,13 +24,14 @@ internal object ClipInstanceIdentity {
         incomingUris: List<String>,
         newId: () -> String = ::newId
     ): List<String> {
-        val idsByUri = mutableMapOf<String, ArrayDeque<String>>()
+        val idsByUri = mutableMapOf<String, java.util.ArrayDeque<String>>()
+        val usedIds = mutableSetOf<String>()
         savedUris.forEachIndexed { index, uri ->
             val id = savedIds.getOrNull(index)?.takeIf { it.isNotBlank() }
-            if (id != null) idsByUri.getOrPut(uri) { ArrayDeque() }.addLast(id)
+            if (id != null && usedIds.add(id)) idsByUri.getOrPut(uri) { java.util.ArrayDeque() }.addLast(id)
         }
         return incomingUris.map { uri ->
-            idsByUri[uri]?.removeFirstOrNull() ?: newId()
+            idsByUri[uri]?.pollFirst() ?: newId()
         }
     }
 }
