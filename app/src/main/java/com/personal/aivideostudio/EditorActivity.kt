@@ -3649,7 +3649,7 @@ class EditorActivity : Activity() {
                 segmentEffects.add(object : MatrixTransformation {
                     override fun getMatrix(presentationTimeUs: Long): Matrix {
                         val localMs=presentationTimeUs/1000L
-                        val values = transformAt(clipTimelineOffset + segmentStart + localMs)
+                        val values = transformAt(clipTimelineOffset + TransitionSpeedTimeline.outputOffsetMs(clipStart, segmentStart, playbackSpeed, toolSettings.optString("speed.speed_curve", "None")) + localMs)
                         val inProgress=(localMs.toFloat()/clipAnimationDuration).coerceIn(0f,1f)
                         val outProgress=((clipDurationMs-localMs).toFloat()/clipAnimationDuration).coerceIn(0f,1f)
                         val comboZoom=animationCombo in listOf("Zoom","Ripple","Reveal","Glow")
@@ -3695,7 +3695,7 @@ class EditorActivity : Activity() {
                 segmentEffects.add(OverlayEffect(listOf(object : BitmapOverlay() {
                     override fun getBitmap(presentationTimeUs: Long) = if(((TransitionCatalog.find(incomingName)?.familyId=="flash")&&transitionIn)||((TransitionCatalog.find(outgoingName)?.familyId=="flash")&&transitionOut))transitionFlashBitmap else opacityBitmap
                     override fun getOverlaySettings(presentationTimeUs: Long): OverlaySettings {
-                        val values = transformAt(clipTimelineOffset + segmentStart + presentationTimeUs / 1000L)
+                        val values = transformAt(clipTimelineOffset + TransitionSpeedTimeline.outputOffsetMs(clipStart, segmentStart, playbackSpeed, toolSettings.optString("speed.speed_curve", "None")) + presentationTimeUs / 1000L)
                         val localMs=presentationTimeUs/1000L
                         val fadeIn=animationIn=="Fade"||animationCombo=="Fade"
                         val fadeOut=animationOut=="Fade"||animationCombo=="Fade"
