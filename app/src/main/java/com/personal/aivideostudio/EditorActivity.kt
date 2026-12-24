@@ -2065,7 +2065,8 @@ class EditorActivity : Activity() {
                         val suggestion = metric?.let { AutoTransitionSuggestion.suggest(it) } ?: "Fade"
                         val result = JSONObject()
                             .put("name", suggestion)
-                            .put("durationMs", TransitionBoundarySettings.resolveDurationMs(\n                                if (toolSettings.has(TransitionBoundarySettings.durationSettingKey(task.key))) toolSettings.optLong(TransitionBoundarySettings.durationSettingKey(task.key)) else null,\n                                null, durationMs.toLong()\n                            ).toInt())
+                            .put("durationMs", TransitionBoundarySettings.resolveDurationMs(
+                                if (toolSettings.has(TransitionBoundarySettings.durationSettingKey(task.key))) toolSettings.optLong(TransitionBoundarySettings.durationSettingKey(task.key)) else null,\n                                null, durationMs.toLong()\n                            ).toInt())
                             .put("source", "auto")
                             .put("analysisAvailable", metric != null)
                         metric?.let {
@@ -5005,7 +5006,8 @@ class EditorActivity : Activity() {
         }
         if (currentPreviewIndex >= previewMediaUris.lastIndex) return
         val next = currentPreviewIndex + 1
-        val clipBoundaryKey = TransitionBoundarySettings.clipKey(currentPreviewIndex)\n        val transition = toolSettings.optJSONObject("edit.auto_transitions")?.optJSONObject(clipBoundaryKey)
+        val clipBoundaryKey = TransitionBoundarySettings.clipKey(currentPreviewIndex)
+        val transition = toolSettings.optJSONObject("edit.auto_transitions")?.optJSONObject(clipBoundaryKey)
         val duration = transitionBoundaryDurationMs(clipBoundaryKey, transition)
         val currentDuration = clipDurationMs(currentPreviewIndex)
         val nextDuration = clipDurationMs(next)
