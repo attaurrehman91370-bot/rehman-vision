@@ -4,6 +4,7 @@ on:
   push:
     branches:
       - fix/aspect-ratio-pinch-canvas-fit
+      - fix/editor-crash-talkback-auto-tool-ui
   workflow_dispatch:
     inputs:
       publish_release:
