@@ -3846,13 +3846,10 @@ class EditorActivity : Activity() {
                 val speedCurveName = toolSettings.optString("speed.speed_curve", "None")
                 val segmentAudioEffects = mutableListOf<AudioProcessor>()
                 if (isVideo && hasSourceAudio && !audioMuted) {
-                    if (silenceRemovalEnabled(raw)) {
-                        // Removing PCM frames from audio embedded in a video changes its
-                        // clock without removing matching video frames. Keep A/V sync by
-                        // skipping this effect for embedded video audio; independent
-                        // Music/Voiceover tracks can still use Silence Remover.
-                        skippedEmbeddedVideoSilenceRemoval = true
-                    }
+                    if (silenceRemovalEnabled(raw) && !SilenceRemovalSyncPolicy.shouldApply(
+                            SilenceRemovalSyncPolicy.SourceKind.EMBEDDED_VIDEO_AUDIO
+                        )
+                    ) skippedEmbeddedVideoSilenceRemoval = true
                     val clipGain = (toolSettings.optInt("audio.clip_volume",100) / 100f * audioNormalizationGain(raw)).coerceIn(0f,2f)
                     val clipChannelGain = ChannelMixingAudioProcessor().apply {
                         putChannelMixingMatrix(ChannelMixingMatrix.createForConstantGain(1,1).scaleBy(clipGain))
@@ -4082,7 +4079,10 @@ class EditorActivity : Activity() {
                     MediaItem.ClippingConfiguration.Builder().setStartPositionMs(startMs).setEndPositionMs(endMs).build()
                 ).build()
                 val processors = mutableListOf<AudioProcessor>()
-                if (silenceRemovalEnabled(rawUri)) processors.add(SilenceRemovalAudioProcessor(silenceKeepDurationMs(rawUri)))
+                if (silenceRemovalEnabled(rawUri) && SilenceRemovalSyncPolicy.shouldApply(
+                        SilenceRemovalSyncPolicy.SourceKind.INDEPENDENT_AUDIO_TRACK
+                    )
+                ) processors.add(SilenceRemovalAudioProcessor(silenceKeepDurationMs(rawUri)))
                 if ((toolSettings.optBoolean("audio.noise_removal",false) || toolSettings.optBoolean("audio.noise_reduction",false)) && !toolSettings.optBoolean("audio.denoised." + rawUri.hashCode(),false)) {
                     processors.add(SonicAudioProcessor().apply { setOutputSampleRateHz(48_000) })
                     processors.add(RnnoiseAudioProcessor())
