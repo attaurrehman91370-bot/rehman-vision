@@ -70,4 +70,44 @@ class AutoKeyframePlannerTest {
         assertTrue(plan.frames.isEmpty())
         assertTrue(plan.properties.isEmpty())
     }
+
+    @Test fun detectsCurvedMovementPathAndBoundsRotation() {
+        val plan = AutoKeyframePlanner.create(1000, listOf(
+            AutoKeyframePlanner.Sample(0, centerX = 0.1f, centerY = 0.1f),
+            AutoKeyframePlanner.Sample(300, centerX = 0.5f, centerY = 0.1f),
+            AutoKeyframePlanner.Sample(600, centerX = 0.5f, centerY = 0.6f),
+            AutoKeyframePlanner.Sample(1000, centerX = 0.9f, centerY = 0.6f)
+        ))
+        assertTrue(AutoKeyframePlanner.Property.ROTATION in plan.properties)
+        assertTrue(plan.frames.all { it.rotation in -180..180 })
+        assertTrue(plan.frames.any { it.rotation != 0 })
+    }
+
+    @Test fun changingSceneBrightnessDoesNotAutomaticallyBecomeFade() {
+        val plan = AutoKeyframePlanner.create(1000, listOf(
+            AutoKeyframePlanner.Sample(0, luminance = 0.42f),
+            AutoKeyframePlanner.Sample(250, luminance = 0.78f),
+            AutoKeyframePlanner.Sample(500, luminance = 0.39f),
+            AutoKeyframePlanner.Sample(750, luminance = 0.81f),
+            AutoKeyframePlanner.Sample(1000, luminance = 0.44f)
+        ))
+        assertFalse(AutoKeyframePlanner.Property.OPACITY in plan.properties)
+    }
+
+    @Test fun generatedKeyframesRespectCallerFrameLimit() {
+        val samples = (0..23).map { index ->
+            AutoKeyframePlanner.Sample(
+                timeMs = index * 100L,
+                centerX = 0.2f + index * 0.02f,
+                centerY = 0.4f,
+                subjectWidth = 0.2f,
+                subjectHeight = 0.3f
+            )
+        }
+        val plan = AutoKeyframePlanner.create(2300, samples, maxFrames = 6)
+        assertEquals(6, plan.frames.size)
+        assertEquals(0L, plan.frames.first().timeMs)
+        assertEquals(2300L, plan.frames.last().timeMs)
+    }
+
 }
