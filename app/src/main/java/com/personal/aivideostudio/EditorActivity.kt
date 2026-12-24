@@ -2105,6 +2105,7 @@ class EditorActivity : Activity() {
             return
         }
         activeAutoTransitions = true
+        val asyncToken = editorAsyncGuard.begin()
         announce(if (regenerate) "Regenerating transitions at every clip and split boundary." else "Analyzing every clip and split boundary.")
         val previous = runCatching { JSONObject(toolSettings.optJSONObject("edit.auto_transitions")?.toString() ?: "{}") }.getOrDefault(JSONObject())
         val durationMs = toolSettings.optInt("edit.auto_transition_duration", 250).coerceIn(50, 3000)
@@ -2131,6 +2132,7 @@ class EditorActivity : Activity() {
                     if (TransitionBoundarySettings.isManualOverride(entry?.optString("source"))) generated.put(key, JSONObject(entry.toString()))
                 }
                 tasks.forEachIndexed { taskIndex, task ->
+                    if (!editorAsyncGuard.isCurrent(asyncToken)) return@Thread
                     if (TransitionBoundarySettings.shouldRegenerateBoundary(generated.optJSONObject(task.key)?.optString("source"))) {
                         val left = runCatching { transitionFrame(task.leftUri, task.leftAtEnd, task.leftTimeMs, task.leftIndex) }.getOrNull()
                         val right = try {
@@ -2160,6 +2162,7 @@ class EditorActivity : Activity() {
                     }
                     val overall = (((taskIndex + 1f) / tasks.size) * 100f).toInt().coerceIn(0, 100)
                     runOnUiThread {
+                        if (!editorAsyncGuard.isCurrent(asyncToken) || isFinishing || isDestroyed) return@runOnUiThread
                         if (progress.isShowing) {
                             progress.progress = overall
                             progress.setMessage("Analyzing boundaries · $overall%")
@@ -2167,6 +2170,7 @@ class EditorActivity : Activity() {
                     }
                 }
                 runOnUiThread {
+                    if (!editorAsyncGuard.isCurrent(asyncToken) || isFinishing || isDestroyed) return@runOnUiThread
                     activeAutoTransitions = false
                     if (progress.isShowing) progress.dismiss()
                     if (mediaSnapshot != previewMediaUris) {
@@ -2207,6 +2211,7 @@ class EditorActivity : Activity() {
                 }
             } catch (error: Exception) {
                 runOnUiThread {
+                    if (!editorAsyncGuard.isCurrent(asyncToken) || isFinishing || isDestroyed) return@runOnUiThread
                     activeAutoTransitions = false
                     if (progress.isShowing) progress.dismiss()
                     if (!isFinishing && !isDestroyed) announce("Auto Transitions failed: " + (error.message ?: "boundary comparison error"))
@@ -2444,6 +2449,7 @@ class EditorActivity : Activity() {
         val categoryId = toolSettings.optString("edit.auto_motion_category", "auto")
         if (activeAutoMotion) { announce("Auto Motion is already running."); return }
         activeAutoMotion = true
+        val asyncToken = editorAsyncGuard.begin()
         val progress = ProgressDialog(this).apply {
             setTitle("Auto Motion · " + categoryId)
             setMessage("Analyzing imported clips · 0%")
@@ -2470,6 +2476,7 @@ class EditorActivity : Activity() {
             var processedClips = 0
             try {
                 mediaSnapshot.forEachIndexed { mediaIndex, uri ->
+                    if (!editorAsyncGuard.isCurrent(asyncToken)) return@Thread
                     val raw = uri.toString()
                     val isVideo = (resolvedMediaMimeType(uri) ?: "").startsWith("video/")
                     val duration = mediaDurationMs(uri).toLong().let { if (isVideo) it.coerceAtLeast(1L) else it.coerceAtLeast(1000L) }
@@ -2504,6 +2511,7 @@ class EditorActivity : Activity() {
                     processedClips++
                     val overall = (((mediaIndex + 1f) / mediaSnapshot.size) * 95f).toInt().coerceIn(0, 95)
                     runOnUiThread {
+                        if (!editorAsyncGuard.isCurrent(asyncToken) || isFinishing || isDestroyed) return@runOnUiThread
                         if (progress.isShowing) {
                             progress.progress = overall
                             progress.setMessage("Analyzing imported clips · $overall%")
@@ -2512,6 +2520,7 @@ class EditorActivity : Activity() {
                 }
             } catch (error: Exception) {
                 runOnUiThread {
+                    if (!editorAsyncGuard.isCurrent(asyncToken) || isFinishing || isDestroyed) return@runOnUiThread
                     activeAutoMotion = false
                     if (progress.isShowing) progress.dismiss()
                     announce("Auto Motion failed: " + (error.message ?: "clip analysis error"))
@@ -2521,6 +2530,7 @@ class EditorActivity : Activity() {
                 runCatching { visualLabeler?.close() }
             }
             runOnUiThread {
+                if (!editorAsyncGuard.isCurrent(asyncToken) || isFinishing || isDestroyed) return@runOnUiThread
                 progress.progress = 100
                 progress.setMessage("Auto Motion complete · 100%")
                 if (progress.isShowing) progress.dismiss()
