@@ -251,6 +251,7 @@ class EditorActivity : Activity() {
     private var activeAutoMotion = false
     private var activeAutoTransitions = false
     private var autoReframeThread: Thread? = null
+    private var autoKeyframeThread: Thread? = null
     private var autoReframeDialog: ProgressDialog? = null
     private var autoTransitionsDialog: ProgressDialog? = null
     private var autoMotionDialog: ProgressDialog? = null
@@ -397,7 +398,7 @@ class EditorActivity : Activity() {
     private var undoButton: Button? = null
     private var redoButton: Button? = null
     private val tracks = listOf("Main Video", "Overlay / PiP", "Text / Captions", "FX", "Music", "SFX / Voiceover", "Filter", "Animation")
-    data class Frame(val time: Long, val zoom: Int, val x: Int, val y: Int, val rotation: Int, val opacity: Int, val easing: String)
+    data class Frame(val time: Long, val zoom: Int, val x: Int, val y: Int, val rotation: Int, val opacity: Int, val easing: String, val clipId: String = "", val origin: String = "manual")
     data class ClipTrim(val startMs: Int, val endMs: Int)
     data class State(val mediaUris: List<String>, val clipIds: List<String>, val selectedClipIndex: Int, val zoom: Int, val x: Int, val y: Int, val rotation: Int, val opacity: Int, val time: Long, val easing: String, val frames: List<Frame>, val trimStart: Int, val trimEnd: Int, val speed: Float, val volume: Float, val muted: Boolean, val audio: String?, val overlay: String?, val text: String, val textSize: Int, val ratio: String, val filter: String, val fx: String, val brightness: Int, val contrast: Int, val saturation: Int, val splits: List<Long>, val voice: String?, val resolution: String, val voiceVol: Float, val clipTrims: Map<String, ClipTrim>, val clipSplits: Map<String, List<Long>>, val settingsJson: String, val audioStartMs: Long, val voiceStartMs: Long)
     companion object { const val EXTRA_PROJECT_ID = "project_id"; const val EXTRA_PROJECT_TITLE = "project_title"; const val EXTRA_MEDIA_URIS = "media_uris"; private const val REQUEST_AUDIO = 4101; private const val REQUEST_OVERLAY = 4102; private const val REQUEST_VOICE = 4103; private const val REQUEST_REPLACE = 4105; private const val REQUEST_CANVAS = 4106 }
@@ -1235,7 +1236,7 @@ class EditorActivity : Activity() {
         if (!hasMemoryHeadroom("Audio normalization")) return
         if (!HeavyProcessingPolicy.mayStartAnotherOperation(
                 audioNormalizationInProgress, activeDenoiseTransformer != null, activeTransformer != null,
-                activeAutoMotion, activeAutoTransitions, backgroundRemovalInProgress, autoReframeThread != null
+                activeAutoMotion, activeAutoTransitions, backgroundRemovalInProgress, autoReframeThread != null || autoKeyframeThread != null
             )) {
             announce("Another media processing operation is already running.")
             return
@@ -1300,7 +1301,7 @@ class EditorActivity : Activity() {
         if (!hasMemoryHeadroom("Audio noise removal")) return
         if (!HeavyProcessingPolicy.mayStartAnotherOperation(
                 activeDenoiseTransformer != null, activeTransformer != null, activeAutoMotion, activeAutoTransitions,
-                audioNormalizationInProgress, backgroundRemovalInProgress, autoReframeThread != null
+                audioNormalizationInProgress, backgroundRemovalInProgress, autoReframeThread != null || autoKeyframeThread != null
             )) {
             announce("Another media processing operation is already running.")
             return
@@ -2068,7 +2069,7 @@ class EditorActivity : Activity() {
         if (!hasMemoryHeadroom("Auto Transitions")) return
         if (!HeavyProcessingPolicy.mayStartAnotherOperation(
                 activeAutoTransitions, activeAutoMotion, activeTransformer != null, activeDenoiseTransformer != null,
-                audioNormalizationInProgress, backgroundRemovalInProgress, autoReframeThread != null
+                audioNormalizationInProgress, backgroundRemovalInProgress, autoReframeThread != null || autoKeyframeThread != null
             )) { announce("Another media processing operation is already running."); return }
         val mediaSnapshot = previewMediaUris.toList()
         if (mediaSnapshot.isEmpty()) {
@@ -2501,7 +2502,7 @@ class EditorActivity : Activity() {
         if (!hasMemoryHeadroom("Auto Motion")) return
         if (!HeavyProcessingPolicy.mayStartAnotherOperation(
                 activeAutoMotion, activeAutoTransitions, activeTransformer != null, activeDenoiseTransformer != null,
-                audioNormalizationInProgress, backgroundRemovalInProgress, autoReframeThread != null
+                audioNormalizationInProgress, backgroundRemovalInProgress, autoReframeThread != null || autoKeyframeThread != null
             )) {
             announce("Another media processing operation is already running.")
             return
@@ -3389,7 +3390,7 @@ class EditorActivity : Activity() {
         if (!hasMemoryHeadroom("Background removal")) return
         if (!HeavyProcessingPolicy.mayStartAnotherOperation(
                 activeDenoiseTransformer != null, activeTransformer != null, activeAutoMotion, activeAutoTransitions,
-                audioNormalizationInProgress, autoReframeThread != null
+                audioNormalizationInProgress, autoReframeThread != null || autoKeyframeThread != null
             )) {
             announce("Another media processing operation is already running.")
             pendingExportAfterBackgroundRemoval = false
@@ -3756,7 +3757,7 @@ class EditorActivity : Activity() {
         if (!hasMemoryHeadroom("Video export")) return
         if (!HeavyProcessingPolicy.mayStartAnotherOperation(
                 activeTransformer != null, activeDenoiseTransformer != null, activeAutoMotion, activeAutoTransitions,
-                audioNormalizationInProgress, backgroundRemovalInProgress, autoReframeThread != null
+                audioNormalizationInProgress, backgroundRemovalInProgress, autoReframeThread != null || autoKeyframeThread != null
             )) {
             announce("Another media processing operation is already running.")
             return
@@ -4080,7 +4081,7 @@ class EditorActivity : Activity() {
                 segmentEffects.add(object : MatrixTransformation {
                     override fun getMatrix(presentationTimeUs: Long): Matrix {
                         val localMs=presentationTimeUs/1000L
-                        val values = transformAt(clipTimelineOffset + TransitionSpeedTimeline.outputOffsetMs(clipStart, segmentStart, playbackSpeed, toolSettings.optString("speed.speed_curve", "None")) + localMs)
+                        val values = transformAt(clipTimelineOffset + TransitionSpeedTimeline.outputOffsetMs(clipStart, segmentStart, playbackSpeed, toolSettings.optString("speed.speed_curve", "None")) + localMs, previewClipIds.getOrNull(mediaIndex))
                         val inProgress=(localMs.toFloat()/clipAnimationDuration).coerceIn(0f,1f)
                         val outProgress=((clipDurationMs-localMs).toFloat()/clipAnimationDuration).coerceIn(0f,1f)
                         val comboZoom=animationCombo in listOf("Zoom","Ripple","Reveal","Glow")
@@ -4126,7 +4127,7 @@ class EditorActivity : Activity() {
                 segmentEffects.add(OverlayEffect(listOf(object : BitmapOverlay() {
                     override fun getBitmap(presentationTimeUs: Long) = if(((TransitionCatalog.find(incomingName)?.familyId=="flash")&&transitionIn)||((TransitionCatalog.find(outgoingName)?.familyId=="flash")&&transitionOut))transitionFlashBitmap else opacityBitmap
                     override fun getOverlaySettings(presentationTimeUs: Long): OverlaySettings {
-                        val values = transformAt(clipTimelineOffset + TransitionSpeedTimeline.outputOffsetMs(clipStart, segmentStart, playbackSpeed, toolSettings.optString("speed.speed_curve", "None")) + presentationTimeUs / 1000L)
+                        val values = transformAt(clipTimelineOffset + TransitionSpeedTimeline.outputOffsetMs(clipStart, segmentStart, playbackSpeed, toolSettings.optString("speed.speed_curve", "None")) + presentationTimeUs / 1000L, previewClipIds.getOrNull(mediaIndex))
                         val localMs=presentationTimeUs/1000L
                         val fadeIn=animationIn=="Fade"||animationCombo=="Fade"
                         val fadeOut=animationOut=="Fade"||animationCombo=="Fade"
@@ -4811,6 +4812,9 @@ class EditorActivity : Activity() {
             gravity=Gravity.CENTER
             listOf(1,5,10).forEach { n -> addView(button("$n%","Set step to $n percent"){step=n;refreshSheet()},lp(dp(72),dp(48))) }
         },lp(-1,dp(48)))
+        p.addView(button("Auto Keyframe","Analyze this clip and generate automatic keyframes without replacing manual keyframes") {
+            runAutoKeyframe()
+        }, lp(-1, dp(48)))
         p.addView(control("Zoom",scale,"%",10,500){scale=it})
         p.addView(control("X Position",xPos,"",-100,100){xPos=it})
         p.addView(control("Y Position",yPos,"",-100,100){yPos=it})
@@ -4885,21 +4889,148 @@ class EditorActivity : Activity() {
         announce(closedTool + " controls closed.")
     }
     private fun findButtonByText(value:String):Button? { fun walk(v:View):Button? { if(v is Button && v.text.toString().contains(value,true)) return v; if(v is ViewGroup) for(i in 0 until v.childCount) walk(v.getChildAt(i))?.let{return it}; return null };return walk(root) }
+    private fun currentKeyframeClipId(): String = previewClipIds.getOrNull(currentPreviewIndex).orEmpty()
+
+    private fun framesForCurrentClip(): List<Frame> {
+        val clipId = currentKeyframeClipId()
+        return frames.filter { it.clipId.isBlank() || it.clipId == clipId }
+    }
+
+    private fun runAutoKeyframe() {
+        if (currentPreviewIndex !in previewMediaUris.indices) {
+            announce("Select a clip before running Auto Keyframe.")
+            return
+        }
+        if (autoKeyframeThread != null) {
+            announce("Auto Keyframe is already running.")
+            return
+        }
+        if (!hasMemoryHeadroom("Auto Keyframe")) return
+        if (!HeavyProcessingPolicy.mayStartAnotherOperation(
+                autoReframeThread != null || autoKeyframeThread != null || autoKeyframeThread != null,
+                activeDenoiseTransformer != null, activeTransformer != null,
+                activeAutoMotion, activeAutoTransitions, audioNormalizationInProgress,
+                backgroundRemovalInProgress
+            )) {
+            announce("Another media processing operation is already running.")
+            return
+        }
+        val clipIndex = currentPreviewIndex
+        val uri = previewMediaUris[clipIndex]
+        val clipId = currentKeyframeClipId()
+        if (clipId.isBlank()) {
+            announce("The selected clip identity is unavailable. Reopen the project and try again.")
+            return
+        }
+        val timelineStart = currentClipTimelineStartMs
+        val timelineDuration = clipDurationMs(clipIndex).coerceAtLeast(1L)
+        val sourceDuration = mediaDurationMs(uri)
+        val trim = clipTrimFor(clipIndex, sourceDuration)
+        val sourceSpan = (trim.endMs - trim.startMs).toLong().coerceAtLeast(1L)
+        val base = transformAt(playhead, clipId)
+        pausePreviewForHeavyProcessing()
+        val dialog = ProgressDialog(this).apply {
+            setTitle("Auto Keyframe")
+            setMessage("Analyzing selected clip...")
+            setProgressStyle(ProgressDialog.STYLE_HORIZONTAL)
+            max = 100
+            progress = 0
+            setCancelable(true)
+            setCanceledOnTouchOutside(false)
+            setOnCancelListener { autoKeyframeThread?.interrupt() }
+            show()
+        }
+        autoKeyframeThread = Thread {
+            var failure: Throwable? = null
+            var plan: AutoKeyframePlanner.Plan? = null
+            try {
+                val samples = AutoKeyframeAnalyzer.analyze(
+                    this, uri, selfieSegmenter, trim.startMs.toLong(), trim.endMs.toLong()
+                ) { value ->
+                    runOnUiThread {
+                        if (dialog.isShowing) {
+                            dialog.progress = value
+                            dialog.setMessage("Analyzing selected clip · $value%")
+                        }
+                    }
+                }
+                check(!Thread.currentThread().isInterrupted) { "Auto Keyframe analysis cancelled." }
+                val mappedSamples = samples.map { sample ->
+                    sample.copy(timeMs = (sample.timeMs.toDouble() * timelineDuration / sourceSpan)
+                        .toLong().coerceIn(0L, timelineDuration))
+                }
+                plan = AutoKeyframePlanner.create(
+                    timelineDuration,
+                    mappedSamples,
+                    AutoKeyframePlanner.BaseTransform(base.zoom, base.x, base.y, base.rotation, base.opacity)
+                )
+                if (plan!!.frames.isEmpty()) error("No usable visual samples were found.")
+            } catch (error: Throwable) {
+                failure = error
+            }
+            runOnUiThread {
+                autoKeyframeThread = null
+                if (dialog.isShowing) dialog.dismiss()
+                if (isFinishing || isDestroyed) return@runOnUiThread
+                val error = failure
+                if (error != null) {
+                    if (error is InterruptedException || error is java.util.concurrent.CancellationException) {
+                        announce("Auto Keyframe analysis cancelled. Existing keyframes were not changed.")
+                    } else {
+                        AlertDialog.Builder(this).setTitle("Auto Keyframe failed")
+                            .setMessage(error.message ?: "Clip analysis could not finish.")
+                            .setPositiveButton("OK", null).show()
+                        announce("Auto Keyframe could not finish.")
+                    }
+                    return@runOnUiThread
+                }
+                if (previewClipIds.getOrNull(clipIndex) != clipId) {
+                    announce("Selected clip changed. Auto Keyframe results were discarded.")
+                    return@runOnUiThread
+                }
+                val result = plan ?: return@runOnUiThread
+                saveSnapshot()
+                frames.removeAll { it.clipId == clipId && it.origin == "auto" }
+                var added = 0
+                result.frames.forEach { generated ->
+                    val absoluteTime = timelineStart + generated.timeMs
+                    val manualExists = frames.any {
+                        it.time == absoluteTime && (it.clipId.isBlank() || it.clipId == clipId) && it.origin == "manual"
+                    }
+                    if (!manualExists) {
+                        frames.add(Frame(
+                            absoluteTime, generated.zoom, generated.x, generated.y,
+                            generated.rotation, generated.opacity, "Ease In", clipId, "auto"
+                        ))
+                        added++
+                    }
+                }
+                frames.sortBy { it.time }
+                saveDraft()
+                val properties = result.properties.joinToString { it.name.lowercase().replaceFirstChar(Char::uppercase) }
+                announce("Auto Keyframe applied to selected clip. Properties: $properties. Added $added keyframes. Manual keyframes preserved.")
+                refreshSheet()
+            }
+        }.apply { name = "AutoKeyframeAnalysis"; start() }
+    }
+
     private fun toggleFrame(){
         saveSnapshot()
-        val index=frames.indexOfFirst{it.time==playhead}
-        if(index>=0) frames.removeAt(index) else frames.add(Frame(playhead,scale,xPos,yPos,rotation,opacity,selectedEasing))
+        val clipId = currentKeyframeClipId()
+        val index=frames.indexOfFirst{it.time==playhead && it.clipId==clipId}
+        if(index>=0) frames.removeAt(index) else frames.add(Frame(playhead,scale,xPos,yPos,rotation,opacity,selectedEasing,clipId,"manual"))
         frames.sortBy{it.time};saveDraft();announce(if(index>=0)"Keyframe removed" else "Keyframe added");refreshSheet()
     }
     private fun seekFrame(direction:Int){
-        val f=if(direction<0) frames.filter{it.time<playhead}.maxByOrNull{it.time} else frames.filter{it.time>playhead}.minByOrNull{it.time}
+        val scopedFrames = framesForCurrentClip()
+        val f=if(direction<0) scopedFrames.filter{it.time<playhead}.maxByOrNull{it.time} else scopedFrames.filter{it.time>playhead}.minByOrNull{it.time}
         if(f==null){announce("No more keyframes");return}
         playhead=f.time;scale=f.zoom;xPos=f.x;yPos=f.y;rotation=f.rotation;opacity=f.opacity;videoView?.seekTo(playhead.toInt());audioPlayer?.let { runCatching { it.seekTo((playhead-trimStartMs).coerceAtLeast(0).toInt()) } };voicePlayer?.let { runCatching { it.seekTo((playhead-trimStartMs).coerceAtLeast(0).toInt()) } };timeLabel?.text=clock(playhead);saveDraft();applyTransform();applyFadeEffect();refreshSheet()
     }
     private fun setEasing(e:String){
         saveSnapshot()
         selectedEasing=e
-        val i=frames.indexOfFirst{it.time==playhead}
+        val i=frames.indexOfFirst{it.time==playhead && it.clipId==currentKeyframeClipId()}
         if(i>=0) frames[i]=frames[i].copy(easing=e)
         saveDraft();announce("$e interpolation selected")
     }
@@ -5874,9 +6005,10 @@ class EditorActivity : Activity() {
         announce(if (previewPlaying) "Preview playing" else "Preview paused")
     }
 
-    private fun transformAt(timeMs: Long): Frame {
-        if (frames.isEmpty()) return Frame(timeMs, scale, xPos, yPos, rotation, opacity, selectedEasing)
-        val ordered = frames.sortedBy { it.time }
+    private fun transformAt(timeMs: Long, clipId: String? = currentKeyframeClipId()): Frame {
+        val scopedFrames = frames.filter { it.clipId.isBlank() || it.clipId == clipId }
+        if (scopedFrames.isEmpty()) return Frame(timeMs, scale, xPos, yPos, rotation, opacity, selectedEasing, clipId.orEmpty())
+        val ordered = scopedFrames.sortedBy { it.time }
         val before = ordered.lastOrNull { it.time <= timeMs }
         val after = ordered.firstOrNull { it.time >= timeMs }
         if (before == null && after != null) return after
@@ -5919,12 +6051,13 @@ class EditorActivity : Activity() {
     }
 
     private fun applyInterpolatedTransform() {
-        if (frames.isEmpty()) {
+        val scopedFrames = framesForCurrentClip()
+        if (scopedFrames.isEmpty()) {
             applyTransform()
             return
         }
-        val before = frames.lastOrNull { it.time <= playhead }
-        val after = frames.firstOrNull { it.time >= playhead }
+        val before = scopedFrames.lastOrNull { it.time <= playhead }
+        val after = scopedFrames.firstOrNull { it.time >= playhead }
         if (before != null && after != null && after.time > before.time) {
             var t = (playhead - before.time).toFloat() / (after.time - before.time).toFloat()
             t = when (before.easing) {
@@ -6044,7 +6177,7 @@ class EditorActivity : Activity() {
         }
         if (!hasMemoryHeadroom("Auto Reframe")) return
         if (!HeavyProcessingPolicy.mayStartAnotherOperation(
-                autoReframeThread != null, activeDenoiseTransformer != null, activeTransformer != null,
+                autoReframeThread != null || autoKeyframeThread != null, activeDenoiseTransformer != null, activeTransformer != null,
                 activeAutoMotion, activeAutoTransitions, audioNormalizationInProgress, backgroundRemovalInProgress
             )) {
             announce("Another media processing operation is already running.")
@@ -6177,12 +6310,12 @@ class EditorActivity : Activity() {
     private fun projectJson():JSONObject{
         val trims=JSONObject().apply{clipTrims.forEach{(key,value)->put(key,JSONObject().put("startMs",value.startMs).put("endMs",value.endMs))}}
         val splits=JSONObject().apply{clipSplits.forEach{(key,value)->put(key,JSONArray(value))}}
-        val keyframes=JSONArray().apply{frames.forEach{put(JSONObject().put("timeMs",it.time).put("zoom",it.zoom).put("x",it.x).put("y",it.y).put("rotation",it.rotation).put("opacity",it.opacity).put("easing",it.easing))}}
+        val keyframes=JSONArray().apply{frames.forEach{put(JSONObject().put("timeMs",it.time).put("zoom",it.zoom).put("x",it.x).put("y",it.y).put("rotation",it.rotation) .put("opacity",it.opacity).put("easing",it.easing).put("clipId",it.clipId).put("origin",it.origin))}}
         return JSONObject().put("schemaVersion",3).put("playheadMs",playhead).put("selectedClipIndex",currentPreviewIndex).put("mediaOrder",JSONArray(previewMediaUris.map{it.toString()})).put("clipInstanceIds",JSONArray(previewClipIds)).put("keyframes",keyframes).put("trimStartMs",trimStartMs).put("trimEndMs",trimEndMs).put("scale",scale).put("x",xPos).put("y",yPos).put("rotation",rotation).put("opacity",opacity).put("selectedEasing",selectedEasing).put("splitMarkers",JSONArray(splitMarkers)).put("clipTrims",trims).put("clipSplits",splits).put("audio",JSONObject().put("musicUri",audioUri).put("voiceUri",voiceUri).put("musicVolume",audioVolume).put("voiceVolume",voiceVolume).put("musicStartMs",audioStartMs).put("voiceStartMs",voiceStartMs).put("muted",audioMuted)).put("overlayUri",overlayUri).put("text",JSONObject().put("content",textOverlay).put("sizeSp",textSizeSp).put("captions",toolSettings.optJSONArray("text.captions")?:JSONArray()).put("srt",toolSettings.optString("text.srt",""))).put("filter",filterPreset).put("fx",fxPreset).put("adjust",JSONObject().put("brightness",brightness).put("contrast",contrast).put("saturation",saturation)).put("ratio",aspectRatio).put("speed",playbackSpeed).put("exportResolution",exportResolution).put("toolSettings",JSONObject(toolSettings.toString()))
     }
     private fun saveDraft(){
         val a=JSONArray()
-        frames.forEach{a.put(JSONObject().put("timeMs",it.time).put("scale",it.zoom).put("posX",it.x).put("posY",it.y).put("rotation",it.rotation).put("opacity",it.opacity).put("easing",it.easing))}
+        frames.forEach{a.put(JSONObject().put("timeMs",it.time).put("scale",it.zoom).put("posX",it.x).put("posY",it.y).put("rotation",it.rotation).put("opacity",it.opacity).put("easing",it.easing).put("clipId",it.clipId).put("origin",it.origin))}
         draftPreferences().edit().putString("keyframes",a.toString()).putLong("playhead",playhead).putInt("scale",scale).putInt("x",xPos).putInt("y",yPos).putInt("rotation",rotation).putInt("opacity",opacity).putString("selectedEasing",selectedEasing).putInt("trimStartMs",trimStartMs).putInt("trimEndMs",trimEndMs).putFloat("playbackSpeed",playbackSpeed).putFloat("audioVolume",audioVolume).putBoolean("audioMuted",audioMuted).putString("audioUri",audioUri).putString("voiceUri",voiceUri).putString("exportResolution",exportResolution).putFloat("voiceVolume",voiceVolume).putLong("audioStartMs",audioStartMs).putLong("voiceStartMs",voiceStartMs).putString("overlayUri",overlayUri).putString("textOverlay",textOverlay).putInt("textSizeSp",textSizeSp).putString("aspectRatio",aspectRatio).putString("filterPreset",filterPreset).putString("fxPreset",fxPreset).putInt("brightness",brightness).putInt("contrast",contrast).putInt("saturation",saturation) .putString("splitMarkers",JSONArray(splitMarkers).toString()).putString("clipTrims",JSONObject().apply { clipTrims.forEach { (key, trim) -> put(key, JSONObject().put("start", trim.startMs).put("end", trim.endMs)) } }.toString()).putString("mediaOrder",JSONArray(previewMediaUris.map { it.toString() }).toString()).putString("clipInstanceIds",JSONArray(previewClipIds).toString()).putString("clipSplits",JSONObject().apply { clipSplits.forEach { (key, points) -> put(key, JSONArray(points)) } }.toString()).putString("toolSettings",toolSettings.toString()).putString("projectJson",projectJson().toString()).apply()
         val projectId = intent.getStringExtra(EXTRA_PROJECT_ID)
         if (!projectId.isNullOrBlank()) runCatching {
@@ -6206,7 +6339,7 @@ class EditorActivity : Activity() {
         runCatching { restoreProjectJson(JSONObject(p.getString("projectJson","{}"))) }
         audioUri?.let { prepareAudioTrack(Uri.parse(it), false) }
         voiceUri?.let { prepareAudioTrack(Uri.parse(it), true) }
-        if (frames.isEmpty()) runCatching{val a=JSONArray(p.getString("keyframes","[]"));for(i in 0 until a.length()){val o=a.getJSONObject(i);frames.add(Frame(o.getLong("timeMs"),o.getInt("scale"),o.getInt("posX"),o.getInt("posY"),o.getInt("rotation"),o.getInt("opacity"),o.optString("easing","Linear")))}}
+        if (frames.isEmpty()) runCatching{val a=JSONArray(p.getString("keyframes","[]"));for(i in 0 until a.length()){val o=a.getJSONObject(i);frames.add(Frame(o.getLong("timeMs"),o.getInt("scale"),o.getInt("posX"),o.getInt("posY"),o.getInt("rotation"),o.getInt("opacity"),o.optString("easing","Linear"),o.optString("clipId",""),o.optString("origin","manual")))}}
     }
     private fun restoreProjectJson(project: JSONObject) {
         if (project.optInt("schemaVersion", 0) == 0) return
@@ -6223,7 +6356,7 @@ class EditorActivity : Activity() {
         splitMarkers.clear()
         project.optJSONArray("splitMarkers")?.let { a -> for (i in 0 until a.length()) splitMarkers.add(a.optLong(i)) }
         frames.clear()
-        project.optJSONArray("keyframes")?.let { a -> for (i in 0 until a.length()) { val o=a.getJSONObject(i); frames.add(Frame(o.optLong("timeMs"),o.optInt("zoom",o.optInt("scale",100)),o.optInt("x"),o.optInt("y"),o.optInt("rotation"),o.optInt("opacity",100),o.optString("easing","Linear"))) } }
+        project.optJSONArray("keyframes")?.let { a -> for (i in 0 until a.length()) { val o=a.getJSONObject(i); frames.add(Frame(o.optLong("timeMs"),o.optInt("zoom",o.optInt("scale",100)),o.optInt("x"),o.optInt("y"),o.optInt("rotation"),o.optInt("opacity",100),o.optString("easing","Linear"),o.optString("clipId",""),o.optString("origin","manual"))) } }
         clipTrims.clear()
         project.optJSONObject("clipTrims")?.let { o -> val keys=o.keys(); while(keys.hasNext()){val key=keys.next();val v=o.getJSONObject(key);clipTrims[key]=ClipTrim(v.optInt("startMs",v.optInt("start")),v.optInt("endMs",v.optInt("end")))} }
         clipSplits.clear()
@@ -6302,6 +6435,8 @@ class EditorActivity : Activity() {
         previewOverlapLoadGuard.begin()
         autoReframeThread?.interrupt()
         autoReframeThread = null
+        autoKeyframeThread?.interrupt()
+        autoKeyframeThread = null
         autoReframeDialog?.setOnCancelListener(null)
         autoReframeDialog?.dismiss()
         autoReframeDialog = null
