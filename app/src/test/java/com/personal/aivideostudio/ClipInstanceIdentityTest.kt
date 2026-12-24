@@ -31,4 +31,28 @@ class ClipInstanceIdentityTest {
         assertEquals("clip:first", ClipInstanceIdentity.key("first"))
         assertNotEquals(ClipInstanceIdentity.key("first"), ClipInstanceIdentity.key("second"))
     }
+    @Test fun legacyUriStateMigratesToEveryDuplicateClipInstance() {
+        val migrated = ClipInstanceIdentity.migrateLegacyEntries(
+            uris = listOf("content://media/video/1", "content://media/video/1"),
+            ids = listOf("first", "second"),
+            entries = mapOf("content://media/video/1" to listOf(120L, 240L))
+        )
+        assertEquals(listOf(120L, 240L), migrated["clip:first"])
+        assertEquals(listOf(120L, 240L), migrated["clip:second"])
+        org.junit.Assert.assertFalse(migrated.containsKey("content://media/video/1"))
+    }
+
+    @Test fun existingStableStateWinsDuringLegacyMigration() {
+        val migrated = ClipInstanceIdentity.migrateLegacyEntries(
+            uris = listOf("content://media/video/1", "content://media/video/1"),
+            ids = listOf("first", "second"),
+            entries = mapOf(
+                "content://media/video/1" to 100L,
+                "clip:first" to 50L
+            )
+        )
+        assertEquals(50L, migrated["clip:first"])
+        assertEquals(100L, migrated["clip:second"])
+    }
+
 }
