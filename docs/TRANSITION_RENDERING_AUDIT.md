@@ -47,3 +47,11 @@ Media3: `1.11.2`
 - Full preview/export parity: not complete across all supported Android versions because Android 12/13 still use sequential preview; Android 14+ use overlapping dual-decoder preview.
 - Device validation: deferred by user.
 - APK: not built.
+
+## Follow-up validation hardening (2026-12-24)
+
+- `TransitionCatalog.evaluate` now sanitizes NaN and infinite progress values to the initial frame before evaluating any transform. This prevents non-finite values from entering preview/export transformation matrices if an upstream progress calculation becomes invalid.
+- Added stress coverage for all 400 catalog profiles at nine progress checkpoints, asserting finite alpha/scale/anchor values and their supported bounds. Added NaN and positive/negative infinity cases for every profile.
+- Added a large mixed-duration timeline invariant test over 257 clips. It verifies exact total duration after overlaps, one overlay/window per transitionable boundary, ordered non-overlapping windows, matching overlay timing, and the half-adjacent-clip overlap limit.
+- Added bounded duration-drift verification for continuous split embedded audio when no independent Music or Voiceover track is present. The 1,500 ms threshold is a coarse duration check, not sample-level A/V sync measurement.
+- Workflow run #1011 was cancelled when a newer push superseded it. Latest head commit `28cd6e002c274663a84cfe806c4fc7a6d2e2f3a2` has validation run #1014 in progress. Do not mark this change validated until both Unit Tests and Android Lint complete successfully.
