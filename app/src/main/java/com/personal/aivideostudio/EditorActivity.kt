@@ -4314,63 +4314,32 @@ class EditorActivity : Activity() {
         val retriever = MediaMetadataRetriever()
         return try {
             extractor.setDataSource(file.absolutePath)
-            var hasVideo = false
-            var hasAudio = false
-            var videoDurationUs = 0L
-            var audioDurationUs = 0L
-            var actualVideoWidth = 0
-            var actualVideoHeight = 0
-            for (index in 0 until extractor.trackCount) {
+            val tracks = (0 until extractor.trackCount).map { index ->
                 val format = extractor.getTrackFormat(index)
-                val mime = format.getString(MediaFormat.KEY_MIME).orEmpty()
-                val durationUs = if (format.containsKey(MediaFormat.KEY_DURATION)) {
-                    format.getLong(MediaFormat.KEY_DURATION).coerceAtLeast(0L)
-                } else 0L
-                if (mime.startsWith("video/")) {
-                    hasVideo = true
-                    videoDurationUs = maxOf(videoDurationUs, durationUs)
-                    if (format.containsKey(MediaFormat.KEY_WIDTH)) actualVideoWidth = format.getInteger(MediaFormat.KEY_WIDTH)
-                    if (format.containsKey(MediaFormat.KEY_HEIGHT)) actualVideoHeight = format.getInteger(MediaFormat.KEY_HEIGHT)
-                } else if (mime.startsWith("audio/")) {
-                    hasAudio = true
-                    audioDurationUs = maxOf(audioDurationUs, durationUs)
-                }
+                RenderedMp4VerificationPolicy.Track(
+                    mimeType = format.getString(MediaFormat.KEY_MIME).orEmpty(),
+                    durationUs = if (format.containsKey(MediaFormat.KEY_DURATION)) {
+                        format.getLong(MediaFormat.KEY_DURATION).coerceAtLeast(0L)
+                    } else 0L,
+                    width = if (format.containsKey(MediaFormat.KEY_WIDTH)) format.getInteger(MediaFormat.KEY_WIDTH) else 0,
+                    height = if (format.containsKey(MediaFormat.KEY_HEIGHT)) format.getInteger(MediaFormat.KEY_HEIGHT) else 0
+                )
             }
-            if (!hasVideo) return "The rendered file has no video track."
-            if (expectAudioTrack && !hasAudio) return "The rendered file is missing its expected audio track."
             retriever.setDataSource(file.absolutePath)
             val metadataDurationMs = retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_DURATION)
                 ?.toLongOrNull() ?: 0L
-            val actualVideoDurationMs = if (videoDurationUs > 0L) videoDurationUs / 1_000L else metadataDurationMs
-            if (actualVideoDurationMs <= 0L) return "The rendered video duration could not be read."
-            if (actualVideoWidth != expectedVideoWidth || actualVideoHeight != expectedVideoHeight) {
-                return "Export resolution mismatch. Requested ${expectedVideoWidth}×${expectedVideoHeight}, rendered ${actualVideoWidth}×${actualVideoHeight}."
-            }
-            val durationToleranceMs = maxOf(1_500L, expectedVideoDurationMs / 100L)
-            if (expectedVideoDurationMs > 0L &&
-                kotlin.math.abs(actualVideoDurationMs - expectedVideoDurationMs) > durationToleranceMs
-            ) {
-                return "Rendered duration mismatch. Expected about ${expectedVideoDurationMs} ms, found ${actualVideoDurationMs} ms."
-            }
-            if (minimumAudioDurationMs > 0L) {
-                if (audioDurationUs <= 0L) return "The continuous embedded audio duration could not be verified."
-                val actualAudioDurationMs = audioDurationUs / 1_000L
-                if (actualAudioDurationMs + 1_500L < minimumAudioDurationMs) {
-                    return "The continuous embedded audio ends too early. Expected at least ${minimumAudioDurationMs} ms, found ${actualAudioDurationMs} ms."
-                }
-                if (verifyContinuousAudioSync &&
-                    !AudioVideoSyncPolicy.isWithinDurationTolerance(
-                        minimumAudioDurationMs,
-                        actualAudioDurationMs
-                    )
-                ) {
-                    val driftMs = AudioVideoSyncPolicy.durationDriftMs(
-                        minimumAudioDurationMs,
-                        actualAudioDurationMs
-                    )
-                    return "Embedded audio/video duration drift is ${driftMs} ms, exceeding the 1500 ms tolerance."
-                }
-            }
+            val verification = RenderedMp4VerificationPolicy.verify(
+                tracks = tracks,
+                fallbackVideoDurationMs = metadataDurationMs,
+                expectedVideoDurationMs = expectedVideoDurationMs,
+                expectedWidth = expectedVideoWidth,
+                expectedHeight = expectedVideoHeight,
+                expectAudioTrack = expectAudioTrack,
+                minimumAudioDurationMs = minimumAudioDurationMs,
+                verifyContinuousAudioSync = verifyContinuousAudioSync
+            )
+            verification.failure?.let { return it }
+            val actualVideoDurationMs = verification.videoDurationMs
             val sampleTimesUs = TransitionFrameSamplePolicy.sampleTimesMs(
                 actualVideoDurationMs,
                 transitionBoundarySampleTimesMs
