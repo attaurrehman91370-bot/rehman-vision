@@ -153,10 +153,10 @@ internal object AutoReframeAnalyzer {
         // API 26 has no scaled-frame API. Downsample immediately so ML Kit never retains
         // a full-resolution frame; the source decode is released before inference begins.
         val source = retriever.getFrameAtTime(timeUs, MediaMetadataRetriever.OPTION_CLOSEST) ?: return null
+        val scale = minOf(1f, MAX_ANALYSIS_EDGE.toFloat() / maxOf(source.width, source.height))
+        if (scale >= 1f) return source
         return try {
-            val scale = minOf(1f, MAX_ANALYSIS_EDGE.toFloat() / maxOf(source.width, source.height))
-            if (scale >= 1f) source.copy(Bitmap.Config.ARGB_8888, false)
-            else Bitmap.createScaledBitmap(
+            Bitmap.createScaledBitmap(
                 source,
                 (source.width * scale).toInt().coerceAtLeast(1),
                 (source.height * scale).toInt().coerceAtLeast(1),
