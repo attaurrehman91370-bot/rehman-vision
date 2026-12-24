@@ -252,6 +252,46 @@ class AudioTimelinePlannerTest {
     }
 
     @Test
+    fun doesNotReplayOverlappingOrDuplicateSourceRanges() {
+        val lanes = AudioTimelinePlanner.groupContiguousSourceSegments(
+            listOf(
+                AudioTimelinePlanner.SplitSourceSegmentRequest(
+                    3, 0L, 1_000L, 0L, 1_000L
+                ),
+                AudioTimelinePlanner.SplitSourceSegmentRequest(
+                    3, 500L, 1_500L, 1_000L, 1_000L
+                ),
+                AudioTimelinePlanner.SplitSourceSegmentRequest(
+                    3, 500L, 1_500L, 2_000L, 1_000L
+                )
+            )
+        )
+
+        assertEquals(3, lanes.size)
+        assertEquals(listOf(0L, 500L, 500L), lanes.map { it.sourceStartMs })
+        assertEquals(listOf(1_000L, 1_500L, 1_500L), lanes.map { it.sourceEndMs })
+        assertEquals(listOf(0L, 1_000L, 2_000L), lanes.map { it.timelineStartMs })
+    }
+
+    @Test
+    fun continuousSplitAudioUsesSourceRangesOnceDespiteVideoTransitionOverlap() {
+        val lanes = AudioTimelinePlanner.groupContiguousSourceSegments(
+            listOf(
+                AudioTimelinePlanner.SplitSourceSegmentRequest(9, 0L, 1_200L, 0L, 1_200L),
+                AudioTimelinePlanner.SplitSourceSegmentRequest(9, 1_200L, 2_700L, 950L, 1_500L),
+                AudioTimelinePlanner.SplitSourceSegmentRequest(9, 2_700L, 4_000L, 2_150L, 1_300L)
+            )
+        )
+
+        assertEquals(1, lanes.size)
+        assertEquals(0L, lanes.single().sourceStartMs)
+        assertEquals(4_000L, lanes.single().sourceEndMs)
+        assertEquals(0L, lanes.single().timelineStartMs)
+        assertEquals(4_000L, lanes.single().outputDurationMs)
+        assertEquals(4_000L, lanes.single().timelineEndMs)
+    }
+
+    @Test
     fun doesNotMergeDifferentImportedSourcesOrDiscontinuousRanges() {
         val lanes = AudioTimelinePlanner.groupContiguousSourceSegments(
             listOf(
