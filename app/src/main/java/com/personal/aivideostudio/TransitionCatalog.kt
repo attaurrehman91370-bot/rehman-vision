@@ -124,7 +124,7 @@ internal object TransitionCatalog {
 
     /** Progress is measured from 0 (incoming hidden/off-canvas) to 1 (settled). */
     fun evaluate(definition: Definition, progress: Float): Presentation {
-        val p = progress.coerceIn(0f, 1f)
+        val p = progress.takeIf { it.isFinite() }?.coerceIn(0f, 1f) ?: 0f
         val strength = definition.intensity
         val smooth = (1f - cos(PI.toFloat() * p)) * 0.5f
         val easeIn = p * p
