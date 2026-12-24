@@ -4022,7 +4022,9 @@ class EditorActivity : Activity() {
         val expectRenderedAudio = continuousSplitAudioLanes.isNotEmpty() ||
             !audioUri.isNullOrBlank() || !voiceUri.isNullOrBlank()
         val minimumContinuousAudioEndMs = continuousSplitAudioLanes.maxOfOrNull { it.timelineEndMs } ?: 0L
-        Triple(composition, expectRenderedAudio, minimumContinuousAudioEndMs)
+        val verifyContinuousAudioSync = continuousSplitAudioLanes.isNotEmpty() &&
+            audioUri.isNullOrBlank() && voiceUri.isNullOrBlank()
+        Triple(composition, expectRenderedAudio, minimumContinuousAudioEndMs to verifyContinuousAudioSync)
         } catch (failure: Exception) {
             transitionTailFrameFile?.delete()
             transitionTailFrameFile = null
@@ -4036,7 +4038,8 @@ class EditorActivity : Activity() {
         }
         val composition = exportCompositionData.first
         val expectRenderedAudio = exportCompositionData.second
-        val minimumContinuousAudioEndMs = exportCompositionData.third
+        val minimumContinuousAudioEndMs = exportCompositionData.third.first
+        val verifyContinuousAudioSync = exportCompositionData.third.second
 
         exportDialog = ProgressDialog(this).apply {
             setTitle("Exporting video")
@@ -4073,7 +4076,8 @@ class EditorActivity : Activity() {
                         evenHeight,
                         minimumContinuousAudioEndMs,
                         expectRenderedAudio,
-                        TransitionTimelinePlanner.transitionBoundarySampleTimesMs(transitionPlan.transitions)
+                        TransitionTimelinePlanner.transitionBoundarySampleTimesMs(transitionPlan.transitions),
+                        verifyContinuousAudioSync
                     )
                     runOnUiThread {
                         if (verificationFailure != null) {
@@ -4186,7 +4190,8 @@ class EditorActivity : Activity() {
         expectedVideoHeight: Int,
         minimumAudioDurationMs: Long,
         expectAudioTrack: Boolean,
-        transitionBoundarySampleTimesMs: List<Long> = emptyList()
+        transitionBoundarySampleTimesMs: List<Long> = emptyList(),
+        verifyContinuousAudioSync: Boolean = false
     ): String? {
         if (!file.exists() || file.length() <= 0L) return "The rendered MP4 is missing or empty."
         val extractor = MediaExtractor()
@@ -4236,6 +4241,18 @@ class EditorActivity : Activity() {
                 val actualAudioDurationMs = audioDurationUs / 1_000L
                 if (actualAudioDurationMs + 1_500L < minimumAudioDurationMs) {
                     return "The continuous embedded audio ends too early. Expected at least ${minimumAudioDurationMs} ms, found ${actualAudioDurationMs} ms."
+                }
+                if (verifyContinuousAudioSync &&
+                    !AudioVideoSyncPolicy.isWithinDurationTolerance(
+                        minimumAudioDurationMs,
+                        actualAudioDurationMs
+                    )
+                ) {
+                    val driftMs = AudioVideoSyncPolicy.durationDriftMs(
+                        minimumAudioDurationMs,
+                        actualAudioDurationMs
+                    )
+                    return "Embedded audio/video duration drift is ${driftMs} ms, exceeding the 1500 ms tolerance."
                 }
             }
             val lastValidFrameTimeMs = (actualVideoDurationMs - 1L).coerceAtLeast(0L)
