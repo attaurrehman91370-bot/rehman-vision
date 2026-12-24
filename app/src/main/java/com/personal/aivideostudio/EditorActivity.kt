@@ -3738,17 +3738,6 @@ class EditorActivity : Activity() {
                     })))
                 }
                 val speedCurveName = toolSettings.optString("speed.speed_curve", "None")
-                val speedPair = if (isVideo && (playbackSpeed != 1f || speedCurveName != "None")) {
-                    Effects.createExperimentalSpeedChangingEffect(object : SpeedProvider {
-                        override fun getSpeed(timeUs: Long): Float =
-                            TransitionSpeedTimeline.speedAt(segmentStart, timeUs, playbackSpeed, speedCurveName)
-
-                        override fun getNextSpeedChangeTimeUs(timeUs: Long): Long =
-                            if (speedCurveName == "None") C.TIME_UNSET
-                            else TransitionSpeedTimeline.nextSpeedChangeTimeUs(segmentStart, timeUs)
-                    })
-                } else null
-                if (speedPair != null) segmentEffects.add(speedPair.second)
                 val segmentAudioEffects = mutableListOf<AudioProcessor>()
                 if (isVideo && hasSourceAudio && !audioMuted) {
                     if (silenceRemovalEnabled(raw)) segmentAudioEffects.add(SilenceRemovalAudioProcessor(silenceKeepDurationMs(raw)))
@@ -3776,7 +3765,6 @@ class EditorActivity : Activity() {
                     val clipFadeOut = (toolSettings.optInt("audio.fade_out",0) * 1000L).coerceAtLeast(0L)
                     if (clipFadeIn > 0L || clipFadeOut > 0L) segmentAudioEffects.add(FadeEnvelopeProcessor(clipFadeIn,clipFadeOut,clipEnd-clipStart,timeOffsetMs=segmentStart-clipStart))
                 }
-                if (hasSourceAudio && !audioMuted) speedPair?.first?.let { segmentAudioEffects.add(it) }
                 transitionVideoSources.add(
                     TransitionVideoCompositionFactory.SourceSegment(
                         uri = uri,
@@ -3898,6 +3886,15 @@ class EditorActivity : Activity() {
                         continuousFadeOutMs,
                         (lane.sourceEndMs - lane.sourceStartMs).coerceAtLeast(1L)
                     )
+                )
+            }
+            if (lane.playbackSpeed != 1f || lane.speedCurve != "None") {
+                continuousAudioEffects.add(
+                    Effects.createExperimentalSpeedChangingEffect(
+                        TransitionSpeedTimeline.speedProvider(
+                            lane.sourceStartMs, lane.playbackSpeed, lane.speedCurve
+                        )
+                    ).first
                 )
             }
             val audioItem = EditedMediaItem.Builder(audioMedia)
