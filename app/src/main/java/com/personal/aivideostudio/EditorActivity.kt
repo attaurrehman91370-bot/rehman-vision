@@ -3356,19 +3356,22 @@ class EditorActivity : Activity() {
         preview.contentDescription="Video preview. Ratio "+aspectRatio+". Filter "+filterPreset+". Effect "+fxPreset
     }
 
-    private fun hasAudioTrack(uri: Uri): Boolean {
+    private fun inspectAudioTracks(uri: Uri): EmbeddedAudioTrackInspector.Inspection {
         val extractor = MediaExtractor()
         return try {
             extractor.setDataSource(this, uri, null)
-            (0 until extractor.trackCount).any { index ->
-                extractor.getTrackFormat(index).getString(MediaFormat.KEY_MIME)?.startsWith("audio/") == true
+            val trackMimeTypes = (0 until extractor.trackCount).map { index ->
+                extractor.getTrackFormat(index).getString(MediaFormat.KEY_MIME)
             }
-        } catch (_: Exception) {
-            false
+            EmbeddedAudioTrackInspector.inspect(trackMimeTypes)
+        } catch (error: Exception) {
+            EmbeddedAudioTrackInspector.inspectionFailed(error.javaClass.simpleName)
         } finally {
             runCatching { extractor.release() }
         }
     }
+
+    private fun hasAudioTrack(uri: Uri): Boolean = inspectAudioTracks(uri).hasAudioTrack
 
     private fun createSilenceWav(durationMs: Long): File {
         val safeDuration = durationMs.coerceIn(1L, 6L * 60L * 60L * 1000L)
