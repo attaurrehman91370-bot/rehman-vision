@@ -27,13 +27,13 @@ class TransitionExportRegressionTest {
                 RenderedMp4VerificationPolicy.Track("video/avc", 8_000_000L, 1920, 1080),
                 RenderedMp4VerificationPolicy.Track("audio/mp4a-latm", 8_000_000L)
             ),
-            containerDurationMs = 8_000L,
-            expectedDurationMs = plan.totalDurationMs,
+            fallbackVideoDurationMs = 8_000L,
+            expectedVideoDurationMs = plan.totalDurationMs,
             expectedWidth = 1920,
             expectedHeight = 1080,
-            expectAudio = true,
-            expectedAudioDurationMs = plan.totalDurationMs,
-            requireContinuousAudio = true
+            expectAudioTrack = true,
+            minimumAudioDurationMs = plan.totalDurationMs,
+            verifyContinuousAudioSync = true
         )
 
         assertNull(verification.failure)
