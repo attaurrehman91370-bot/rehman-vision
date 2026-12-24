@@ -88,4 +88,31 @@ class TransitionSpeedTimelineTest {
             assertTrue(source in 0L..5_000L)
         }
     }
+
+    @Test fun trimmedClipSpeedChangeKeepsTheSameSourceFrameAtItsNewOutputPosition() {
+        val trimStart = 2_500L
+        val sourceFrame = 3_250L
+        val oldOutput = TransitionSpeedTimeline.outputDurationMs(trimStart, sourceFrame, 1f, "Montage")
+        val recoveredSource = trimStart + TransitionSpeedTimeline.sourceOffsetMsForOutputMs(
+            trimStart, 5_000L, 1f, "Montage", oldOutput
+        )
+        assertTrue(kotlin.math.abs(recoveredSource - sourceFrame) <= 2L)
+
+        val newOutput = TransitionSpeedTimeline.outputDurationMs(trimStart, sourceFrame, 2f, "Montage")
+        assertTrue(newOutput in 1L until oldOutput)
+    }
+
+    @Test fun trimmedOutputSeekNeverEscapesTheSelectedSourceRange() {
+        val trimStart = 1_250L
+        val trimEnd = 3_750L
+        val duration = TransitionSpeedTimeline.outputDurationMs(trimStart, trimEnd, 1.5f, "Hero")
+        val beforeStart = TransitionSpeedTimeline.sourceOffsetMsForOutputMs(
+            trimStart, trimEnd, 1.5f, "Hero", 0L
+        )
+        val afterEnd = TransitionSpeedTimeline.sourceOffsetMsForOutputMs(
+            trimStart, trimEnd, 1.5f, "Hero", duration + 10_000L
+        )
+        assertEquals(0L, beforeStart)
+        assertEquals(trimEnd - trimStart, afterEnd)
+    }
 }
