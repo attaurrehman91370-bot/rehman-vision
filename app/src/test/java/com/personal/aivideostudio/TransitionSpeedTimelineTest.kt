@@ -46,6 +46,13 @@ class TransitionSpeedTimelineTest {
         assertEquals(1_289L, sourceOffset)
     }
 
+    @Test fun speedProviderUsesEditedItemZeroAsOriginalClippedSourceStart() {
+        val provider = TransitionSpeedTimeline.speedProvider(1_500L, 1f, "Montage")
+        assertEquals(0.65f, provider.getSpeed(0L), 0f)
+        assertEquals(1.8f, provider.getSpeed(500_000L), 0f)
+        assertEquals(1_000_000L, provider.getNextSpeedChangeTimeUs(0L))
+    }
+
     @Test fun speedCurvePhaseIsAnchoredToOriginalSourceTimeAcrossSplits() {
         assertEquals(1.8f, TransitionSpeedTimeline.speedAt(0L, 0L, 1f, "Montage"), 0f)
         assertEquals(0.65f, TransitionSpeedTimeline.speedAt(0L, 1_000_000L, 1f, "Montage"), 0f)
