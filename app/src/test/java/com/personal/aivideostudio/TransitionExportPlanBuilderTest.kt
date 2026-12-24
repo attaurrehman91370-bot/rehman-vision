@@ -5,6 +5,22 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class TransitionExportPlanBuilderTest {
+    @Test fun emptyAndSingleSegmentExportsCreateNoPhantomTransition() {
+        val empty = TransitionExportPlanBuilder.plan(emptyList())
+        assertTrue(empty.mainSegments.isEmpty())
+        assertTrue(empty.overlaySegments.isEmpty())
+        assertTrue(empty.transitions.isEmpty())
+        assertEquals(0L, empty.totalDurationMs)
+
+        val single = TransitionExportPlanBuilder.plan(
+            listOf(TransitionExportPlanBuilder.Segment(1_250L, "Fade", 900L))
+        )
+        assertEquals(1, single.mainSegments.size)
+        assertTrue(single.overlaySegments.isEmpty())
+        assertTrue(single.transitions.isEmpty())
+        assertEquals(1_250L, single.totalDurationMs)
+    }
+
     @Test fun importedVideoBoundariesUseEachIncomingTransitionAndDuration() {
         val plan = TransitionExportPlanBuilder.plan(
             listOf(
