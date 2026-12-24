@@ -4081,7 +4081,7 @@ class EditorActivity : Activity() {
                 segmentEffects.add(object : MatrixTransformation {
                     override fun getMatrix(presentationTimeUs: Long): Matrix {
                         val localMs=presentationTimeUs/1000L
-                        val values = transformAt(clipTimelineOffset + TransitionSpeedTimeline.outputOffsetMs(clipStart, segmentStart, playbackSpeed, toolSettings.optString("speed.speed_curve", "None")) + localMs, previewClipIds.getOrNull(mediaIndex))
+                        val values = transformAt(clipTimelineOffset + TransitionSpeedTimeline.outputOffsetMs(clipStart, segmentStart, playbackSpeed, toolSettings.optString("speed.speed_curve", "None")) + localMs, previewClipIds.getOrNull(mediaIndex), clipTimelineOffset)
                         val inProgress=(localMs.toFloat()/clipAnimationDuration).coerceIn(0f,1f)
                         val outProgress=((clipDurationMs-localMs).toFloat()/clipAnimationDuration).coerceIn(0f,1f)
                         val comboZoom=animationCombo in listOf("Zoom","Ripple","Reveal","Glow")
@@ -4127,7 +4127,7 @@ class EditorActivity : Activity() {
                 segmentEffects.add(OverlayEffect(listOf(object : BitmapOverlay() {
                     override fun getBitmap(presentationTimeUs: Long) = if(((TransitionCatalog.find(incomingName)?.familyId=="flash")&&transitionIn)||((TransitionCatalog.find(outgoingName)?.familyId=="flash")&&transitionOut))transitionFlashBitmap else opacityBitmap
                     override fun getOverlaySettings(presentationTimeUs: Long): OverlaySettings {
-                        val values = transformAt(clipTimelineOffset + TransitionSpeedTimeline.outputOffsetMs(clipStart, segmentStart, playbackSpeed, toolSettings.optString("speed.speed_curve", "None")) + presentationTimeUs / 1000L, previewClipIds.getOrNull(mediaIndex))
+                        val values = transformAt(clipTimelineOffset + TransitionSpeedTimeline.outputOffsetMs(clipStart, segmentStart, playbackSpeed, toolSettings.optString("speed.speed_curve", "None")) + presentationTimeUs / 1000L, previewClipIds.getOrNull(mediaIndex), clipTimelineOffset)
                         val localMs=presentationTimeUs/1000L
                         val fadeIn=animationIn=="Fade"||animationCombo=="Fade"
                         val fadeOut=animationOut=="Fade"||animationCombo=="Fade"
@@ -4893,7 +4893,11 @@ class EditorActivity : Activity() {
 
     private fun framesForCurrentClip(): List<Frame> {
         val clipId = currentKeyframeClipId()
-        return frames.filter { ClipKeyframeScope.isVisible(it.clipId, clipId) }
+        val legacy = frames.filter { it.clipId.isBlank() }
+        val scoped = if (clipId.isBlank()) emptyList() else frames
+            .filter { it.clipId == clipId }
+            .map { it.copy(time = currentClipTimelineStartMs + it.time) }
+        return legacy + scoped
     }
 
     private fun runAutoKeyframe() {
@@ -4922,7 +4926,6 @@ class EditorActivity : Activity() {
             announce("The selected clip identity is unavailable. Reopen the project and try again.")
             return
         }
-        val timelineStart = currentClipTimelineStartMs
         val timelineDuration = clipDurationMs(clipIndex).coerceAtLeast(1L)
         val sourceDuration = mediaDurationMs(uri)
         val trim = clipTrimFor(clipIndex, sourceDuration)
@@ -4993,15 +4996,15 @@ class EditorActivity : Activity() {
                 frames.removeAll { it.clipId == clipId && it.origin == "auto" }
                 var added = 0
                 result.frames.forEach { generated ->
-                    val absoluteTime = timelineStart + generated.timeMs
+                    val clipLocalTime = generated.timeMs
                     val manualExists = ClipKeyframeScope.hasManualAt(
                         frames.map { ClipKeyframeScope.Entry(it.time, it.clipId, it.origin) },
-                        absoluteTime,
+                        clipLocalTime,
                         clipId
                     )
                     if (!manualExists) {
                         frames.add(Frame(
-                            absoluteTime, generated.zoom, generated.x, generated.y,
+                            clipLocalTime, generated.zoom, generated.x, generated.y,
                             generated.rotation, generated.opacity, "Ease In", clipId, "auto"
                         ))
                         added++
@@ -5019,8 +5022,9 @@ class EditorActivity : Activity() {
     private fun toggleFrame(){
         saveSnapshot()
         val clipId = currentKeyframeClipId()
-        val index=frames.indexOfFirst{it.time==playhead && it.clipId==clipId}
-        if(index>=0) frames.removeAt(index) else frames.add(Frame(playhead,scale,xPos,yPos,rotation,opacity,selectedEasing,clipId,"manual"))
+        val localTime = (playhead - currentClipTimelineStartMs).coerceAtLeast(0L)
+        val index=frames.indexOfFirst{it.time==localTime && it.clipId==clipId}
+        if(index>=0) frames.removeAt(index) else frames.add(Frame(localTime,scale,xPos,yPos,rotation,opacity,selectedEasing,clipId,"manual"))
         frames.sortBy{it.time};saveDraft();announce(if(index>=0)"Keyframe removed" else "Keyframe added");refreshSheet()
     }
     private fun seekFrame(direction:Int){
@@ -5032,7 +5036,8 @@ class EditorActivity : Activity() {
     private fun setEasing(e:String){
         saveSnapshot()
         selectedEasing=e
-        val i=frames.indexOfFirst{it.time==playhead && it.clipId==currentKeyframeClipId()}
+        val localTime = (playhead - currentClipTimelineStartMs).coerceAtLeast(0L)
+        val i=frames.indexOfFirst{it.time==localTime && it.clipId==currentKeyframeClipId()}
         if(i>=0) frames[i]=frames[i].copy(easing=e)
         saveDraft();announce("$e interpolation selected")
     }
@@ -6008,10 +6013,18 @@ class EditorActivity : Activity() {
         announce(if (previewPlaying) "Preview playing" else "Preview paused")
     }
 
-    private fun transformAt(timeMs: Long, clipId: String? = currentKeyframeClipId()): Frame {
-        val scopedFrames = frames.filter { ClipKeyframeScope.isVisible(it.clipId, clipId.orEmpty()) }
-        if (scopedFrames.isEmpty()) return Frame(timeMs, scale, xPos, yPos, rotation, opacity, selectedEasing, clipId.orEmpty())
-        val ordered = scopedFrames.sortedBy { it.time }
+    private fun transformAt(
+        timeMs: Long,
+        clipId: String? = currentKeyframeClipId(),
+        clipTimelineOffsetMs: Long = currentClipTimelineStartMs
+    ): Frame {
+        val legacyFrames = frames.filter { it.clipId.isBlank() }
+        val scopedFrames = if (clipId.isNullOrBlank()) emptyList() else frames
+            .filter { it.clipId == clipId }
+            .map { it.copy(time = clipTimelineOffsetMs + it.time) }
+        val applicableFrames = legacyFrames + scopedFrames
+        if (applicableFrames.isEmpty()) return Frame(timeMs, scale, xPos, yPos, rotation, opacity, selectedEasing, clipId.orEmpty())
+        val ordered = applicableFrames.sortedBy { it.time }
         val before = ordered.lastOrNull { it.time <= timeMs }
         val after = ordered.firstOrNull { it.time >= timeMs }
         if (before == null && after != null) return after
