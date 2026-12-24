@@ -1131,8 +1131,26 @@ class EditorActivity : Activity() {
             "adjust.vignette" -> { if((value as? Int ?: 0)>0)fxPreset="Vignette" else if(fxPreset=="Vignette")fxPreset="None" }
             "adjust.fade" -> { if((value as? Int ?: 0)>0)fxPreset="Fade" else if(fxPreset=="Fade")fxPreset="None" }
             "edit.transform" -> applyClipTransform(value as? String ?: "None")
-            "edit.trim_start" -> {trimStartMs=(value as? Int ?: trimStartMs).coerceIn(0,(trimEndMs-100).coerceAtLeast(0));if(currentPreviewIndex in previewMediaUris.indices)clipTrims[clipStateKey(currentPreviewIndex)]=ClipTrim(trimStartMs,trimEndMs);currentPreviewSourceStartMs=trimStartMs.toLong();videoView?.seekTo(trimStartMs)}
-            "edit.trim_end" -> {trimEndMs=(value as? Int ?: trimEndMs).coerceAtLeast(trimStartMs+100);if(currentPreviewIndex in previewMediaUris.indices)clipTrims[clipStateKey(currentPreviewIndex)]=ClipTrim(trimStartMs,trimEndMs);currentPreviewSourceEndMs=trimEndMs.toLong();if((videoView?.currentPosition?:0)>=trimEndMs)videoView?.seekTo((trimEndMs-1).coerceAtLeast(trimStartMs))}
+            "edit.trim_start" -> {
+                val duration = previewMediaUris.getOrNull(currentPreviewIndex)?.let { mediaDurationMs(it) }
+                    ?.coerceIn(1L, Int.MAX_VALUE.toLong())?.toInt() ?: (trimEndMs.coerceAtLeast(1))
+                trimEndMs = trimEndMs.coerceIn(1, duration)
+                trimStartMs = (value as? Int ?: trimStartMs).coerceIn(0, (trimEndMs - 1).coerceAtLeast(0))
+                if (currentPreviewIndex in previewMediaUris.indices) {
+                    clipTrims[clipStateKey(currentPreviewIndex)] = ClipTrim(trimStartMs, trimEndMs)
+                    refreshTimelineAfterTrimChange()
+                }
+            }
+            "edit.trim_end" -> {
+                val duration = previewMediaUris.getOrNull(currentPreviewIndex)?.let { mediaDurationMs(it) }
+                    ?.coerceIn(1L, Int.MAX_VALUE.toLong())?.toInt() ?: (trimStartMs + 1)
+                trimStartMs = trimStartMs.coerceIn(0, (duration - 1).coerceAtLeast(0))
+                trimEndMs = (value as? Int ?: trimEndMs).coerceIn(trimStartMs + 1, duration)
+                if (currentPreviewIndex in previewMediaUris.indices) {
+                    clipTrims[clipStateKey(currentPreviewIndex)] = ClipTrim(trimStartMs, trimEndMs)
+                    refreshTimelineAfterTrimChange()
+                }
+            }
             "edit.crop" -> { imagePreviewView?.scaleType=when(value as? String){"Fill"->ImageView.ScaleType.CENTER_CROP;"Center"->ImageView.ScaleType.CENTER;else->ImageView.ScaleType.FIT_CENTER} }
             else -> if (key.startsWith("video.audio.")) applyClipAudioEffects(videoPlayer)
         }
@@ -4723,6 +4741,46 @@ class EditorActivity : Activity() {
             return ClipTrim(start, end)
         }
         return ClipTrim(0, durationMs.toInt())
+    }
+
+    /** Recalculate the selected clip's timeline after its source trim range changes. */
+    private fun refreshTimelineAfterTrimChange() {
+        val index = currentPreviewIndex
+        if (index !in previewMediaUris.indices) return
+        val uri = previewMediaUris[index]
+        val trim = clipTrimFor(index)
+        val isVideo = (resolvedMediaMimeType(uri) ?: "").startsWith("video/")
+        val oldPosition = runCatching { videoView?.currentPosition?.toLong() }.getOrNull()
+            ?: pendingPreviewSeekMs
+        val sourcePosition = if (isVideo) {
+            (oldPosition ?: trim.startMs.toLong()).coerceIn(
+                trim.startMs.toLong(), (trim.endMs - 1).coerceAtLeast(trim.startMs).toLong()
+            )
+        } else null
+        currentClipTimelineStartMs = (0 until index).sumOf { clipDurationMs(it) }
+        if (isVideo) {
+            currentPreviewSourceStartMs = trim.startMs.toLong()
+            currentPreviewSourceEndMs = trim.endMs.toLong()
+            val position = sourcePosition ?: trim.startMs.toLong()
+            playhead = currentClipTimelineStartMs + TransitionSpeedTimeline.outputDurationMs(
+                trim.startMs.toLong(), position, playbackSpeed, toolSettings.optString("speed.speed_curve", "None")
+            )
+            if (oldPosition == null || oldPosition < trim.startMs || oldPosition >= trim.endMs) {
+                pendingPreviewSeekMs = position
+                runCatching { videoView?.seekTo(position.coerceAtMost(Int.MAX_VALUE.toLong()).toInt()) }
+                applyPreviewPlaybackSpeed(videoPlayer, position)
+            }
+        } else {
+            playhead = currentClipTimelineStartMs
+            imagePreviewBaseTime = playhead
+            imagePreviewStartedAt = android.os.SystemClock.elapsedRealtime()
+        }
+        val totalDuration = previewMediaUris.indices.sumOf { clipDurationMs(it) }.coerceAtLeast(1L)
+        timelineScrubber?.max = totalDuration.coerceAtMost(Int.MAX_VALUE.toLong()).toInt().coerceAtLeast(1)
+        timelineScrubber?.progress = playhead.coerceIn(0L, timelineScrubber?.max?.toLong() ?: Int.MAX_VALUE.toLong()).toInt()
+        timeLabel?.text = clock(playhead)
+        seekAudioPlayersToPlayhead()
+        saveDraft()
     }
 
     /**
