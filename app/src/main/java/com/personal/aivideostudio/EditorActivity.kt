@@ -2632,7 +2632,7 @@ class EditorActivity : Activity() {
                 panel.addView(button("Move Clip Right","Move clip later"){movePreviewClip(currentPreviewIndex,1)},lp(-1,dp(48)))
             }
             "Replace Clip" -> { panel.addView(button("Replace Clip","Replace selected timeline clip"){chooseFile("*/*",REQUEST_REPLACE)},lp(-1,dp(48))) }
-            "Duplicate Clip" -> { panel.addView(button("Duplicate Clip","Duplicate selected clip"){if(previewMediaUris.isNotEmpty()){saveSnapshot();val a=previewMediaUris.toMutableList();a.add(currentPreviewIndex+1,a[currentPreviewIndex]);previewMediaUris=a;previewClipIds.add(currentPreviewIndex+1,ClipInstanceIdentity.newId());savedMediaOrder=a.map{it.toString()};currentPreviewIndex++;saveDraft();render();announce("Clip duplicated.")}},lp(-1,dp(48))) }
+            "Duplicate Clip" -> { panel.addView(button("Duplicate Clip","Duplicate selected clip"){if(previewMediaUris.isNotEmpty()){saveSnapshot();val sourceKey=clipStateKey(currentPreviewIndex);val newId=ClipInstanceIdentity.newId();val newKey=ClipInstanceIdentity.key(newId);clipTrims[sourceKey]?.let{clipTrims[newKey]=it};clipSplits[sourceKey]?.let{clipSplits[newKey]=it.toMutableList()};val a=previewMediaUris.toMutableList();a.add(currentPreviewIndex+1,a[currentPreviewIndex]);previewMediaUris=a;previewClipIds.add(currentPreviewIndex+1,newId);savedMediaOrder=a.map{it.toString()};currentPreviewIndex++;saveDraft();render();announce("Clip duplicated.")}},lp(-1,dp(48))) }
             "Freeze Frame" -> { panel.addView(button("Freeze Frame","Create a still image from current video frame"){freezeCurrentFrame()},lp(-1,dp(48))) }
             "Extract Audio" -> { panel.addView(button("Extract Audio","Extract selected video audio to SFX track"){extractSelectedAudio()},lp(-1,dp(48))) }
             "Delete Clip" -> { panel.addView(button("Delete Clip","Delete selected timeline clip"){deleteSelectedClip()},lp(-1,dp(48))) }
@@ -2834,7 +2834,7 @@ class EditorActivity : Activity() {
     private fun projectMediaFile(prefix:String,extension:String):File{val dir=File(filesDir,"project-media").apply{mkdirs()};return File(dir,"$prefix-${System.currentTimeMillis()}.$extension")}
     private fun deleteSelectedClip(){
         if(previewMediaUris.size<=1){announce("At least one source clip must remain.");return}
-        saveSnapshot();val a=previewMediaUris.toMutableList();a.removeAt(currentPreviewIndex);previewMediaUris=a;if(currentPreviewIndex in previewClipIds.indices)previewClipIds.removeAt(currentPreviewIndex);currentPreviewIndex=currentPreviewIndex.coerceAtMost(a.lastIndex);savedMediaOrder=a.map{it.toString()};saveDraft();render();announce("Clip deleted.")
+        saveSnapshot();val a=previewMediaUris.toMutableList();a.removeAt(currentPreviewIndex);previewMediaUris=a;if(currentPreviewIndex in previewClipIds.indices){val removedKey=ClipInstanceIdentity.key(previewClipIds.removeAt(currentPreviewIndex));clipTrims.remove(removedKey);clipSplits.remove(removedKey)};currentPreviewIndex=currentPreviewIndex.coerceAtMost(a.lastIndex);savedMediaOrder=a.map{it.toString()};saveDraft();render();announce("Clip deleted.")
     }
     private fun freezeCurrentFrame(){
         val uri=previewMediaUris.getOrNull(currentPreviewIndex)?:return
