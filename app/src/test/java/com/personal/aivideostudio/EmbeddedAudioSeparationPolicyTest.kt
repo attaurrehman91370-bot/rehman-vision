@@ -16,14 +16,48 @@ class EmbeddedAudioSeparationPolicyTest {
     }
 
     @Test
-    fun doesNotSeparateAudioForSeparateImportedVideoClips() {
-        assertFalse(EmbeddedAudioSeparationPolicy.shouldSeparate(true, true, false, false))
+    fun doesNotSeparateAudioForSeparateImportedVideoClipsWithoutInternalSplits() {
+        // Each imported clip is planned independently. Only split markers inside
+        // that same source clip may activate the dedicated continuous-audio lane.
+        val firstImportedClipHasInternalSplits = false
+        val secondImportedClipHasInternalSplits = false
+
+        assertFalse(
+            EmbeddedAudioSeparationPolicy.shouldSeparate(
+                isVideo = true,
+                hasEmbeddedAudio = true,
+                hasInternalSplits = firstImportedClipHasInternalSplits,
+                muted = false
+            )
+        )
+        assertFalse(
+            EmbeddedAudioSeparationPolicy.shouldSeparate(
+                isVideo = true,
+                hasEmbeddedAudio = true,
+                hasInternalSplits = secondImportedClipHasInternalSplits,
+                muted = false
+            )
+        )
     }
 
     @Test
-    fun doesNotSeparateAudioForImagesOrSilentVideo() {
-        assertFalse(EmbeddedAudioSeparationPolicy.shouldSeparate(false, true, true, false))
-        assertFalse(EmbeddedAudioSeparationPolicy.shouldSeparate(true, false, true, false))
+    fun doesNotExtractAudioFromImagesOrSilentVideos() {
+        assertFalse(
+            EmbeddedAudioSeparationPolicy.shouldSeparate(
+                isVideo = false,
+                hasEmbeddedAudio = false,
+                hasInternalSplits = true,
+                muted = false
+            )
+        )
+        assertFalse(
+            EmbeddedAudioSeparationPolicy.shouldSeparate(
+                isVideo = true,
+                hasEmbeddedAudio = false,
+                hasInternalSplits = true,
+                muted = false
+            )
+        )
     }
 
     @Test
