@@ -66,7 +66,9 @@ internal object TransitionSpeedTimeline {
             val nextBoundary = if (cursor > Long.MAX_VALUE - step) sourceEndMs else cursor + step
             val end = minOf(sourceEndMs, nextBoundary)
             val speed = (baseSpeed.coerceIn(0.2f, 8f) * factorAt(cursor, curve)).coerceIn(0.2f, 8f)
-            outputMs += ((end - cursor).toDouble() / speed.toDouble()).roundToLong().toDouble()
+            // Keep fractional output time across phase boundaries. Rounding each
+            // one-second bucket independently accumulates drift on long clips.
+            outputMs += (end - cursor).toDouble() / speed.toDouble()
             cursor = end
         }
         return outputMs.roundToLong().coerceAtLeast(1L)
@@ -131,7 +133,9 @@ internal object TransitionSpeedTimeline {
             val end = minOf(sourceEndMs, nextBoundary)
             val speed = (baseSpeed.coerceIn(0.2f, 8f) * factorAt(cursor, curve)).coerceIn(0.2f, 8f)
             val sourceSpan = end - cursor
-            val outputSpan = (sourceSpan.toDouble() / speed.toDouble()).roundToLong().toDouble()
+            // Match outputDurationMs: phase fractions are accumulated without
+            // per-phase rounding, then source position is rounded only once.
+            val outputSpan = sourceSpan.toDouble() / speed.toDouble()
             if (remainingOutput <= outputSpan) {
                 val sourceDelta = (remainingOutput * speed.toDouble()).roundToLong()
                 return (cursor - sourceStartMs + sourceDelta).coerceIn(0L, sourceEndMs - sourceStartMs)
