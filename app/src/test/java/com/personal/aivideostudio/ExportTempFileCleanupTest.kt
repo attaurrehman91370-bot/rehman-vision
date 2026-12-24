@@ -1,5 +1,6 @@
 package com.personal.aivideostudio
 
+import kotlin.io.path.createTempDirectory
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -42,7 +43,7 @@ class ExportTempFileCleanupTest {
 
     @Test
     fun cleanupDeletesOnlyExpiredOwnedTemporaryFiles() {
-        val directory = createTempDir(prefix = "vcs-cleanup-test")
+        val directory = createTempDirectory("vcs-cleanup-test").toFile()
         try {
             val now = 200_000_000L
             val expiredTail = java.io.File(directory, "vcs-transition-tail-1.png").apply {
