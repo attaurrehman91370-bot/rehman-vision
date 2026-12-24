@@ -37,6 +37,14 @@ class TransitionBoundarySettingsTest {
     }
 
     @Test
+    fun regenerationUsesLatestBoundaryDurationOverrideOrCurrentGlobalDefault() {
+        assertEquals(900L, TransitionBoundarySettings.regeneratedDurationMs(900L, 400L))
+        assertEquals(650L, TransitionBoundarySettings.regeneratedDurationMs(null, 650L))
+        assertEquals(50L, TransitionBoundarySettings.regeneratedDurationMs(1L, 650L))
+        assertEquals(3000L, TransitionBoundarySettings.regeneratedDurationMs(4000L, 650L))
+    }
+
+    @Test
     fun manualOverridesAreKeptWhileAutomaticEntriesCanBeRegenerated() {
         assertEquals(true, TransitionBoundarySettings.isManualOverride("manual"))
         assertEquals(false, TransitionBoundarySettings.shouldRegenerateBoundary("manual"))
