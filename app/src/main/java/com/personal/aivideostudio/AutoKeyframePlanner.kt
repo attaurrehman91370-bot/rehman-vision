@@ -130,8 +130,8 @@ internal object AutoKeyframePlanner {
         if (angles.size < 2) return false
         val normalized = angles.zipWithNext().map { (a, b) ->
             var delta = b - a
-            while (delta > Math.PI) delta -= Math.PI * 2
-            while (delta < -Math.PI) delta += Math.PI * 2
+            while (delta > Math.PI.toFloat()) delta -= (Math.PI * 2).toFloat()
+            while (delta < -Math.PI.toFloat()) delta += (Math.PI * 2).toFloat()
             abs(delta)
         }
         return normalized.any { it >= ROTATION_THRESHOLD_RAD }
