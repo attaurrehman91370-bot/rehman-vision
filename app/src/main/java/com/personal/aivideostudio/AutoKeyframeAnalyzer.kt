@@ -83,12 +83,14 @@ internal object AutoKeyframeAnalyzer {
             val span = (to - from).coerceAtLeast(1L)
             val count = ceil(span / 1000.0).toInt().coerceIn(2, MAX_SAMPLES)
             val result = ArrayList<AutoKeyframePlanner.Sample>(count)
+            val motionTracker = MotionTracker()
             for (index in 0 until count) {
                 check(!Thread.currentThread().isInterrupted) { "Auto Keyframe analysis cancelled." }
                 val time = from + span * index / (count - 1)
                 val frame = decodeFrame(retriever, time, width, height) ?: error("Could not decode a video frame.")
                 try {
-                    result.add(inspectFrame(frame, segmenter, time - from))
+                    val motion = motionTracker.update(frame)
+                    result.add(inspectFrame(frame, segmenter, time - from, motion))
                 } finally {
                     frame.recycle()
                 }
@@ -133,7 +135,8 @@ internal object AutoKeyframeAnalyzer {
     private fun inspectFrame(
         bitmap: Bitmap,
         segmenter: Segmenter,
-        timeMs: Long
+        timeMs: Long,
+        motion: MotionRegion? = null
     ): AutoKeyframePlanner.Sample {
         check(!Thread.currentThread().isInterrupted) { "Auto Keyframe analysis cancelled." }
         val mask = Tasks.await(
@@ -162,10 +165,10 @@ internal object AutoKeyframeAnalyzer {
         }
         val hasSubject = maxX >= minX && maxY >= minY &&
             total >= maskWidth.toDouble() * maskHeight * MIN_SUBJECT_COVERAGE
-        val centerX = if (hasSubject) (minX + maxX + 1f) / (2f * maskWidth) else 0.5f
-        val centerY = if (hasSubject) (minY + maxY + 1f) / (2f * maskHeight) else 0.5f
-        val subjectWidth = if (hasSubject) (maxX - minX + 1f) / maskWidth else 0f
-        val subjectHeight = if (hasSubject) (maxY - minY + 1f) / maskHeight else 0f
+        val centerX = if (hasSubject) (minX + maxX + 1f) / (2f * maskWidth) else motion?.centerX ?: 0.5f
+        val centerY = if (hasSubject) (minY + maxY + 1f) / (2f * maskHeight) else motion?.centerY ?: 0.5f
+        val subjectWidth = if (hasSubject) (maxX - minX + 1f) / maskWidth else motion?.width ?: 0f
+        val subjectHeight = if (hasSubject) (maxY - minY + 1f) / maskHeight else motion?.height ?: 0f
         var brightness = 0.0
         var samples = 0
         for (gy in 0 until LUMA_GRID) for (gx in 0 until LUMA_GRID) {
@@ -187,6 +190,59 @@ internal object AutoKeyframeAnalyzer {
         )
     }
 
+    /** Generic foreground-motion fallback for clips without a detectable person. */
+    private data class MotionRegion(
+        val centerX: Float,
+        val centerY: Float,
+        val width: Float,
+        val height: Float
+    )
+
+    private class MotionTracker {
+        private var previous: FloatArray? = null
+
+        fun update(bitmap: Bitmap): MotionRegion? {
+            val current = FloatArray(MOTION_GRID * MOTION_GRID)
+            for (gy in 0 until MOTION_GRID) for (gx in 0 until MOTION_GRID) {
+                val x = ((gx + 0.5f) * bitmap.width / MOTION_GRID).toInt().coerceIn(0, bitmap.width - 1)
+                val y = ((gy + 0.5f) * bitmap.height / MOTION_GRID).toInt().coerceIn(0, bitmap.height - 1)
+                val color = bitmap.getPixel(x, y)
+                current[gy * MOTION_GRID + gx] =
+                    (0.2126f * android.graphics.Color.red(color) +
+                        0.7152f * android.graphics.Color.green(color) +
+                        0.0722f * android.graphics.Color.blue(color)) / 255f
+            }
+            val prior = previous
+            previous = current
+            if (prior == null) return null
+            var minX = MOTION_GRID
+            var minY = MOTION_GRID
+            var maxX = -1
+            var maxY = -1
+            var changed = 0
+            for (y in 0 until MOTION_GRID) for (x in 0 until MOTION_GRID) {
+                if (kotlin.math.abs(current[y * MOTION_GRID + x] - prior[y * MOTION_GRID + x]) >= MOTION_DIFFERENCE) {
+                    changed++
+                    minX = minOf(minX, x); minY = minOf(minY, y)
+                    maxX = maxOf(maxX, x); maxY = maxOf(maxY, y)
+                }
+            }
+            val fraction = changed.toFloat() / current.size
+            // Reject camera cuts, global camera movement and broad lighting changes.
+            if (fraction !in MIN_MOTION_FRACTION..MAX_MOTION_FRACTION || maxX < minX || maxY < minY) return null
+            return MotionRegion(
+                centerX = (minX + maxX + 1f) / (2f * MOTION_GRID),
+                centerY = (minY + maxY + 1f) / (2f * MOTION_GRID),
+                width = (maxX - minX + 1f) / MOTION_GRID,
+                height = (maxY - minY + 1f) / MOTION_GRID
+            )
+        }
+    }
+
+    private const val MOTION_GRID = 24
+    private const val MOTION_DIFFERENCE = 0.12f
+    private const val MIN_MOTION_FRACTION = 0.01f
+    private const val MAX_MOTION_FRACTION = 0.35f
     private const val MAX_EDGE = 640
     private const val MAX_SAMPLES = 24
     private const val LUMA_GRID = 24
