@@ -247,3 +247,27 @@ internal object AudioTimelinePlanner {
         return left + right
     }
 }
+
+/** Bounded duration check for exports whose only audio source is split embedded video audio. */
+internal object AudioVideoSyncPolicy {
+    const val DEFAULT_DURATION_TOLERANCE_MS = 1_500L
+
+    fun durationDriftMs(expectedAudioEndMs: Long, actualAudioDurationMs: Long): Long {
+        require(expectedAudioEndMs >= 0L) { "Expected audio end cannot be negative." }
+        require(actualAudioDurationMs >= 0L) { "Actual audio duration cannot be negative." }
+        return if (actualAudioDurationMs >= expectedAudioEndMs) {
+            actualAudioDurationMs - expectedAudioEndMs
+        } else {
+            expectedAudioEndMs - actualAudioDurationMs
+        }
+    }
+
+    fun isWithinDurationTolerance(
+        expectedAudioEndMs: Long,
+        actualAudioDurationMs: Long,
+        toleranceMs: Long = DEFAULT_DURATION_TOLERANCE_MS
+    ): Boolean {
+        require(toleranceMs >= 0L) { "Duration tolerance cannot be negative." }
+        return durationDriftMs(expectedAudioEndMs, actualAudioDurationMs) <= toleranceMs
+    }
+}
