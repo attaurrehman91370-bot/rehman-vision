@@ -1896,7 +1896,7 @@ class EditorActivity : Activity() {
         openTool("Auto Transitions")
     }
 
-    private fun transitionFrame(uri: Uri, atEnd: Boolean, atTimeMs: Long? = null): Bitmap? {
+    private fun transitionFrame(uri: Uri, atEnd: Boolean, atTimeMs: Long? = null, clipIndex: Int? = null): Bitmap? {
         val raw = uri.toString()
         val type = resolvedMediaMimeType(uri) ?: ""
         if (type.startsWith("image/")) {
@@ -1909,7 +1909,7 @@ class EditorActivity : Activity() {
         }
         if (!type.startsWith("video/")) return null
         val duration = mediaDurationMs(uri).toLong().coerceAtLeast(1L)
-        val trim = previewMediaUris.indexOf(uri).takeIf { it >= 0 }?.let { clipTrims[clipStateKey(it)] }
+        val trim = (clipIndex ?: previewMediaUris.indexOf(uri)).takeIf { it in previewMediaUris.indices }?.let { clipTrims[clipStateKey(it)] }
         val startMs = (trim?.startMs?.toLong() ?: 0L).coerceAtLeast(0L)
         val endMs = (trim?.endMs?.toLong()?.takeIf { it > startMs } ?: duration).coerceAtMost(duration)
         val frameMs = atTimeMs?.coerceIn(startMs, (endMs - 1L).coerceAtLeast(startMs)) ?: if (atEnd) (endMs - 120L).coerceAtLeast(startMs) else (startMs + 120L).coerceAtMost(endMs - 1L)
@@ -1991,6 +1991,8 @@ class EditorActivity : Activity() {
             val description: String,
             val leftUri: Uri,
             val rightUri: Uri,
+            val leftIndex: Int,
+            val rightIndex: Int,
             val leftTimeMs: Long?,
             val rightTimeMs: Long?,
             val leftAtEnd: Boolean,
@@ -1999,7 +2001,7 @@ class EditorActivity : Activity() {
         val tasks = ArrayList<BoundaryTask>()
         mediaSnapshot.forEachIndexed { index, uri ->
             if (index < mediaSnapshot.lastIndex) {
-                tasks.add(BoundaryTask(index.toString(), "Clip ${index + 1} to ${index + 2}", uri, mediaSnapshot[index + 1], null, null, true, false))
+                tasks.add(BoundaryTask(index.toString(), "Clip ${index + 1} to ${index + 2}", uri, mediaSnapshot[index + 1], index, index + 1, null, null, true, false))
             }
             val raw = uri.toString()
             if ((resolvedMediaMimeType(uri) ?: "").startsWith("video/")) {
@@ -2008,7 +2010,7 @@ class EditorActivity : Activity() {
                 clipSplits[clipStateKey(index)].orEmpty().filter { it > trim.startMs && it < trim.endMs }.distinct().sorted().forEach { splitMs ->
                     val key = segmentTransitionKey(index, splitMs)
                     val splitTimeMs = splitMs.toLong()
-                    tasks.add(BoundaryTask(key, "Clip ${index + 1} split at ${clock(splitMs)}", uri, uri,
+                    tasks.add(BoundaryTask(key, "Clip ${index + 1} split at ${clock(splitMs)}", uri, uri, index, index,
                         (splitTimeMs - 120L).coerceAtLeast(trim.startMs.toLong()), (splitTimeMs + 120L).coerceAtMost(trim.endMs.toLong() - 1L), false, false))
                 }
             }
@@ -2041,9 +2043,9 @@ class EditorActivity : Activity() {
                 }
                 tasks.forEachIndexed { taskIndex, task ->
                     if (generated.optJSONObject(task.key) == null) {
-                        val left = runCatching { transitionFrame(task.leftUri, task.leftAtEnd, task.leftTimeMs) }.getOrNull()
+                        val left = runCatching { transitionFrame(task.leftUri, task.leftAtEnd, task.leftTimeMs, task.leftIndex) }.getOrNull()
                         val right = try {
-                            transitionFrame(task.rightUri, task.rightAtEnd, task.rightTimeMs)
+                            transitionFrame(task.rightUri, task.rightAtEnd, task.rightTimeMs, task.rightIndex)
                         } catch (error: Exception) {
                             left?.recycle()
                             null
@@ -2842,7 +2844,7 @@ class EditorActivity : Activity() {
             if(bitmap==null){announce("Could not capture this frame.");return}
             val file=projectMediaFile("freeze-frame","jpg")
             FileOutputStream(file).use{bitmap.compress(Bitmap.CompressFormat.JPEG,94,it)}
-            saveSnapshot();val frozen=FileProvider.getUriForFile(this,"${packageName}.fileprovider",file);val a=previewMediaUris.toMutableList();a.add(currentPreviewIndex+1,frozen);previewMediaUris=a;previewClipIds.add(currentPreviewIndex+1,java.util.UUID.randomUUID().toString());savedMediaOrder=a.map{it.toString()};currentPreviewIndex++;saveDraft();render();announce("Freeze frame inserted as a still clip.")
+            saveSnapshot();val frozen=FileProvider.getUriForFile(this,"${packageName}.fileprovider",file);val a=previewMediaUris.toMutableList();a.add(currentPreviewIndex+1,frozen);previewMediaUris=a;previewClipIds.add(currentPreviewIndex+1,ClipInstanceIdentity.newId());savedMediaOrder=a.map{it.toString()};currentPreviewIndex++;saveDraft();render();announce("Freeze frame inserted as a still clip.")
         }.onFailure{announce("Freeze frame failed: "+(it.message?:"unknown error"))}
     }
     private fun extractSelectedAudio(){
