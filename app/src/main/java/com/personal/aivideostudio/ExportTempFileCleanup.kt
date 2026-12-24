@@ -2,7 +2,7 @@ package com.personal.aivideostudio
 
 import java.io.File
 
-/** Deletes only expired, app-owned transition frame files from the cache directory. */
+/** Deletes only expired, app-owned transition frames and incomplete silence-export temp files. */
 internal object ExportTempFileCleanup {
     const val TRANSITION_TAIL_PREFIX = "vcs-transition-tail-"
     private const val TRANSITION_TAIL_SUFFIX = ".png"
