@@ -53,6 +53,19 @@ class TransitionSpeedTimelineTest {
         assertEquals(500_000L, provider.getNextSpeedChangeTimeUs(0L))
     }
 
+    @Test fun overlapClippedStartKeepsOriginalSpeedCurvePhase() {
+        val clippedSourceStart = TransitionSpeedTimeline.sourceOffsetMsForOutputMs(
+            0L, 4_000L, 1f, "Montage", 700L
+        )
+        assertEquals(1_169L, clippedSourceStart)
+        assertEquals(
+            0.65f,
+            TransitionSpeedTimeline.speedProvider(clippedSourceStart, 1f, "Montage").getSpeed(0L),
+            0f
+        )
+        assertEquals(1.8f, TransitionSpeedTimeline.speedProvider(0L, 1f, "Montage").getSpeed(0L), 0f)
+    }
+
     @Test fun speedCurvePhaseIsAnchoredToOriginalSourceTimeAcrossSplits() {
         assertEquals(1.8f, TransitionSpeedTimeline.speedAt(0L, 0L, 1f, "Montage"), 0f)
         assertEquals(0.65f, TransitionSpeedTimeline.speedAt(0L, 1_000_000L, 1f, "Montage"), 0f)
