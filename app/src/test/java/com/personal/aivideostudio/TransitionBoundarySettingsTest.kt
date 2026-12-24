@@ -1,0 +1,48 @@
+package com.personal.aivideostudio
+
+import org.junit.Assert.assertEquals
+import org.junit.Test
+
+class TransitionBoundarySettingsTest {
+    @Test
+    fun clipAndSplitBoundariesHaveIndependentKeys() {
+        assertEquals("0", TransitionBoundarySettings.clipKey(0))
+        assertEquals("1", TransitionBoundarySettings.clipKey(1))
+        assertEquals("segment:0:1200", TransitionBoundarySettings.splitKey(0, 1200L))
+        assertEquals("segment:0:2400", TransitionBoundarySettings.splitKey(0, 2400L))
+        assertEquals("segment:1:1200", TransitionBoundarySettings.splitKey(1, 1200L))
+    }
+
+    @Test
+    fun durationOverrideWinsOnlyForItsOwnBoundary() {
+        val firstKey = TransitionBoundarySettings.durationSettingKey(TransitionBoundarySettings.clipKey(0))
+        val secondKey = TransitionBoundarySettings.durationSettingKey(TransitionBoundarySettings.clipKey(1))
+
+        assertEquals("edit.auto_transition_duration.0", firstKey)
+        assertEquals("edit.auto_transition_duration.1", secondKey)
+        assertEquals(700L, TransitionBoundarySettings.resolveDurationMs(700L, 250L, 500L))
+        assertEquals(1100L, TransitionBoundarySettings.resolveDurationMs(1100L, 250L, 500L))
+    }
+
+    @Test
+    fun storedDurationAndGlobalDefaultAreFallbacks() {
+        assertEquals(800L, TransitionBoundarySettings.resolveDurationMs(null, 800L, 250L))
+        assertEquals(250L, TransitionBoundarySettings.resolveDurationMs(null, null, 250L))
+    }
+
+    @Test
+    fun durationIsClampedToSupportedRange() {
+        assertEquals(50L, TransitionBoundarySettings.resolveDurationMs(10L, null, 250L))
+        assertEquals(3000L, TransitionBoundarySettings.resolveDurationMs(5000L, null, 250L))
+    }
+
+    @Test(expected = IllegalArgumentException::class)
+    fun rejectsNegativeClipBoundaryIndex() {
+        TransitionBoundarySettings.clipKey(-1)
+    }
+
+    @Test(expected = IllegalArgumentException::class)
+    fun rejectsNegativeSplitTime() {
+        TransitionBoundarySettings.splitKey(0, -1L)
+    }
+}
