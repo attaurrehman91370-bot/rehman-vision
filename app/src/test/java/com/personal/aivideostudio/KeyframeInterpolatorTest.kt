@@ -27,8 +27,8 @@ class KeyframeInterpolatorTest {
     }
 
     @Test fun easeInAndEaseOutUseTheSameCurveForEveryProperty() {
-        val easeIn = KeyframeInterpolator.at(listOf(start, end.copy(easing = "Ease In")), 500)!!
-        val easeOut = KeyframeInterpolator.at(listOf(start, end.copy(easing = "Ease Out")), 500)!!
+        val easeIn = KeyframeInterpolator.at(listOf(start.copy(easing = "Ease In"), end), 500)!!
+        val easeOut = KeyframeInterpolator.at(listOf(start.copy(easing = "Ease Out"), end), 500)!!
         assertEquals(125, easeIn.zoom)
         assertEquals(175, easeOut.zoom)
         assertEquals(25, easeIn.x)
