@@ -2473,8 +2473,10 @@ class EditorActivity : Activity() {
                 runCatching { ImageLabeling.getClient(ImageLabelerOptions.DEFAULT_OPTIONS) }
                     .getOrElse {
                         runOnUiThread {
+                            if (!editorAsyncGuard.isCurrent(asyncToken) || isFinishing || isDestroyed) return@runOnUiThread
                             activeAutoMotion = false
                             if (progress.isShowing) progress.dismiss()
+                            autoMotionDialog = null
                             announce("On-device image labeling could not start. Smart mode was not applied.")
                         }
                         return@Thread
@@ -3516,8 +3518,8 @@ class EditorActivity : Activity() {
         val target = canvasContainer ?: preview
         target.removeAllViews()
         transitionFlashOverlay = null
-        overlayVideoView?.stopPlayback();overlayVideoView=null
-        previewOverlapVideoView?.stopPlayback();previewOverlapVideoView=null
+        releaseVideoView(overlayVideoView);overlayVideoView=null
+        releaseVideoView(previewOverlapVideoView);previewOverlapVideoView=null
         previewOverlapImageView=null
         previewOverlapPlayer=null
         previewOverlapNextIndex=-1
