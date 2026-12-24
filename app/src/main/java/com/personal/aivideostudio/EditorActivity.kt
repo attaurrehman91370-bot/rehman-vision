@@ -288,7 +288,7 @@ class EditorActivity : Activity() {
     private val playbackHandler = Handler(Looper.getMainLooper())
     private var previewMediaUris: List<Uri> = emptyList()
     private val previewClipIds = mutableListOf<String>()
-    private fun clipStateKey(index: Int): String = "clip:" + previewClipIds.getOrNull(index).orEmpty().ifBlank { "missing-$index" }
+    private fun clipStateKey(index: Int): String = ClipInstanceIdentity.key(previewClipIds.getOrNull(index).orEmpty().ifBlank { "missing-$index" })
     private fun migrateLegacyClipState() {
         previewMediaUris.forEachIndexed { index, uri ->
             val legacy = uri.toString(); val stable = clipStateKey(index)
@@ -2630,7 +2630,7 @@ class EditorActivity : Activity() {
                 panel.addView(button("Move Clip Right","Move clip later"){movePreviewClip(currentPreviewIndex,1)},lp(-1,dp(48)))
             }
             "Replace Clip" -> { panel.addView(button("Replace Clip","Replace selected timeline clip"){chooseFile("*/*",REQUEST_REPLACE)},lp(-1,dp(48))) }
-            "Duplicate Clip" -> { panel.addView(button("Duplicate Clip","Duplicate selected clip"){if(previewMediaUris.isNotEmpty()){saveSnapshot();val a=previewMediaUris.toMutableList();a.add(currentPreviewIndex+1,a[currentPreviewIndex]);previewMediaUris=a;previewClipIds.add(currentPreviewIndex+1,java.util.UUID.randomUUID().toString());savedMediaOrder=a.map{it.toString()};currentPreviewIndex++;saveDraft();render();announce("Clip duplicated.")}},lp(-1,dp(48))) }
+            "Duplicate Clip" -> { panel.addView(button("Duplicate Clip","Duplicate selected clip"){if(previewMediaUris.isNotEmpty()){saveSnapshot();val a=previewMediaUris.toMutableList();a.add(currentPreviewIndex+1,a[currentPreviewIndex]);previewMediaUris=a;previewClipIds.add(currentPreviewIndex+1,ClipInstanceIdentity.newId());savedMediaOrder=a.map{it.toString()};currentPreviewIndex++;saveDraft();render();announce("Clip duplicated.")}},lp(-1,dp(48))) }
             "Freeze Frame" -> { panel.addView(button("Freeze Frame","Create a still image from current video frame"){freezeCurrentFrame()},lp(-1,dp(48))) }
             "Extract Audio" -> { panel.addView(button("Extract Audio","Extract selected video audio to SFX track"){extractSelectedAudio()},lp(-1,dp(48))) }
             "Delete Clip" -> { panel.addView(button("Delete Clip","Delete selected timeline clip"){deleteSelectedClip()},lp(-1,dp(48))) }
@@ -4777,16 +4777,14 @@ class EditorActivity : Activity() {
         val oldIds = previewClipIds.toList()
         val oldUris = previewMediaUris.map { it.toString() }
         previewMediaUris = ordered
-        val idsByOccurrence = mutableMapOf<String, MutableList<String>>()
-        oldUris.forEachIndexed { i, key -> oldIds.getOrNull(i)?.let { idsByOccurrence.getOrPut(key) { mutableListOf() }.add(it) } }
         previewClipIds.clear()
-        previewMediaUris.forEach { uri -> previewClipIds.add(idsByOccurrence[uri.toString()]?.removeFirstOrNull() ?: java.util.UUID.randomUUID().toString()) }
+        previewClipIds.addAll(ClipInstanceIdentity.restoreIds(oldUris, oldIds, previewMediaUris.map { it.toString() }))
         savedMediaOrder = previewMediaUris.map { it.toString() }
         while (previewClipIds.size < previewMediaUris.size) previewClipIds.add(java.util.UUID.randomUUID().toString())
         migrateLegacyClipState()
         val firstVideoUri = previewMediaUris.firstOrNull { resolvedMediaMimeType(it)?.startsWith("video/") == true }
-        previewMediaUris.forEach { uri ->
-            val key = uri.toString()
+        previewMediaUris.forEachIndexed { index, uri ->
+            val key = clipStateKey(index)
             if (!clipTrims.containsKey(key)) {
                 val duration = mediaDurationMs(uri).coerceIn(1L, Int.MAX_VALUE.toLong()).toInt()
                 val isFirstVideo = uri == firstVideoUri
