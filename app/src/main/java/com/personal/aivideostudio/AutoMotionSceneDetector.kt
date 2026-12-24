@@ -28,9 +28,16 @@ internal object AutoMotionSceneDetector {
         val result = ArrayList<Long>()
         var previous = ordered.first()
         var lastBoundary = Long.MIN_VALUE
-        for (sample in ordered.drop(1)) {
+        var suppressNextCandidate = false
+        for (index in 1 until ordered.size) {
+            val sample = ordered[index]
+            val next = ordered.getOrNull(index + 1)
             val timestamp = sample.timestampMs
-            if (timestamp > previous.timestampMs &&
+            val transientFlash = next != null &&
+                changeScore(previous.signature, next.signature) < threshold.coerceIn(0f, 1f) * 0.55f
+            val candidateSuppressed = suppressNextCandidate || transientFlash
+            if (!candidateSuppressed &&
+                timestamp > previous.timestampMs &&
                 isSceneChange(previous.signature, sample.signature, threshold) &&
                 (lastBoundary == Long.MIN_VALUE || timestamp - lastBoundary >= spacing)
             ) {
@@ -38,9 +45,41 @@ internal object AutoMotionSceneDetector {
                 lastBoundary = timestamp
                 if (result.size >= maximumBoundaries) break
             }
+            suppressNextCandidate = transientFlash
             previous = sample
         }
         return result
+    }
+
+    /**
+     * Produces bounded, chronological source timestamps for sequential frame analysis.
+     * The end timestamp is exclusive; the final sample is clamped to endMs - 1.
+     */
+    fun sampleTimestamps(
+        startMs: Long,
+        endMs: Long,
+        preferredIntervalMs: Long = 1_000L,
+        maximumSamples: Int = 120
+    ): List<Long> {
+        if (maximumSamples <= 0 || endMs <= startMs) return emptyList()
+        val duration = endMs - startMs
+        val slots = maximumSamples.coerceAtLeast(1)
+        val safeInterval = preferredIntervalMs.coerceAtLeast(1L)
+        val boundedInterval = maxOf(safeInterval, (duration + slots - 1L) / slots)
+        val result = ArrayList<Long>(slots)
+        var timestamp = startMs
+        while (timestamp < endMs && result.size < slots) {
+            result.add(timestamp)
+            if (Long.MAX_VALUE - timestamp < boundedInterval) break
+            timestamp += boundedInterval
+        }
+        val lastTimestamp = endMs - 1L
+        if (result.isNotEmpty() && result.size < slots && result.last() != lastTimestamp) {
+            result.add(lastTimestamp)
+        } else if (result.isEmpty()) {
+            result.add(startMs)
+        }
+        return result.distinct()
     }
 
     fun changeScore(previous: IntArray, current: IntArray): Float {
