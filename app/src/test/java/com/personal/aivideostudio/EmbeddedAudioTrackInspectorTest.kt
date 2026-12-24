@@ -68,4 +68,19 @@ class EmbeddedAudioTrackInspectorTest {
         assertEquals(EmbeddedAudioTrackInspector.Status.INSPECTION_FAILED, inspection.status)
         assertNull(inspection.failureType)
     }
+
+    @Test
+    fun failedTrackInspectionBlocksSplitAudioPlanningButNotUnsplitVideo() {
+        val failed = EmbeddedAudioTrackInspector.inspectionFailed("SecurityException")
+        assertFalse(EmbeddedAudioTrackInspector.canSafelyProcessSplit(failed, true))
+        assertTrue(EmbeddedAudioTrackInspector.canSafelyProcessSplit(failed, false))
+    }
+
+    @Test
+    fun knownAudioAndVideoOnlyResultsAllowSplitPlanning() {
+        val audio = EmbeddedAudioTrackInspector.inspect(listOf("video/avc", "audio/mp4a-latm"))
+        val silent = EmbeddedAudioTrackInspector.inspect(listOf("video/avc"))
+        assertTrue(EmbeddedAudioTrackInspector.canSafelyProcessSplit(audio, true))
+        assertTrue(EmbeddedAudioTrackInspector.canSafelyProcessSplit(silent, true))
+    }
 }
