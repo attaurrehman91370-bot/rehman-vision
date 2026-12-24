@@ -3659,7 +3659,22 @@ class EditorActivity : Activity() {
             val clipSplitPoints = clipSplits[clipStateKey(mediaIndex)] ?: if (raw == sourceVideo && mediaIndex == mediaSources.indexOfFirst { it == sourceVideo }) splitMarkers else emptyList()
             val splitPoints = if (isVideo) clipSplitPoints.filter { it > clipStart && it < clipEnd }.distinct().sorted() else emptyList()
             val boundaries = (listOf(clipStart) + splitPoints + listOf(clipEnd)).distinct().sorted()
-            val hasSourceAudio = isVideo && hasAudioTrack(uri)
+            val splitAudioInspection = if (isVideo && splitPoints.isNotEmpty()) {
+                inspectAudioTracks(uri)
+            } else null
+            if (splitAudioInspection != null &&
+                !EmbeddedAudioTrackInspector.canSafelyProcessSplit(splitAudioInspection, true)
+            ) {
+                val reason = splitAudioInspection.failureType ?: "unknown metadata error"
+                Toast.makeText(
+                    this,
+                    "Could not inspect embedded audio for this split video ($reason). Retry with an accessible source file.",
+                    Toast.LENGTH_LONG
+                ).show()
+                announce("Embedded audio could not be inspected. Export stopped to prevent audio gaps or duplicated sound.")
+                return
+            }
+            val hasSourceAudio = isVideo && (splitAudioInspection?.hasAudioTrack ?: hasAudioTrack(uri))
             val separateSplitAudio = EmbeddedAudioSeparationPolicy.shouldSeparate(
                 isVideo = isVideo,
                 hasEmbeddedAudio = hasSourceAudio,
