@@ -4063,8 +4063,12 @@ class EditorActivity : Activity() {
                 val transitionIn=incomingName!="None"
                 val transitionInDuration=transitionBoundaryDurationMs(incomingKey,incomingTransition)
                 val transitionOutDuration=transitionBoundaryDurationMs(outgoingKey,outgoingTransition)
-                val motionEntry = motionCandidates.firstOrNull { (sceneStart, sceneDuration, _) ->
-                    segmentStart >= sceneStart && segmentStart < sceneStart + sceneDuration
+                val exportMotionRanges = motionCandidates.map { (sceneStart, sceneDuration, _) ->
+                    AutoMotionProfile.SceneRange(sceneStart, sceneStart + sceneDuration)
+                }
+                val selectedExportRange = AutoMotionProfile.sceneRangeAt(exportMotionRanges, segmentStart)
+                val motionEntry = selectedExportRange?.let { selectedRange ->
+                    motionCandidates.firstOrNull { it.first == selectedRange.startMs }
                 } ?: motionCandidates.filter { it.first <= segmentStart }.maxByOrNull { it.first }
                 val motionSettings = motionEntry?.third
                 val motionSceneStartMs = motionEntry?.first ?: clipStart
@@ -5960,8 +5964,13 @@ class EditorActivity : Activity() {
             val value = motionMap.optJSONObject(key) ?: return@mapNotNull null
             Triple(start, value.optLong("clipDurationMs", Long.MAX_VALUE).coerceAtLeast(1L), value)
         }.toList()
-        val selected = candidates.firstOrNull { sourceTime >= it.first && sourceTime < it.first + it.second }
-            ?: candidates.filter { it.first <= sourceTime }.maxByOrNull { it.first }
+        val previewMotionRanges = candidates.map { (sceneStart, sceneDuration, _) ->
+            AutoMotionProfile.SceneRange(sceneStart, sceneStart + sceneDuration)
+        }
+        val selectedPreviewRange = AutoMotionProfile.sceneRangeAt(previewMotionRanges, sourceTime)
+        val selected = selectedPreviewRange?.let { selectedRange ->
+            candidates.firstOrNull { it.first == selectedRange.startMs }
+        } ?: candidates.filter { it.first <= sourceTime }.maxByOrNull { it.first }
             ?: return AutoMotionProfile.Transform(1f, 0f, 0f, 0f)
         val progress = AutoMotionProfile.progressAtSourceTime(sourceTime, selected.first, selected.second)
         val style = selected.third.optString("style", "Static")
