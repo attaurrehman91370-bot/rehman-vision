@@ -251,26 +251,27 @@ class AudioTimelinePlannerTest {
         )
     }
 
-    @Test
-    fun doesNotReplayOverlappingOrDuplicateSourceRanges() {
-        val lanes = AudioTimelinePlanner.groupContiguousSourceSegments(
+    @Test(expected = IllegalArgumentException::class)
+    fun rejectsOverlappingOrDuplicateSourceRangesInsteadOfExportingRepeatedAudio() {
+        AudioTimelinePlanner.groupContiguousSourceSegments(
             listOf(
-                AudioTimelinePlanner.SplitSourceSegmentRequest(
-                    3, 0L, 1_000L, 0L, 1_000L
-                ),
-                AudioTimelinePlanner.SplitSourceSegmentRequest(
-                    3, 500L, 1_500L, 1_000L, 1_000L
-                ),
-                AudioTimelinePlanner.SplitSourceSegmentRequest(
-                    3, 500L, 1_500L, 2_000L, 1_000L
-                )
+                AudioTimelinePlanner.SplitSourceSegmentRequest(3, 0L, 1_000L, 0L, 1_000L),
+                AudioTimelinePlanner.SplitSourceSegmentRequest(3, 500L, 1_500L, 1_000L, 1_000L)
             )
         )
+    }
 
-        assertEquals(3, lanes.size)
-        assertEquals(listOf(0L, 500L, 500L), lanes.map { it.sourceStartMs })
-        assertEquals(listOf(1_000L, 1_500L, 1_500L), lanes.map { it.sourceEndMs })
-        assertEquals(listOf(0L, 1_000L, 2_000L), lanes.map { it.timelineStartMs })
+    @Test
+    fun allowsSourceGapsWithoutFalselyCoalescingThem() {
+        val lanes = AudioTimelinePlanner.groupContiguousSourceSegments(
+            listOf(
+                AudioTimelinePlanner.SplitSourceSegmentRequest(3, 0L, 1_000L, 0L, 1_000L),
+                AudioTimelinePlanner.SplitSourceSegmentRequest(3, 1_250L, 2_000L, 1_000L, 750L)
+            )
+        )
+        assertEquals(2, lanes.size)
+        assertEquals(listOf(0L, 1_000L), lanes.map { it.timelineStartMs })
+        assertEquals(listOf(1_000L, 2_000L), lanes.map { it.sourceEndMs })
     }
 
     @Test
