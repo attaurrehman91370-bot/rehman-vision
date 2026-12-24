@@ -1469,9 +1469,9 @@ class EditorActivity : Activity() {
         splitPreviewAudioSourceEndMs = 0L
     }
 
-    private fun hasSplitEmbeddedAudio(uri: Uri): Boolean =
+    private fun hasSplitEmbeddedAudio(uri: Uri, clipIndex: Int = currentPreviewIndex): Boolean =
         SplitPreviewAudioPolicy.useContinuousSourceAudio(
-            hasAudioTrack(uri), previewMediaUris.indexOf(uri).takeIf { it >= 0 }?.let { clipSplits[clipStateKey(it)].orEmpty().size } ?: 0
+            hasAudioTrack(uri), clipIndex.takeIf { it in previewMediaUris.indices }?.let { clipSplits[clipStateKey(it)].orEmpty().size } ?: 0
         )
 
     private fun ensureSplitPreviewAudio(uri: Uri, startAtMs: Long) {
@@ -4834,7 +4834,7 @@ class EditorActivity : Activity() {
             playerView.setOnPreparedListener { mp ->
                 mp.isLooping = false
                 videoPlayer = mp
-                val hasContinuousSplitAudio = hasSplitEmbeddedAudio(uri)
+                val hasContinuousSplitAudio = hasSplitEmbeddedAudio(uri, index)
                 mp.setVolume(if (SplitPreviewAudioPolicy.muteVideoPlayer(hasContinuousSplitAudio, audioMuted)) 0f else 1f, if (SplitPreviewAudioPolicy.muteVideoPlayer(hasContinuousSplitAudio, audioMuted)) 0f else 1f)
                 if (hasContinuousSplitAudio) {
                     ensureSplitPreviewAudio(uri, clipTrimFor(index, mp.duration.toLong()).startMs.toLong())
@@ -5167,7 +5167,7 @@ class EditorActivity : Activity() {
             val trim = clipTrimFor(next, (previewOverlapPlayer?.duration ?: mediaDurationMs(previewMediaUris[next]).toInt()).toLong())
             currentPreviewSourceStartMs = trim.startMs.toLong()
             currentPreviewSourceEndMs = trim.endMs.toLong()
-            val incomingHasSplitAudio = hasSplitEmbeddedAudio(previewMediaUris[next])
+            val incomingHasSplitAudio = hasSplitEmbeddedAudio(previewMediaUris[next], next)
             previewOverlapPlayer?.setVolume(if (SplitPreviewAudioPolicy.muteVideoPlayer(incomingHasSplitAudio, audioMuted)) 0f else 1f, if (SplitPreviewAudioPolicy.muteVideoPlayer(incomingHasSplitAudio, audioMuted)) 0f else 1f)
             if (!incomingHasSplitAudio) previewOverlapPlayer?.let { applyClipAudioEffects(it) }
             ensureSplitPreviewAudio(previewMediaUris[next], trim.startMs.toLong())
@@ -5627,7 +5627,7 @@ class EditorActivity : Activity() {
         currentPreviewIndex = project.optInt("selectedClipIndex", currentPreviewIndex).coerceAtLeast(0)
         project.optJSONArray("mediaOrder")?.let { order ->
             val uris = (0 until order.length()).mapNotNull { runCatching { Uri.parse(order.getString(it)) }.getOrNull() }
-            if (uris.isNotEmpty()) { previewMediaUris = uris; savedMediaOrder = uris.map { it.toString() }; project.optJSONArray("clipInstanceIds")?.let { ids -> previewClipIds.clear();for(i in 0 until ids.length())previewClipIds.add(ids.optString(i)) };while(previewClipIds.size<uris.size)previewClipIds.add(java.util.UUID.randomUUID().toString());while(previewClipIds.size>uris.size)previewClipIds.removeAt(previewClipIds.lastIndex);currentPreviewIndex = currentPreviewIndex.coerceAtMost(uris.lastIndex) }
+            if (uris.isNotEmpty()) { previewMediaUris = uris; savedMediaOrder = uris.map { it.toString() }; project.optJSONArray("clipInstanceIds")?.let { ids -> previewClipIds.clear();for(i in 0 until ids.length())previewClipIds.add(ids.optString(i)) };while(previewClipIds.size<uris.size)previewClipIds.add(ClipInstanceIdentity.newId());while(previewClipIds.size>uris.size)previewClipIds.removeAt(previewClipIds.lastIndex);currentPreviewIndex = currentPreviewIndex.coerceAtMost(uris.lastIndex) }
         }
         splitMarkers.clear()
         project.optJSONArray("splitMarkers")?.let { a -> for (i in 0 until a.length()) splitMarkers.add(a.optLong(i)) }
