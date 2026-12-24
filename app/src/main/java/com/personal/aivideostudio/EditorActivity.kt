@@ -2137,6 +2137,7 @@ class EditorActivity : Activity() {
                     val entry = previous.optJSONObject(key)
                     if (TransitionBoundarySettings.isManualOverride(entry?.optString("source"))) generated.put(key, JSONObject(entry.toString()))
                 }
+                val progressBatchSize = ProjectScalePolicy.analysisBatchSize(tasks.size)
                 tasks.forEachIndexed { taskIndex, task ->
                     if (!editorAsyncGuard.isCurrent(asyncToken)) return@Thread
                     if (TransitionBoundarySettings.shouldRegenerateBoundary(generated.optJSONObject(task.key)?.optString("source"))) {
@@ -2166,12 +2167,14 @@ class EditorActivity : Activity() {
                         }
                         generated.put(task.key, result)
                     }
-                    val overall = (((taskIndex + 1f) / tasks.size) * 100f).toInt().coerceIn(0, 100)
-                    runOnUiThread {
-                        if (!editorAsyncGuard.isCurrent(asyncToken) || isFinishing || isDestroyed) return@runOnUiThread
-                        if (progress.isShowing) {
-                            progress.progress = overall
-                            progress.setMessage("Analyzing boundaries · $overall%")
+                    if ((taskIndex + 1) % progressBatchSize == 0 || taskIndex == tasks.lastIndex) {
+                        val overall = (((taskIndex + 1f) / tasks.size) * 100f).toInt().coerceIn(0, 100)
+                        runOnUiThread {
+                            if (!editorAsyncGuard.isCurrent(asyncToken) || isFinishing || isDestroyed) return@runOnUiThread
+                            if (progress.isShowing) {
+                                progress.progress = overall
+                                progress.setMessage("Analyzing boundaries · $overall%")
+                            }
                         }
                     }
                 }
