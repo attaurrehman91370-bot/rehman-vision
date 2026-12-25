@@ -178,7 +178,7 @@ internal object TransitionSpeedTimeline {
 
         // Duration integration is bounded to a few curve phases, so binary
         // search avoids walking every one-second phase in long source clips.
-        var low = sourceStartMs
+        var low = sourceStartMs + 1L
         var high = sourceEndMs
         while (low < high) {
             val middle = low + (high - low) / 2L
@@ -188,7 +188,9 @@ internal object TransitionSpeedTimeline {
         val previous = (low - 1L).coerceAtLeast(sourceStartMs)
         val candidates = listOf(low, previous)
         val bestEnd = candidates.minBy { candidate ->
-            kotlin.math.abs(outputDurationMs(sourceStartMs, candidate, baseSpeed, curve) - outputOffsetMs)
+            val candidateOutput = if (candidate == sourceStartMs) 0L
+            else outputDurationMs(sourceStartMs, candidate, baseSpeed, curve)
+            kotlin.math.abs(candidateOutput - outputOffsetMs)
         }
         return (bestEnd - sourceStartMs).coerceIn(0L, sourceEndMs - sourceStartMs)
     }
