@@ -57,6 +57,7 @@ import androidx.core.content.FileProvider
 import androidx.media3.common.PlaybackParameters
 import androidx.media3.common.Player
 import androidx.media3.exoplayer.ExoPlayer
+import androidx.media3.exoplayer.DefaultRenderersFactory
 import androidx.media3.ui.AspectRatioFrameLayout
 import androidx.media3.ui.PlayerView
 import androidx.media3.common.C
@@ -3060,7 +3061,10 @@ class EditorActivity : Activity() {
     }
 
     private fun ensureExoPreviewPlayer(): ExoPlayer {
-        return exoPlayer ?: ExoPlayer.Builder(this).build().also { exoPlayer = it }
+        return exoPlayer ?: ExoPlayer.Builder(
+            this,
+            DefaultRenderersFactory(this).setEnableDecoderFallback(PreviewDecoderPolicy.decoderFallbackEnabled())
+        ).build().also { exoPlayer = it }
     }
 
     private fun releaseExoPreviewPlayer() {
@@ -3073,7 +3077,11 @@ class EditorActivity : Activity() {
             runCatching { (view.parent as? ViewGroup)?.removeView(view) }
         }
         exoPlayerView = null
-        if (player != null) runCatching { player.release() }
+        if (player != null) {
+            runCatching { player.stop() }
+            runCatching { player.clearMediaItems() }
+            runCatching { player.release() }
+        }
         exoPlayer = null
     }
 
