@@ -77,6 +77,52 @@ class TransitionSpeedTimelineTest {
         assertTrue(kotlin.math.abs(whole - split) <= 1L)
     }
 
+    @Test fun binarySourceOffsetMatchesPerPhaseReferenceAcrossRanges() {
+        val curves = listOf("Montage", "Hero", "Jump Cut")
+        curves.forEach { curve ->
+            for (start in 0L..8_000L step 251L) {
+                val end = start + 2_000L + ((start * 13L) % 9_000L)
+                val duration = TransitionSpeedTimeline.outputDurationMs(start, end, 1.4f, curve)
+                for (output in 1L until duration step 113L) {
+                    val expected = referenceSourceOffset(start, end, 1.4f, curve, output)
+                    val actual = TransitionSpeedTimeline.sourceOffsetMsForOutputMs(start, end, 1.4f, curve, output)
+                    assertTrue("$curve $start..$end at $output: expected $expected, got $actual",
+                        kotlin.math.abs(expected - actual) <= 2L)
+                }
+            }
+        }
+    }
+
+    @Test fun sourceOffsetBinarySearchHandlesVeryShortRanges() {
+        val result = TransitionSpeedTimeline.sourceOffsetMsForOutputMs(10L, 20L, 0.2f, "Hero", 1L)
+        assertTrue(result in 0L..10L)
+    }
+
+    private fun referenceSourceOffset(
+        sourceStartMs: Long,
+        sourceEndMs: Long,
+        baseSpeed: Float,
+        curve: String,
+        outputOffsetMs: Long
+    ): Long {
+        if (outputOffsetMs == 0L) return 0L
+        var cursor = sourceStartMs
+        var remainingOutput = outputOffsetMs.toDouble()
+        while (cursor < sourceEndMs) {
+            val step = 1_000L - cursor % 1_000L
+            val end = minOf(sourceEndMs, cursor + minOf(step, sourceEndMs - cursor))
+            val speed = (baseSpeed.coerceIn(0.2f, 8f) * TransitionSpeedTimeline.factorAt(cursor, curve)).coerceIn(0.2f, 8f)
+            val outputSpan = (end - cursor).toDouble() / speed.toDouble()
+            if (remainingOutput <= outputSpan) {
+                val sourceDelta = (remainingOutput * speed.toDouble()).roundToLong()
+                return (cursor - sourceStartMs + sourceDelta).coerceIn(0L, sourceEndMs - sourceStartMs)
+            }
+            remainingOutput -= outputSpan
+            cursor = end
+        }
+        return sourceEndMs - sourceStartMs
+    }
+
     @Test fun sourceOffsetMappingRemainsMonotonicAcrossSpeedPhases() {
         val offsets = (0L..4_000L step 250L).map { output ->
             TransitionSpeedTimeline.sourceOffsetMsForOutputMs(0L, 8_000L, 1f, "Montage", output)
