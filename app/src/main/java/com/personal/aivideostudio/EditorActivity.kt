@@ -3073,7 +3073,7 @@ class EditorActivity : Activity() {
         return videoView?.let { runCatching { it.currentPosition.toLong().coerceAtLeast(0L) }.getOrNull() }
     }
 
-    private fun isVideoPreviewPlaying(): Boolean = exoPlayer?.isPlaying == true || isVideoPreviewPlaying()
+    private fun isVideoPreviewPlaying(): Boolean = exoPlayer?.isPlaying == true || videoView?.isPlaying == true
 
     private fun pauseVideoPreview() {
         runCatching { exoPlayer?.pause() }
