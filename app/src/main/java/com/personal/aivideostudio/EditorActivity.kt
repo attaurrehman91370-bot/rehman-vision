@@ -603,18 +603,43 @@ class EditorActivity : Activity() {
                         val clipUri = previewMediaUris[clipIndex]
                         val isVideoClip = resolvedMediaMimeType(clipUri).startsWith("video/")
                         val mediaLabel = if (isVideoClip) "Video ${++videoNumber}" else "Photo ${++photoNumber}"
-                        val group = LinearLayout(this@EditorActivity).apply { gravity = Gravity.CENTER_VERTICAL; setPadding(0,0,0,0); clipChildren = false; clipToPadding = false }
-                        val chip = button(mediaLabel + if (clipIndex == currentPreviewIndex) " ✓" else "", "Select ${if (isVideoClip) "video" else "photo"} clip ${clipIndex + 1}") {
-                            selectPreviewClip(clipIndex)
+                        // Each clip occupies one flush timeline cell. The transition handle is
+                        // drawn inside the cell edge so it never creates artificial timeline spacing.
+                        val cell = FrameLayout(this@EditorActivity).apply {
+                            clipChildren = true
+                            clipToPadding = true
+                            setBackgroundColor(if (clipIndex == currentPreviewIndex) 0xff315b45.toInt() else 0xff303038.toInt())
                         }
-                        chip.background = shape(if (clipIndex == currentPreviewIndex) 0xff315b45.toInt() else 0xff303038.toInt())
-                        group.addView(chip, lp(dp(78), dp(34)))
-                        clipButtons.addView(group, LinearLayout.LayoutParams(dp(78), dp(36)))
+                        val clipCell = TextView(this@EditorActivity).apply {
+                            text = mediaLabel + if (clipIndex == currentPreviewIndex) " ✓" else ""
+                            textSize = 10f
+                            gravity = Gravity.CENTER
+                            setTextColor(Color.WHITE)
+                            setPadding(dp(2), 0, dp(if (clipIndex < previewMediaUris.lastIndex) 7 else 2), 0)
+                            contentDescription = "Select ${if (isVideoClip) "video" else "photo"} clip ${clipIndex + 1}"
+                            isClickable = true
+                            isFocusable = true
+                            setOnClickListener { selectPreviewClip(clipIndex) }
+                        }
+                        cell.addView(clipCell, FrameLayout.LayoutParams(-1, -1))
                         if (clipIndex < previewMediaUris.lastIndex) {
-                            clipButtons.addView(button("◇", "Transition after clip " + (clipIndex + 1)) {
-                                saveSnapshot(); toolSettings.put("fx.transition_clip", clipIndex); saveDraft(); openTool("Transition")
-                            }.apply { minWidth = dp(18); minHeight = dp(24); setPadding(0, 0, 0, 0); textSize = 9f }, lp(dp(20), dp(28)))
+                            View(this@EditorActivity).apply {
+                                setBackgroundColor(0xffffc857.toInt())
+                                contentDescription = "Transition after clip ${clipIndex + 1}"
+                                isClickable = true
+                                isFocusable = true
+                                importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_YES
+                                setOnClickListener {
+                                    saveSnapshot()
+                                    toolSettings.put("fx.transition_clip", clipIndex)
+                                    saveDraft()
+                                    openTool("Transition")
+                                }
+                            }.also { marker ->
+                                cell.addView(marker, FrameLayout.LayoutParams(dp(5), -1, Gravity.END))
+                            }
                         }
+                        clipButtons.addView(cell, LinearLayout.LayoutParams(dp(78), dp(36)))
                     }
                 }
                 appendClipBatch()
@@ -637,13 +662,28 @@ class EditorActivity : Activity() {
                         val segmentStart = boundaries[segmentIndex]
                         val segmentEnd = boundaries[segmentIndex + 1]
                         val selected = playhead >= trackStart + segmentStart && playhead < trackStart + segmentEnd
-                        segmentRow.addView(button("Part ${segmentIndex + 1}" + if (selected) " ✓" else "", "Select ${if (i == 4) "music" else "voiceover"} audio segment ${segmentIndex + 1}") {
-                            audioTargetTrack = if (i == 4) "Music" else "SFX/Voiceover"
-                            playhead = (trackStart + segmentStart).coerceAtLeast(0L)
-                            if (i == 4) runCatching { audioPlayer?.seekTo(segmentStart.coerceAtMost(Int.MAX_VALUE.toLong()).toInt()) }
-                            else runCatching { voicePlayer?.seekTo(segmentStart.coerceAtMost(Int.MAX_VALUE.toLong()).toInt()) }
-                            applyAudioEnvelope(); render(); announce("Audio segment ${segmentIndex + 1} selected.")
-                        },LinearLayout.LayoutParams(dp(84),dp(34)).apply { setMargins(dp(2),0,dp(2),0) })
+                        TextView(this@EditorActivity).apply {
+                            text = "Part ${segmentIndex + 1}" + if (selected) " ✓" else ""
+                            textSize = 10f
+                            gravity = Gravity.CENTER
+                            setTextColor(Color.WHITE)
+                            setPadding(dp(3), 0, dp(3), 0)
+                            setBackgroundColor(if (selected) 0xff315b45.toInt() else 0xff303038.toInt())
+                            contentDescription = "Select ${if (i == 4) "music" else "voiceover"} audio segment ${segmentIndex + 1}"
+                            isClickable = true
+                            isFocusable = true
+                            setOnClickListener {
+                                audioTargetTrack = if (i == 4) "Music" else "SFX/Voiceover"
+                                playhead = (trackStart + segmentStart).coerceAtLeast(0L)
+                                if (i == 4) runCatching { audioPlayer?.seekTo(segmentStart.coerceAtMost(Int.MAX_VALUE.toLong()).toInt()) }
+                                else runCatching { voicePlayer?.seekTo(segmentStart.coerceAtMost(Int.MAX_VALUE.toLong()).toInt()) }
+                                applyAudioEnvelope(); render(); announce("Audio segment ${segmentIndex + 1} selected.")
+                            }
+                            segmentRow.addView(this, LinearLayout.LayoutParams(dp(84), dp(34)))
+                        }
+                        if (segmentIndex < boundaries.size - 2) {
+                            segmentRow.addView(View(this@EditorActivity).apply { setBackgroundColor(0xff15151a.toInt()) }, lp(dp(1), dp(34)))
+                        }
                     }
                     row.addView(HorizontalScrollView(this@EditorActivity).apply { isHorizontalScrollBarEnabled=false; addView(segmentRow) },LinearLayout.LayoutParams(0,dp(36),1f))
                 } else {
