@@ -41,4 +41,34 @@ class KeyframeInterpolatorTest {
         assertEquals(100, value.x)
         assertEquals(0, value.opacity)
     }
+
+    @Test fun sortedBinarySearchMatchesGeneralInterpolation() {
+        val points = listOf(
+            start.copy(timeMs = 0),
+            end.copy(timeMs = 1000),
+            end.copy(timeMs = 2000, zoom = 300)
+        )
+        for (time in listOf(-1L, 0L, 1L, 250L, 999L, 1000L, 1500L, 2000L, 2500L)) {
+            assertEquals(
+                "time=$time",
+                KeyframeInterpolator.at(points, time),
+                KeyframeInterpolator.atSorted(points, time)
+            )
+        }
+    }
+
+    @Test fun sortedInterpolationPreservesLastDuplicateAtExactTime() {
+        val firstDuplicate = end.copy(timeMs = 1000, zoom = 180)
+        val lastDuplicate = end.copy(timeMs = 1000, zoom = 220)
+        val points = listOf(start, firstDuplicate, lastDuplicate)
+        assertEquals(220, KeyframeInterpolator.atSorted(points, 1000)?.zoom)
+    }
+
+    @Test fun sortedInterpolationHandlesUnsortedInputOnlyThroughGeneralEntryPoint() {
+        val points = listOf(end, start)
+        assertEquals(
+            KeyframeInterpolator.at(points, 500),
+            KeyframeInterpolator.atSorted(points.sortedBy { it.timeMs }, 500)
+        )
+    }
 }
