@@ -5456,7 +5456,15 @@ class EditorActivity : Activity() {
         }
     }
 
+    private val mediaMimeTypeCache = MediaMimeTypeCache(256)
+
     private fun resolvedMediaMimeType(uri: Uri): String {
+        val key = uri.toString()
+        mediaMimeTypeCache.get(key)?.let { return it }
+        return resolveMediaMimeTypeUncached(uri).also { mediaMimeTypeCache.put(key, it) }
+    }
+
+    private fun resolveMediaMimeTypeUncached(uri: Uri): String {
         val providerType = contentResolver.getType(uri).orEmpty()
         if (providerType.startsWith("video/") || providerType.startsWith("image/")) return providerType
         var mediaType = -1
