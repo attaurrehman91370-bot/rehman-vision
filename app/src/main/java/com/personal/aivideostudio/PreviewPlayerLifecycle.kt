@@ -9,7 +9,7 @@ internal class PreviewPlayerLifecycle(
     private val pausePlayback: () -> Unit,
     private val releasePlayback: () -> Unit
 ) {
-    private var paused = false
+    private var paused = true
     private var destroyed = false
 
     fun onResume() {
@@ -33,6 +33,8 @@ internal class PreviewPlayerLifecycle(
         destroyed = true
         releasePlayback()
     }
+
+    fun isPlaybackAllowed(): Boolean = !paused && !destroyed
 
     internal fun isDestroyed(): Boolean = destroyed
 }
