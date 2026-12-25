@@ -177,6 +177,12 @@ class EditorActivity : Activity() {
     private var exoPlayer: ExoPlayer? = null
     private var exoPlayerView: PlayerView? = null
     private var exoPreviewListener: Player.Listener? = null
+    private val previewPlayerLifecycle by lazy(LazyThreadSafetyMode.NONE) {
+        PreviewPlayerLifecycle(
+            pausePlayback = { pausePreviewPlayersForLifecycle() },
+            releasePlayback = { releasePreviewPlayersForLifecycle() }
+        )
+    }
     private var pendingPreviewSourceStartMs: Long? = null
     private val previewLoadGuard = PreviewLoadGuard()
     private val previewOverlapLoadGuard = PreviewLoadGuard()
@@ -3082,6 +3088,41 @@ class EditorActivity : Activity() {
     private fun pauseVideoPreview() {
         runCatching { exoPlayer?.pause() }
         runCatching { videoView?.pause() }
+    }
+
+    private fun pausePreviewPlayersForLifecycle() {
+        stopSfxPreview()
+        previewPlaying = false
+        playbackHandler.removeCallbacks(playbackTicker)
+        pauseVideoPreview()
+        runCatching { overlayVideoView?.pause() }
+        runCatching { previewOverlapVideoView?.pause() }
+        runCatching { audioPlayer?.pause() }
+        runCatching { voicePlayer?.pause() }
+        runCatching { splitPreviewAudioPlayer?.pause() }
+        playButton?.text = "▶"
+        playButton?.contentDescription = "Play preview"
+    }
+
+    private fun releasePreviewPlayersForLifecycle() {
+        releaseClipAudioEffects()
+        releaseSplitPreviewAudio()
+        releaseExoPreviewPlayer()
+        releaseOwnedMediaPlayer(videoPlayer)
+        videoPlayer = null
+        previewOverlapPlayer = null
+        releaseVideoView(previewOverlapVideoView)
+        previewOverlapVideoView = null
+        releaseVideoView(overlayVideoView)
+        overlayVideoView = null
+        releaseVideoView(videoView)
+        videoView = null
+        releaseAudioEffects(false)
+        releaseAudioEffects(true)
+        releaseOwnedMediaPlayer(audioPlayer)
+        audioPlayer = null
+        releaseOwnedMediaPlayer(voicePlayer)
+        voicePlayer = null
     }
 
     private fun startVideoPreview() {
@@ -6593,7 +6634,22 @@ class EditorActivity : Activity() {
     private fun dp(v:Int)=(v*resources.displayMetrics.density).toInt()
     private fun clock(ms:Long)=String.format(java.util.Locale.US,"%02d:%02d.%03d",ms/60000,(ms/1000)%60,ms%1000)
     private fun announce(s:String){if(getSharedPreferences("vcs_settings",MODE_PRIVATE).getBoolean("accessibility.announcements",true))root.announceForAccessibility(s)}
-    override fun onPause(){if(isVoiceRecording)stopVoiceRecording(false);stopSfxPreview();previewPlaying=false;playbackHandler.removeCallbacks(playbackTicker);pauseVideoPreview();overlayVideoView?.pause();previewOverlapVideoView?.pause();audioPlayer?.pause();voicePlayer?.pause();splitPreviewAudioPlayer?.pause();playButton?.text="▶";playButton?.contentDescription="Play preview";saveDraft();super.onPause()}
+    override fun onResume() {
+        super.onResume()
+        previewPlayerLifecycle.onResume()
+    }
+
+    override fun onPause() {
+        if (isVoiceRecording) stopVoiceRecording(false)
+        previewPlayerLifecycle.onPause()
+        saveDraft()
+        super.onPause()
+    }
+
+    override fun onStop() {
+        previewPlayerLifecycle.onStop()
+        super.onStop()
+    }
     override fun onDestroy() {
         editorAsyncGuard.begin()
         backgroundRemovalGuard.begin()
@@ -6628,23 +6684,7 @@ class EditorActivity : Activity() {
         normalizationDialog = null
         exportDialog?.dismiss()
         exportDialog = null
-        releaseClipAudioEffects()
-        releaseSplitPreviewAudio()
-        releaseExoPreviewPlayer()
-        videoPlayer = null
-        previewOverlapPlayer = null
-        releaseVideoView(previewOverlapVideoView)
-        previewOverlapVideoView = null
-        releaseVideoView(overlayVideoView)
-        overlayVideoView = null
-        releaseVideoView(videoView)
-        videoView = null
-        releaseAudioEffects(false)
-        releaseAudioEffects(true)
-        releaseOwnedMediaPlayer(audioPlayer)
-        audioPlayer = null
-        releaseOwnedMediaPlayer(voicePlayer)
-        voicePlayer = null
+        previewPlayerLifecycle.onDestroy()
         runCatching { voiceRecorder?.release() }
         voiceRecorder = null
         speechRecognizer?.destroy()
@@ -6655,7 +6695,6 @@ class EditorActivity : Activity() {
         shakeAnimator?.cancel()
         animationPreviewAnimator?.cancel()
         animationPreviewAnimator = null
-        stopSfxPreview()
         if (selfieSegmenterLazy.isInitialized()) runCatching { selfieSegmenter.close() }
         backgroundRemovedBitmap?.recycle()
         backgroundRemovedBitmap = null
