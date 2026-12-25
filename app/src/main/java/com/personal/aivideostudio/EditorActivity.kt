@@ -314,7 +314,15 @@ class EditorActivity : Activity() {
     }
     private val playbackHandler = Handler(Looper.getMainLooper())
     private val mediaDurationCache = MediaDurationCache(256)
+    private val firstVideoIndexCache = FirstVideoIndexCache()
     private var previewMediaUris: List<Uri> = emptyList()
+        set(value) {
+            field = value
+            firstVideoIndexCache.invalidate()
+        }
+    private fun firstVideoClipIndex(): Int = firstVideoIndexCache.find(previewMediaUris) {
+        (resolvedMediaMimeType(it) ?: "").startsWith("video/")
+    }
     private val previewClipIds = mutableListOf<String>()
     private fun clipStateKey(index: Int): String = ClipInstanceIdentity.key(previewClipIds.getOrNull(index).orEmpty().ifBlank { "missing-$index" })
     private fun migrateLegacyClipState() {
@@ -955,7 +963,7 @@ class EditorActivity : Activity() {
                     val isImage = uri != null && (resolvedMediaMimeType(uri) ?: "").startsWith("image/")
                     if (isImage) { trimStartMs = 0; trimEndMs = duration }
                     else {
-                        val firstVideoIndex = previewMediaUris.indexOfFirst { resolvedMediaMimeType(it)?.startsWith("video/") == true }
+                        val firstVideoIndex = firstVideoClipIndex()
                         if (currentPreviewIndex == firstVideoIndex) {
                             trimStartMs = trimStartMs.coerceIn(0, duration)
                             trimEndMs = trimEndMs.takeIf { it > 0 }?.coerceIn(trimStartMs + 1, duration) ?: duration
@@ -3389,7 +3397,7 @@ class EditorActivity : Activity() {
         if(point-range.startMs<100L||range.endMs-point<100L){announce("Playhead must leave at least 0.1 seconds on both sides.");return}
         saveSnapshot();val next=if(keepRight)ClipTrim(point.toInt(),range.endMs)else ClipTrim(range.startMs,point.toInt())
         clipTrims[clipStateKey(index)]=next;clipSplits[clipStateKey(index)]?.removeAll{it<=next.startMs||it>=next.endMs}
-        if(index==previewMediaUris.indexOfFirst{(resolvedMediaMimeType(it)?:"").startsWith("video/")}){trimStartMs=next.startMs;trimEndMs=next.endMs}
+        if(index==firstVideoClipIndex()){trimStartMs=next.startMs;trimEndMs=next.endMs}
         currentClipTimelineStartMs=(0 until currentPreviewIndex).sumOf{clipDurationMs(it)};playhead=currentClipTimelineStartMs
         saveDraft();render();announce(if(keepRight)"Left portion deleted. Right portion kept."else"Right portion deleted. Left portion kept.")
     }
