@@ -3105,6 +3105,7 @@ class EditorActivity : Activity() {
     }
 
     private fun releasePreviewPlayersForLifecycle() {
+        stopSfxPreview()
         releaseClipAudioEffects()
         releaseSplitPreviewAudio()
         releaseExoPreviewPlayer()
@@ -5989,7 +5990,7 @@ class EditorActivity : Activity() {
                 val trim = clipTrimFor(next, player.duration.toLong())
                 seekTo(trim.startMs)
                 applyPreviewPlaybackSpeed(player, trim.startMs.toLong())
-                start()
+                if (previewPlayerLifecycle.isPlaybackAllowed() && previewPlaying) start() else pause()
             }
             setOnCompletionListener {
                 if (!previewOverlapLoadGuard.isCurrent(overlapLoadToken) || currentPreviewIndex != sourceIndex || previewOverlapVideoView !== this) return@setOnCompletionListener
@@ -6033,7 +6034,7 @@ class EditorActivity : Activity() {
                 player.setVolume(0f, 0f)
                 seekTo(splitSourceMs.toInt().coerceIn(0, (player.duration - 1).coerceAtLeast(0)))
                 applyPreviewPlaybackSpeed(player, splitSourceMs)
-                start()
+                if (previewPlayerLifecycle.isPlaybackAllowed() && previewPlaying) start() else pause()
             }
             setOnCompletionListener {
                 if (!previewOverlapLoadGuard.isCurrent(overlapLoadToken) || currentPreviewIndex != sourceIndex || previewOverlapVideoView !== this) return@setOnCompletionListener
@@ -6121,6 +6122,7 @@ class EditorActivity : Activity() {
     }
 
     private fun advancePreviewMedia() {
+        if (!previewPlayerLifecycle.isPlaybackAllowed() || !previewPlaying) return
         playbackHandler.removeCallbacks(playbackTicker)
         val next = currentPreviewIndex + 1
         if (next >= previewMediaUris.size) {
@@ -6151,6 +6153,7 @@ class EditorActivity : Activity() {
     }
 
     private fun startPreviewAudio() {
+        if (!previewPlayerLifecycle.isPlaybackAllowed()) return
         seekAudioPlayersToPlayhead()
         splitPreviewAudioPlayer?.let { player ->
             runCatching {
