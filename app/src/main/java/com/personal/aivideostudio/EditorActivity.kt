@@ -5168,7 +5168,7 @@ class EditorActivity : Activity() {
         val scoped = if (clipId.isBlank()) emptyList() else frames
             .filter { it.clipId == clipId }
             .map { it.copy(time = currentClipTimelineStartMs + it.time) }
-        val visibleFrames = legacy + scoped
+        val visibleFrames = (legacy + scoped).sortedBy { it.time }
         keyframePreviewCacheClipId = clipId
         keyframePreviewCacheTimelineStartMs = currentClipTimelineStartMs
         keyframePreviewCacheFrameCount = frames.size
@@ -6308,7 +6308,7 @@ class EditorActivity : Activity() {
 
     private fun applyInterpolatedTransform() {
         refreshKeyframePreviewCacheIfNeeded()
-        val interpolated = KeyframeInterpolator.at(
+        val interpolated = KeyframeInterpolator.atSorted(
             keyframePreviewCachePoints,
             playhead
         ) ?: run {
