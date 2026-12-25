@@ -594,8 +594,10 @@ class EditorActivity : Activity() {
                 var renderedClipCount = 0
                 var videoNumber = 0
                 var photoNumber = 0
+                val boosterEnabled = getSharedPreferences("vcs_settings", MODE_PRIVATE).getBoolean("performance.booster", false)
+                val clipBatchSize = if (boosterEnabled) 16 else 40
                 fun appendClipBatch() {
-                    val end = (renderedClipCount + 40).coerceAtMost(previewMediaUris.size)
+                    val end = (renderedClipCount + clipBatchSize).coerceAtMost(previewMediaUris.size)
                     while (renderedClipCount < end) {
                         val clipIndex = renderedClipCount++
                         val clipUri = previewMediaUris[clipIndex]
