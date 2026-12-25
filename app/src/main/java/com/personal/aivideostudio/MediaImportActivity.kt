@@ -58,9 +58,15 @@ class MediaImportActivity : ComponentActivity() {
     private val allItems = mutableListOf<ImportMediaItem>()
     private val thumbnailExecutor = Executors.newFixedThreadPool(2)
     private val pendingThumbnailKeys = ConcurrentHashMap.newKeySet<String>()
-    private val boosterEnabled = getSharedPreferences("vcs_settings", MODE_PRIVATE).getBoolean("performance.booster", false)
-    private val thumbnailCache = object : LruCache<String, Bitmap>((if (boosterEnabled) 6 else 12) * 1024) {
-        override fun sizeOf(key: String, value: Bitmap): Int = (value.byteCount / 1024).coerceAtLeast(1)
+    // Activity context is not attached during field initialization. Defer all
+    // Context-dependent preference/cache setup until the Activity is first used.
+    private val boosterEnabled by lazy(LazyThreadSafetyMode.NONE) {
+        getSharedPreferences("vcs_settings", MODE_PRIVATE).getBoolean("performance.booster", false)
+    }
+    private val thumbnailCache by lazy(LazyThreadSafetyMode.NONE) {
+        object : LruCache<String, Bitmap>((if (boosterEnabled) 6 else 12) * 1024) {
+            override fun sizeOf(key: String, value: Bitmap): Int = (value.byteCount / 1024).coerceAtLeast(1)
+        }
     }
     private val selected = linkedMapOf<String, ImportMediaItem>()
     private var activeFilter = "All"
