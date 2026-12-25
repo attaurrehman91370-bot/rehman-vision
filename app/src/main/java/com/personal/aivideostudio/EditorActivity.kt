@@ -3335,7 +3335,7 @@ class EditorActivity : Activity() {
         } else {
             clipTrims.remove(clipStateKey(currentPreviewIndex))
             val sourceDuration = mediaDurationMs(uri).coerceAtMost(Int.MAX_VALUE.toLong()).toInt()
-            val firstVideoIndex = previewMediaUris.indexOfFirst { resolvedMediaMimeType(it)?.startsWith("video/") == true }
+            val firstVideoIndex = firstVideoClipIndex()
             if (currentPreviewIndex == firstVideoIndex) {
                 trimStartMs = 0
                 trimEndMs = sourceDuration
@@ -5541,7 +5541,7 @@ class EditorActivity : Activity() {
             val end = it.endMs.coerceIn(start + 1, maxDuration)
             return ClipTrim(start, end)
         }
-        val firstVideoIndex = previewMediaUris.indexOfFirst { resolvedMediaMimeType(it)?.startsWith("video/") == true }
+        val firstVideoIndex = firstVideoClipIndex()
         if (index == firstVideoIndex) {
             val start = trimStartMs.coerceIn(0, durationMs.toInt() - 1)
             val end = trimEndMs.takeIf { it > start }?.coerceAtMost(durationMs.toInt()) ?: durationMs.toInt()
@@ -5764,7 +5764,7 @@ class EditorActivity : Activity() {
         savedMediaOrder = previewMediaUris.map { it.toString() }
         while (previewClipIds.size < previewMediaUris.size) previewClipIds.add(ClipInstanceIdentity.newId())
         migrateLegacyClipState()
-        val firstVideoIndex = previewMediaUris.indexOfFirst { resolvedMediaMimeType(it)?.startsWith("video/") == true }
+        val firstVideoIndex = firstVideoClipIndex()
         previewMediaUris.forEachIndexed { index, uri ->
             val key = clipStateKey(index)
             if (!clipTrims.containsKey(key)) {
