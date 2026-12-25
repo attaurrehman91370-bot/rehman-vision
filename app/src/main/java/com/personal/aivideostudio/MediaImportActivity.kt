@@ -58,7 +58,8 @@ class MediaImportActivity : ComponentActivity() {
     private val allItems = mutableListOf<ImportMediaItem>()
     private val thumbnailExecutor = Executors.newFixedThreadPool(2)
     private val pendingThumbnailKeys = ConcurrentHashMap.newKeySet<String>()
-    private val thumbnailCache = object : LruCache<String, Bitmap>(12 * 1024) {
+    private val boosterEnabled = getSharedPreferences("vcs_settings", MODE_PRIVATE).getBoolean("performance.booster", false)
+    private val thumbnailCache = object : LruCache<String, Bitmap>((if (boosterEnabled) 6 else 12) * 1024) {
         override fun sizeOf(key: String, value: Bitmap): Int = (value.byteCount / 1024).coerceAtLeast(1)
     }
     private val selected = linkedMapOf<String, ImportMediaItem>()
@@ -327,14 +328,14 @@ class MediaImportActivity : ComponentActivity() {
             val item = getItem(position)
             val frame = (convertView as? FrameLayout) ?: FrameLayout(this@MediaImportActivity)
             frame.removeAllViews()
-            frame.setBackgroundColor(0xff17171c.toInt())
+            frame.setBackgroundColor(0xff0c0c0e.toInt())
             val preview = ImageView(this@MediaImportActivity).apply {
                 scaleType = ImageView.ScaleType.CENTER_CROP
                 contentDescription = item.name
                 val key = item.uri.toString()
                 tag = key
                 val cached = thumbnailCache.get(key)
-                setImageDrawable(android.graphics.drawable.ColorDrawable(0xff24242b.toInt()))
+                setImageDrawable(android.graphics.drawable.ColorDrawable(0xff151518.toInt()))
                 if (cached != null) {
                     setImageBitmap(cached)
                 } else if (pendingThumbnailKeys.add(key)) {
@@ -380,16 +381,32 @@ class MediaImportActivity : ComponentActivity() {
         }
     }
 
+    override fun onTrimMemory(level: Int) {
+        super.onTrimMemory(level)
+        if (level >= android.content.ComponentCallbacks2.TRIM_MEMORY_RUNNING_LOW) thumbnailCache.evictAll()
+    }
+
     override fun onDestroy() {
         thumbnailExecutor.shutdownNow()
+        thumbnailCache.evictAll()
         super.onDestroy()
     }
 
     private fun loadThumbnail(item: ImportMediaItem): Bitmap? = runCatching {
-        if (Build.VERSION.SDK_INT >= 29) contentResolver.loadThumbnail(item.uri, android.util.Size(dp(160), dp(120)), null)
+        val width = if (boosterEnabled) dp(112) else dp(160)
+        val height = if (boosterEnabled) dp(84) else dp(120)
+        if (Build.VERSION.SDK_INT >= 29) contentResolver.loadThumbnail(item.uri, android.util.Size(width, height), null)
         else if (item.isVideo) {
-            MediaMetadataRetriever().let { retriever -> try { retriever.setDataSource(this, item.uri); retriever.getFrameAtTime(0) } finally { retriever.release() } }
-        } else contentResolver.openInputStream(item.uri)?.use { BitmapFactory.decodeStream(it, null, BitmapFactory.Options().apply { inSampleSize = 4 }) }
+            MediaMetadataRetriever().let { retriever ->
+                try {
+                    retriever.setDataSource(this, item.uri)
+                    if (Build.VERSION.SDK_INT >= 27) retriever.getScaledFrameAtTime(0, MediaMetadataRetriever.OPTION_CLOSEST_SYNC, width, height)
+                    else retriever.getFrameAtTime(0)
+                } finally { retriever.release() }
+            }
+        } else contentResolver.openInputStream(item.uri)?.use {
+            BitmapFactory.decodeStream(it, null, BitmapFactory.Options().apply { inSampleSize = if (boosterEnabled) 8 else 4 })
+        }
     }.getOrNull()
 
     private fun formatDuration(ms: Long): String = String.format(Locale.US, "%d:%02d", ms / 60000, (ms / 1000) % 60)

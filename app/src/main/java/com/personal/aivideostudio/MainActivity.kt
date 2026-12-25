@@ -12,6 +12,7 @@ import android.graphics.Outline
 import android.graphics.Typeface
 import android.graphics.drawable.GradientDrawable
 import android.graphics.drawable.RippleDrawable
+import android.graphics.drawable.LayerDrawable
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
@@ -400,9 +401,15 @@ class MainActivity : ComponentActivity() {
         // Clean breathing room below the camera cutout (no title, no search icon).
         page.addView(View(this), LinearLayout.LayoutParams(MATCH, dp(16)))
 
-        page.addView(buildHeroButton(), LinearLayout.LayoutParams(MATCH, WRAP).apply {
+        val heroButton = buildHeroButton()
+        page.addView(heroButton, LinearLayout.LayoutParams(MATCH, WRAP).apply {
             setMargins(dp(20), 0, dp(20), 0)
         })
+        page.post {
+            val params = heroButton.layoutParams as? LinearLayout.LayoutParams ?: return@post
+            params.height = (page.width - dp(40)).coerceAtLeast(dp(220))
+            heroButton.layoutParams = params
+        }
 
         // Section header
         val header = LinearLayout(this).apply {
@@ -517,9 +524,9 @@ class MainActivity : ComponentActivity() {
         val hero = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             gravity = Gravity.CENTER
-            minimumHeight = dp(112)
-            setPadding(dp(16), dp(20), dp(16), dp(20))
-            val fill = rounded(color(R.color.button_matte), 20)
+            minimumHeight = dp(220)
+            setPadding(dp(20), dp(20), dp(20), dp(20))
+            val fill = rounded(Color.WHITE, 20)
             background = RippleDrawable(ColorStateList.valueOf(0x22FFFFFF), fill, null)
             isClickable = true
             isFocusable = true
@@ -534,13 +541,13 @@ class MainActivity : ComponentActivity() {
             gravity = Gravity.CENTER_VERTICAL
             importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS
         }
-        row.addView(icon(R.drawable.ic_add, Color.WHITE), LinearLayout.LayoutParams(dp(24), dp(24)))
-        val title = label(getString(R.string.new_project), 18f, Color.WHITE, true)
+        row.addView(icon(R.drawable.ic_add, Color.BLACK), LinearLayout.LayoutParams(dp(32), dp(32)))
+        val title = label(getString(R.string.new_project), 22f, Color.BLACK, true)
         title.setPadding(dp(8), 0, 0, 0)
         row.addView(title, LinearLayout.LayoutParams(WRAP, WRAP))
         hero.addView(row, LinearLayout.LayoutParams(WRAP, WRAP))
 
-        val subtitle = label(getString(R.string.new_project_subtitle), 14f, color(R.color.secondary_text), false)
+        val subtitle = label(getString(R.string.new_project_subtitle), 14f, 0xff444444.toInt(), false)
         subtitle.setPadding(0, dp(6), 0, 0)
         subtitle.importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS
         hero.addView(subtitle, LinearLayout.LayoutParams(WRAP, WRAP))
@@ -879,6 +886,9 @@ class MainActivity : ComponentActivity() {
                 AccessibilityHelper.announce(root, "Language set to " + options[which])
             }.setNegativeButton(R.string.cancel, null).show()
         }, LinearLayout.LayoutParams(MATCH, dp(48)))
+        page.addView(settingsSection("Performance"))
+        page.addView(label("Booster reduces media thumbnail memory use and clears temporary thumbnail cache when Android reports memory pressure. Export quality is unchanged.", 13f, themeSecondaryText(), false))
+        page.addView(settingsToggle("Performance Booster", "performance.booster", false))
         page.addView(settingsSection("Accessibility"))
         page.addView(settingsToggle("TalkBack announcements", "accessibility.announcements", true))
         page.addView(settingsToggle("Touch haptics", "accessibility.haptics", true))
@@ -915,7 +925,7 @@ class MainActivity : ComponentActivity() {
         isAllCaps = false
         minHeight = dp(48)
         setTextColor(themeTextColor())
-        background = rounded(if (settingsPrefs.getString("theme.mode", "Dark") == "Light") 0xffe5e5e5.toInt() else 0xff202027.toInt(), 10)
+        background = rounded(if (settingsPrefs.getString("theme.mode", "Dark") == "Light") 0xffe5e5e5.toInt() else 0xff101012.toInt(), 10)
         setOnClickListener {
             if (settingsPrefs.getBoolean("accessibility.haptics", true)) AccessibilityHelper.tick(this)
             action()
@@ -938,14 +948,17 @@ class MainActivity : ComponentActivity() {
     private fun themeBackgroundColor(): Int = when (settingsPrefs.getString("theme.mode", "Dark")) {
         "Black" -> Color.BLACK
         "Light" -> 0xfff5f5f5.toInt()
-        else -> 0xff0c0c0f.toInt()
+        else -> 0xff050506.toInt()
     }
 
     private fun themeBackgroundDrawable(): android.graphics.drawable.Drawable {
         val slot = settingsPrefs.getInt("theme.active_slot", -1)
         val uri = if (settingsPrefs.getString("theme.mode", "Dark") == "Custom" && slot in 0..4) settingsPrefs.getString("theme.slot.$slot", null) else null
         val bitmap = uri?.let { raw -> runCatching { contentResolver.openInputStream(Uri.parse(raw))?.use { BitmapFactory.decodeStream(it) } }.getOrNull() }
-        return if (bitmap != null) BitmapDrawable(resources, bitmap).also { it.alpha = 170 } else android.graphics.drawable.ColorDrawable(themeBackgroundColor())
+        return if (bitmap != null) LayerDrawable(arrayOf(
+            android.graphics.drawable.ColorDrawable(Color.BLACK),
+            BitmapDrawable(resources, bitmap).also { it.alpha = 128 }
+        )) else android.graphics.drawable.ColorDrawable(themeBackgroundColor())
     }
 
     private fun themeTextColor(): Int = if (settingsPrefs.getString("theme.mode", "Dark") == "Light") Color.BLACK else Color.WHITE
