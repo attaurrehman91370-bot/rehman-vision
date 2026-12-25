@@ -313,6 +313,7 @@ class EditorActivity : Activity() {
         }
     }
     private val playbackHandler = Handler(Looper.getMainLooper())
+    private val mediaDurationCache = MediaDurationCache(256)
     private var previewMediaUris: List<Uri> = emptyList()
     private val previewClipIds = mutableListOf<String>()
     private fun clipStateKey(index: Int): String = ClipInstanceIdentity.key(previewClipIds.getOrNull(index).orEmpty().ifBlank { "missing-$index" })
@@ -5471,7 +5472,9 @@ class EditorActivity : Activity() {
             val key = "edit.clip_duration." + uri.toString().hashCode()
             return toolSettings.optLong(key, imagePreviewDurationMs).coerceIn(1000L, 60000L)
         }
-        return runCatching {
+        val cacheKey = uri.toString()
+        mediaDurationCache.get(cacheKey)?.let { return it }
+        val duration = runCatching {
             MediaMetadataRetriever().let { retriever ->
                 try {
                     retriever.setDataSource(this, uri)
@@ -5479,6 +5482,8 @@ class EditorActivity : Activity() {
                 } finally { retriever.release() }
             }
         }.getOrDefault(5000L).coerceAtLeast(1L)
+        mediaDurationCache.put(cacheKey, duration)
+        return duration
     }
 
     private fun clipTrimFor(index: Int, durationMs: Long = mediaDurationMs(previewMediaUris[index])): ClipTrim {
