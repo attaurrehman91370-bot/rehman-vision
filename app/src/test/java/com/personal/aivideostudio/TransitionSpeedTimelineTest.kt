@@ -93,6 +93,18 @@ class TransitionSpeedTimelineTest {
         }
     }
 
+    @Test fun longSourceOffsetMappingSkipsCompleteCurveCycles() {
+        val sourceEnd = 12L * 60L * 60L * 1_000L
+        val sourcePositions = listOf(1_237L, 123_456L, 4L * 60L * 60L * 1_000L + 12_345L, sourceEnd - 1_337L)
+        sourcePositions.forEach { sourcePosition ->
+            val outputPosition = TransitionSpeedTimeline.outputDurationMs(0L, sourcePosition, 1.25f, "Montage")
+            val recovered = TransitionSpeedTimeline.sourceOffsetMsForOutputMs(
+                0L, sourceEnd, 1.25f, "Montage", outputPosition
+            )
+            assertTrue("source=$sourcePosition recovered=$recovered", kotlin.math.abs(recovered - sourcePosition) <= 2L)
+        }
+    }
+
     @Test fun sourceOffsetBinarySearchHandlesVeryShortRanges() {
         val result = TransitionSpeedTimeline.sourceOffsetMsForOutputMs(10L, 20L, 0.2f, "Hero", 1L)
         assertTrue(result in 0L..10L)
