@@ -431,7 +431,7 @@ class MediaImportActivity : ComponentActivity() {
         mediaLoadExecutor.shutdownNow()
         pendingThumbnailKeys.clear()
         if (thumbnailExecutorDelegate.isInitialized()) thumbnailExecutor.shutdownNow()
-        if (::thumbnailCache.isInitialized()) thumbnailCache.evictAll()
+        if (thumbnailCacheDelegate.isInitialized()) thumbnailCache.evictAll()
         super.onDestroy()
     }
 
