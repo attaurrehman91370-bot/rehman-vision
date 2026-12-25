@@ -173,24 +173,24 @@ internal object TransitionSpeedTimeline {
             return (outputOffsetMs.toDouble() * baseSpeed.coerceIn(0.2f, 8f))
                 .toLong().coerceIn(0L, sourceEndMs - sourceStartMs)
         }
-        var cursor = sourceStartMs
-        var remainingOutput = outputOffsetMs.toDouble()
-        while (cursor < sourceEndMs) {
-            val remainder = cursor % PHASE_DURATION_MS
-            val step = PHASE_DURATION_MS - remainder
-            val nextBoundary = if (cursor > Long.MAX_VALUE - step) sourceEndMs else cursor + step
-            val end = minOf(sourceEndMs, nextBoundary)
-            val speed = (baseSpeed.coerceIn(0.2f, 8f) * factorAt(cursor, curve)).coerceIn(0.2f, 8f)
-            val sourceSpan = end - cursor
-            val outputSpan = sourceSpan.toDouble() / speed.toDouble()
-            if (remainingOutput <= outputSpan) {
-                val sourceDelta = (remainingOutput * speed.toDouble()).roundToLong()
-                return (cursor - sourceStartMs + sourceDelta).coerceIn(0L, sourceEndMs - sourceStartMs)
-            }
-            remainingOutput -= outputSpan
-            cursor = end
+        val totalOutput = outputDurationMs(sourceStartMs, sourceEndMs, baseSpeed, curve)
+        if (outputOffsetMs >= totalOutput) return sourceEndMs - sourceStartMs
+
+        // Duration integration is bounded to a few curve phases, so binary
+        // search avoids walking every one-second phase in long source clips.
+        var low = sourceStartMs
+        var high = sourceEndMs
+        while (low < high) {
+            val middle = low + (high - low) / 2L
+            val outputAtMiddle = outputDurationMs(sourceStartMs, middle, baseSpeed, curve)
+            if (outputAtMiddle < outputOffsetMs) low = middle + 1L else high = middle
         }
-        return sourceEndMs - sourceStartMs
+        val previous = (low - 1L).coerceAtLeast(sourceStartMs)
+        val candidates = listOf(low, previous)
+        val bestEnd = candidates.minBy { candidate ->
+            kotlin.math.abs(outputDurationMs(sourceStartMs, candidate, baseSpeed, curve) - outputOffsetMs)
+        }
+        return (bestEnd - sourceStartMs).coerceIn(0L, sourceEndMs - sourceStartMs)
     }
 
     private fun validateRange(sourceStartMs: Long, sourceEndMs: Long, baseSpeed: Float) {
