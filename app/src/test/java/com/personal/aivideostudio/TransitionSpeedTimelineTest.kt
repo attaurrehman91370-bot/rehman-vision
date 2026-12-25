@@ -3,6 +3,7 @@ package com.personal.aivideostudio
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import kotlin.math.roundToLong
 
 class TransitionSpeedTimelineTest {
     @Test fun splitSourceTimeMapsToTrimmedAndSpeedAdjustedOutputOffset() {
@@ -26,6 +27,40 @@ class TransitionSpeedTimelineTest {
 
     @Test fun montageDurationIntegratesEachOneSecondSourcePhase() {
         assertEquals(4_188L, TransitionSpeedTimeline.outputDurationMs(0L, 4_000L, 1f, "Montage"))
+    }
+
+    @Test fun optimizedCurveDurationMatchesPerPhaseReferenceAcrossRanges() {
+        val curves = listOf("Montage", "Hero", "Jump Cut")
+        curves.forEach { curve ->
+            for (start in 0L..9_000L step 137L) {
+                val end = start + 1L + ((start * 17L) % 13_000L)
+                val expected = referenceOutputDuration(start, end, 1.37f, curve)
+                val actual = TransitionSpeedTimeline.outputDurationMs(start, end, 1.37f, curve)
+                assertTrue("$curve $start..$end: expected $expected, got $actual", kotlin.math.abs(expected - actual) <= 1L)
+            }
+        }
+    }
+
+    @Test fun longCurveDurationUsesConstantCycleWork() {
+        val sourceDurationMs = 12L * 60L * 60L * 1_000L
+        val oneCycle = (0L until 4L).sumOf { phase ->
+            1_000.0 / (1f * TransitionSpeedTimeline.factorAt(phase * 1_000L, "Montage"))
+        }
+        val expected = (sourceDurationMs / 4_000L).toDouble().times(oneCycle).roundToLong()
+        assertEquals(expected, TransitionSpeedTimeline.outputDurationMs(0L, sourceDurationMs, 1f, "Montage"))
+    }
+
+    private fun referenceOutputDuration(startMs: Long, endMs: Long, baseSpeed: Float, curve: String): Long {
+        var cursor = startMs
+        var outputMs = 0.0
+        while (cursor < endMs) {
+            val step = 1_000L - cursor % 1_000L
+            val end = minOf(endMs, cursor + minOf(step, endMs - cursor))
+            val speed = (baseSpeed.coerceIn(0.2f, 8f) * TransitionSpeedTimeline.factorAt(cursor, curve)).coerceIn(0.2f, 8f)
+            outputMs += (end - cursor).toDouble() / speed.toDouble()
+            cursor = end
+        }
+        return outputMs.roundToLong().coerceAtLeast(1L)
     }
 
     @Test fun subSecondMontageSpanUsesItsActualSpeedPhase() {
