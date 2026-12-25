@@ -63,7 +63,7 @@ class MediaImportActivity : ComponentActivity() {
     private val memoryManager by lazy(LazyThreadSafetyMode.NONE) {
         getSystemService(android.app.ActivityManager::class.java)
     }
-    private val thumbnailExecutor by lazy(LazyThreadSafetyMode.NONE) {
+    private val thumbnailExecutorDelegate = lazy(LazyThreadSafetyMode.NONE) {
         val info = android.app.ActivityManager.MemoryInfo().also { memoryManager.getMemoryInfo(it) }
         Executors.newFixedThreadPool(
             MemoryPressurePolicy.thumbnailWorkerCount(
@@ -74,13 +74,14 @@ class MediaImportActivity : ComponentActivity() {
             )
         )
     }
+    private val thumbnailExecutor by thumbnailExecutorDelegate
     private val pendingThumbnailKeys = ConcurrentHashMap.newKeySet<String>()
     // Activity context is not attached during field initialization. Defer all
     // Context-dependent preference/cache setup until the Activity is first used.
     private val boosterEnabled by lazy(LazyThreadSafetyMode.NONE) {
         getSharedPreferences("vcs_settings", MODE_PRIVATE).getBoolean("performance.booster", false)
     }
-    private val thumbnailCache by lazy(LazyThreadSafetyMode.NONE) {
+    private val thumbnailCacheDelegate = lazy(LazyThreadSafetyMode.NONE) {
         object : LruCache<String, Bitmap>(
             MemoryPressurePolicy.thumbnailCacheKilobytes(
                 memoryManager.memoryClass,
@@ -91,6 +92,7 @@ class MediaImportActivity : ComponentActivity() {
             override fun sizeOf(key: String, value: Bitmap): Int = (value.byteCount / 1024).coerceAtLeast(1)
         }
     }
+    private val thumbnailCache by thumbnailCacheDelegate
     private val selected = linkedMapOf<String, ImportMediaItem>()
     private var activeFilter = "All"
     private var activeAlbum = "All Albums"
@@ -417,7 +419,7 @@ class MediaImportActivity : ComponentActivity() {
 
     override fun onTrimMemory(level: Int) {
         super.onTrimMemory(level)
-        if (level >= android.content.ComponentCallbacks2.TRIM_MEMORY_RUNNING_LOW && ::thumbnailCache.isInitialized()) {
+        if (level >= android.content.ComponentCallbacks2.TRIM_MEMORY_RUNNING_LOW && thumbnailCacheDelegate.isInitialized()) {
             thumbnailCache.evictAll()
         }
     }
@@ -428,7 +430,7 @@ class MediaImportActivity : ComponentActivity() {
         mediaLoadTask = null
         mediaLoadExecutor.shutdownNow()
         pendingThumbnailKeys.clear()
-        if (::thumbnailExecutor.isInitialized()) thumbnailExecutor.shutdownNow()
+        if (thumbnailExecutorDelegate.isInitialized()) thumbnailExecutor.shutdownNow()
         if (::thumbnailCache.isInitialized()) thumbnailCache.evictAll()
         super.onDestroy()
     }
