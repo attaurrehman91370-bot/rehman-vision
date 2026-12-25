@@ -5747,7 +5747,7 @@ class EditorActivity : Activity() {
                             applyClipAudioEffects(player.audioSessionId)
                         }
                         applyAudioEnvelope()
-                        if (autoplay && previewPlaying) {
+                        if (previewPlaying) {
                             player.play()
                             startPreviewAudio()
                         } else {
