@@ -56,7 +56,20 @@ class MediaImportActivity : ComponentActivity() {
     }
 
     private val allItems = mutableListOf<ImportMediaItem>()
-    private val thumbnailExecutor = Executors.newFixedThreadPool(2)
+    private val memoryManager by lazy(LazyThreadSafetyMode.NONE) {
+        getSystemService(android.app.ActivityManager::class.java)
+    }
+    private val thumbnailExecutor by lazy(LazyThreadSafetyMode.NONE) {
+        val info = android.app.ActivityManager.MemoryInfo().also { memoryManager.getMemoryInfo(it) }
+        Executors.newFixedThreadPool(
+            MemoryPressurePolicy.thumbnailWorkerCount(
+                memoryManager.memoryClass,
+                memoryManager.isLowRamDevice,
+                info.lowMemory,
+                info.availMem
+            )
+        )
+    }
     private val pendingThumbnailKeys = ConcurrentHashMap.newKeySet<String>()
     // Activity context is not attached during field initialization. Defer all
     // Context-dependent preference/cache setup until the Activity is first used.
@@ -64,7 +77,13 @@ class MediaImportActivity : ComponentActivity() {
         getSharedPreferences("vcs_settings", MODE_PRIVATE).getBoolean("performance.booster", false)
     }
     private val thumbnailCache by lazy(LazyThreadSafetyMode.NONE) {
-        object : LruCache<String, Bitmap>((if (boosterEnabled) 6 else 12) * 1024) {
+        object : LruCache<String, Bitmap>(
+            MemoryPressurePolicy.thumbnailCacheKilobytes(
+                memoryManager.memoryClass,
+                memoryManager.isLowRamDevice,
+                boosterEnabled
+            )
+        ) {
             override fun sizeOf(key: String, value: Bitmap): Int = (value.byteCount / 1024).coerceAtLeast(1)
         }
     }
@@ -401,17 +420,49 @@ class MediaImportActivity : ComponentActivity() {
     private fun loadThumbnail(item: ImportMediaItem): Bitmap? = runCatching {
         val width = if (boosterEnabled) dp(112) else dp(160)
         val height = if (boosterEnabled) dp(84) else dp(120)
-        if (Build.VERSION.SDK_INT >= 29) contentResolver.loadThumbnail(item.uri, android.util.Size(width, height), null)
-        else if (item.isVideo) {
+        if (Build.VERSION.SDK_INT >= 29) {
+            contentResolver.loadThumbnail(item.uri, android.util.Size(width, height), null)
+        } else if (item.isVideo) {
             MediaMetadataRetriever().let { retriever ->
                 try {
                     retriever.setDataSource(this, item.uri)
-                    if (Build.VERSION.SDK_INT >= 27) retriever.getScaledFrameAtTime(0, MediaMetadataRetriever.OPTION_CLOSEST_SYNC, width, height)
-                    else retriever.getFrameAtTime(0)
-                } finally { retriever.release() }
+                    if (Build.VERSION.SDK_INT >= 27) {
+                        retriever.getScaledFrameAtTime(
+                            0L, MediaMetadataRetriever.OPTION_CLOSEST_SYNC, width, height
+                        )
+                    } else {
+                        val source = retriever.getFrameAtTime(0L, MediaMetadataRetriever.OPTION_CLOSEST_SYNC)
+                            ?: return@let null
+                        val scale = minOf(1f, maxOf(width, height).toFloat() / maxOf(source.width, source.height))
+                        val scaled = Bitmap.createScaledBitmap(
+                            source,
+                            (source.width * scale).toInt().coerceAtLeast(1),
+                            (source.height * scale).toInt().coerceAtLeast(1),
+                            true
+                        )
+                        if (scaled !== source) source.recycle()
+                        scaled
+                    }
+                } finally {
+                    retriever.release()
+                }
             }
-        } else contentResolver.openInputStream(item.uri)?.use {
-            BitmapFactory.decodeStream(it, null, BitmapFactory.Options().apply { inSampleSize = if (boosterEnabled) 8 else 4 })
+        } else {
+            val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+            contentResolver.openInputStream(item.uri)?.use {
+                BitmapFactory.decodeStream(it, null, bounds)
+            }
+            if (bounds.outWidth <= 0 || bounds.outHeight <= 0) {
+                null
+            } else {
+                val sample = BitmapDecodeSizing.inSampleSize(
+                    bounds.outWidth, bounds.outHeight, maxOf(width, height).coerceAtLeast(1)
+                )
+                val options = BitmapFactory.Options().apply { inSampleSize = sample }
+                contentResolver.openInputStream(item.uri)?.use {
+                    BitmapFactory.decodeStream(it, null, options)
+                }
+            }
         }
     }.getOrNull()
 
