@@ -431,6 +431,11 @@ class EditorActivity : Activity() {
     private val toolSettings = JSONObject()
     private var selectedEasing = "Linear"
     private val frames = mutableListOf<Frame>()
+    private var keyframePreviewCacheClipId: String? = null
+    private var keyframePreviewCacheTimelineStartMs = Long.MIN_VALUE
+    private var keyframePreviewCacheFrameCount = -1
+    private var keyframePreviewCacheFrames: List<Frame> = emptyList()
+    private var keyframePreviewCachePoints: List<KeyframeInterpolator.Point> = emptyList()
     private val undo = ArrayDeque<State>()
     private val redo = ArrayDeque<State>()
     private var undoButton: Button? = null
@@ -5145,13 +5150,37 @@ class EditorActivity : Activity() {
     private fun findButtonByText(value:String):Button? { fun walk(v:View):Button? { if(v is Button && v.text.toString().contains(value,true)) return v; if(v is ViewGroup) for(i in 0 until v.childCount) walk(v.getChildAt(i))?.let{return it}; return null };return walk(root) }
     private fun currentKeyframeClipId(): String = previewClipIds.getOrNull(currentPreviewIndex).orEmpty()
 
-    private fun framesForCurrentClip(): List<Frame> {
+    private fun invalidateKeyframePreviewCache() {
+        keyframePreviewCacheClipId = null
+        keyframePreviewCacheTimelineStartMs = Long.MIN_VALUE
+        keyframePreviewCacheFrameCount = -1
+        keyframePreviewCacheFrames = emptyList()
+        keyframePreviewCachePoints = emptyList()
+    }
+
+    private fun refreshKeyframePreviewCacheIfNeeded() {
         val clipId = currentKeyframeClipId()
+        if (keyframePreviewCacheClipId == clipId &&
+            keyframePreviewCacheTimelineStartMs == currentClipTimelineStartMs &&
+            keyframePreviewCacheFrameCount == frames.size
+        ) return
         val legacy = frames.filter { it.clipId.isBlank() }
         val scoped = if (clipId.isBlank()) emptyList() else frames
             .filter { it.clipId == clipId }
             .map { it.copy(time = currentClipTimelineStartMs + it.time) }
-        return legacy + scoped
+        val visibleFrames = legacy + scoped
+        keyframePreviewCacheClipId = clipId
+        keyframePreviewCacheTimelineStartMs = currentClipTimelineStartMs
+        keyframePreviewCacheFrameCount = frames.size
+        keyframePreviewCacheFrames = visibleFrames
+        keyframePreviewCachePoints = visibleFrames.map { frame ->
+            KeyframeInterpolator.Point(frame.time, frame.zoom, frame.x, frame.y, frame.rotation, frame.opacity, frame.easing)
+        }
+    }
+
+    private fun framesForCurrentClip(): List<Frame> {
+        refreshKeyframePreviewCacheIfNeeded()
+        return keyframePreviewCacheFrames
     }
 
     private fun runAutoKeyframe() {
@@ -5264,6 +5293,7 @@ class EditorActivity : Activity() {
                     }
                 }
                 frames.sortBy { it.time }
+                invalidateKeyframePreviewCache()
                 saveDraft()
                 val properties = result.properties.joinToString { it.name.lowercase().replaceFirstChar(Char::uppercase) }
                 announce("Auto Keyframe applied to selected clip. Properties: $properties. Added $added keyframes. Manual keyframes preserved.")
@@ -5278,7 +5308,7 @@ class EditorActivity : Activity() {
         val localTime = (playhead - currentClipTimelineStartMs).coerceAtLeast(0L)
         val index=frames.indexOfFirst{it.time==localTime && it.clipId==clipId}
         if(index>=0) frames.removeAt(index) else frames.add(Frame(localTime,scale,xPos,yPos,rotation,opacity,selectedEasing,clipId,"manual"))
-        frames.sortBy{it.time};saveDraft();announce(if(index>=0)"Keyframe removed" else "Keyframe added");refreshSheet()
+        frames.sortBy{it.time};invalidateKeyframePreviewCache();saveDraft();announce(if(index>=0)"Keyframe removed" else "Keyframe added");refreshSheet()
     }
     private fun seekFrame(direction:Int){
         val scopedFrames = framesForCurrentClip()
@@ -5292,6 +5322,7 @@ class EditorActivity : Activity() {
         val localTime = (playhead - currentClipTimelineStartMs).coerceAtLeast(0L)
         val i=frames.indexOfFirst{it.time==localTime && it.clipId==currentKeyframeClipId()}
         if(i>=0) frames[i]=frames[i].copy(easing=e)
+        invalidateKeyframePreviewCache()
         saveDraft();announce("$e interpolation selected")
     }
     private fun move(delta:Long){
@@ -6276,13 +6307,9 @@ class EditorActivity : Activity() {
     }
 
     private fun applyInterpolatedTransform() {
-        val scopedFrames = framesForCurrentClip()
+        refreshKeyframePreviewCacheIfNeeded()
         val interpolated = KeyframeInterpolator.at(
-            scopedFrames.map { frame ->
-                KeyframeInterpolator.Point(
-                    frame.time, frame.zoom, frame.x, frame.y, frame.rotation, frame.opacity, frame.easing
-                )
-            },
+            keyframePreviewCachePoints,
             playhead
         ) ?: run {
             applyTransform()
@@ -6455,7 +6482,7 @@ class EditorActivity : Activity() {
                 }
                 toolSettings.put("ratio.auto_reframe_all", true)
                 toolSettings.put("edit.center_reframe", false)
-                scale = 100; xPos = 0; yPos = 0; rotation = 0; frames.clear()
+                scale = 100; xPos = 0; yPos = 0; rotation = 0; frames.clear(); invalidateKeyframePreviewCache()
                 applyTransform()
                 saveDraft()
                 val detected = results.count { it.second.detectedSubject }
@@ -6519,7 +6546,7 @@ class EditorActivity : Activity() {
         redoButton?.apply { isEnabled=redo.isNotEmpty(); alpha=if(isEnabled)1f else 0.38f; contentDescription=if(isEnabled)"Redo edit" else "Redo unavailable. No edits to redo" }
     }
     private fun saveSnapshot(){undo.addLast(state());if(undo.size>40)undo.removeFirst();redo.clear();updateHistoryButtons()}
-    private fun restore(s:State){previewMediaUris=s.mediaUris.map { Uri.parse(it) };previewClipIds.clear();previewClipIds.addAll(ClipInstanceIdentity.restoreIds(s.mediaUris,s.clipIds,s.mediaUris));savedMediaOrder=previewMediaUris.map{it.toString()};currentPreviewIndex=s.selectedClipIndex.coerceIn(0,(previewMediaUris.size-1).coerceAtLeast(0));scale=s.zoom;xPos=s.x;yPos=s.y;rotation=s.rotation;opacity=s.opacity;playhead=s.time;selectedEasing=s.easing;frames.clear();frames.addAll(s.frames);trimStartMs=s.trimStart;trimEndMs=s.trimEnd;playbackSpeed=s.speed;audioVolume=s.volume;audioMuted=s.muted;audioUri=s.audio;voiceUri=s.voice;audioStartMs=s.audioStartMs;voiceStartMs=s.voiceStartMs;exportResolution=s.resolution;voiceVolume=s.voiceVol;audioUri?.let { prepareAudioTrack(Uri.parse(it), false) } ?: run { audioPlayer?.release();audioPlayer=null };voiceUri?.let { prepareAudioTrack(Uri.parse(it), true) } ?: run { voicePlayer?.release();voicePlayer=null };overlayUri=s.overlay;textOverlay=s.text;textSizeSp=s.textSize;aspectRatio=s.ratio;filterPreset=s.filter;fxPreset=s.fx;brightness=s.brightness;contrast=s.contrast;saturation=s.saturation;splitMarkers.clear();splitMarkers.addAll(s.splits);clipTrims.clear();clipTrims.putAll(s.clipTrims);clipSplits.clear();s.clipSplits.forEach { (key, value) -> clipSplits[key] = value.toMutableList() };toolSettings.keys().asSequence().toList().forEach { toolSettings.remove(it) };runCatching { val restored=JSONObject(s.settingsJson);restored.keys().forEach { key -> toolSettings.put(key,restored.get(key)) } };if(previewMediaUris.isNotEmpty()){currentClipTimelineStartMs=(0 until currentPreviewIndex).sumOf{clipDurationMs(it)};displayPreviewMedia(currentPreviewIndex,false)};saveDraft();render()}
+    private fun restore(s:State){previewMediaUris=s.mediaUris.map { Uri.parse(it) };previewClipIds.clear();previewClipIds.addAll(ClipInstanceIdentity.restoreIds(s.mediaUris,s.clipIds,s.mediaUris));savedMediaOrder=previewMediaUris.map{it.toString()};currentPreviewIndex=s.selectedClipIndex.coerceIn(0,(previewMediaUris.size-1).coerceAtLeast(0));scale=s.zoom;xPos=s.x;yPos=s.y;rotation=s.rotation;opacity=s.opacity;playhead=s.time;selectedEasing=s.easing;frames.clear();frames.addAll(s.frames);invalidateKeyframePreviewCache();trimStartMs=s.trimStart;trimEndMs=s.trimEnd;playbackSpeed=s.speed;audioVolume=s.volume;audioMuted=s.muted;audioUri=s.audio;voiceUri=s.voice;audioStartMs=s.audioStartMs;voiceStartMs=s.voiceStartMs;exportResolution=s.resolution;voiceVolume=s.voiceVol;audioUri?.let { prepareAudioTrack(Uri.parse(it), false) } ?: run { audioPlayer?.release();audioPlayer=null };voiceUri?.let { prepareAudioTrack(Uri.parse(it), true) } ?: run { voicePlayer?.release();voicePlayer=null };overlayUri=s.overlay;textOverlay=s.text;textSizeSp=s.textSize;aspectRatio=s.ratio;filterPreset=s.filter;fxPreset=s.fx;brightness=s.brightness;contrast=s.contrast;saturation=s.saturation;splitMarkers.clear();splitMarkers.addAll(s.splits);clipTrims.clear();clipTrims.putAll(s.clipTrims);clipSplits.clear();s.clipSplits.forEach { (key, value) -> clipSplits[key] = value.toMutableList() };toolSettings.keys().asSequence().toList().forEach { toolSettings.remove(it) };runCatching { val restored=JSONObject(s.settingsJson);restored.keys().forEach { key -> toolSettings.put(key,restored.get(key)) } };if(previewMediaUris.isNotEmpty()){currentClipTimelineStartMs=(0 until currentPreviewIndex).sumOf{clipDurationMs(it)};displayPreviewMedia(currentPreviewIndex,false)};saveDraft();render()}
     private fun undoEdit(){if(undo.isNotEmpty()){redo.addLast(state());restore(undo.removeLast())};updateHistoryButtons()}
     private fun redoEdit(){if(redo.isNotEmpty()){undo.addLast(state());restore(redo.removeLast())};updateHistoryButtons()}
     private fun projectJson():JSONObject{
@@ -6554,7 +6581,7 @@ class EditorActivity : Activity() {
         runCatching { restoreProjectJson(JSONObject(p.getString("projectJson","{}"))) }
         audioUri?.let { prepareAudioTrack(Uri.parse(it), false) }
         voiceUri?.let { prepareAudioTrack(Uri.parse(it), true) }
-        if (frames.isEmpty()) runCatching{val a=JSONArray(p.getString("keyframes","[]"));for(i in 0 until a.length()){val o=a.getJSONObject(i);frames.add(Frame(o.getLong("timeMs"),o.getInt("scale"),o.getInt("posX"),o.getInt("posY"),o.getInt("rotation"),o.getInt("opacity"),o.optString("easing","Linear"),o.optString("clipId",""),o.optString("origin","manual")))}}
+        if (frames.isEmpty()) runCatching{val a=JSONArray(p.getString("keyframes","[]"));for(i in 0 until a.length()){val o=a.getJSONObject(i);frames.add(Frame(o.getLong("timeMs"),o.getInt("scale"),o.getInt("posX"),o.getInt("posY"),o.getInt("rotation"),o.getInt("opacity"),o.optString("easing","Linear"),o.optString("clipId",""),o.optString("origin","manual")))};invalidateKeyframePreviewCache()}
     }
     private fun restoreProjectJson(project: JSONObject) {
         if (project.optInt("schemaVersion", 0) == 0) return
@@ -6572,6 +6599,7 @@ class EditorActivity : Activity() {
         project.optJSONArray("splitMarkers")?.let { a -> for (i in 0 until a.length()) splitMarkers.add(a.optLong(i)) }
         frames.clear()
         project.optJSONArray("keyframes")?.let { a -> for (i in 0 until a.length()) { val o=a.getJSONObject(i); frames.add(Frame(o.optLong("timeMs"),o.optInt("zoom",o.optInt("scale",100)),o.optInt("x"),o.optInt("y"),o.optInt("rotation"),o.optInt("opacity",100),o.optString("easing","Linear"),o.optString("clipId",""),o.optString("origin","manual"))) } }
+        invalidateKeyframePreviewCache()
         clipTrims.clear()
         project.optJSONObject("clipTrims")?.let { o -> val keys=o.keys(); while(keys.hasNext()){val key=keys.next();val v=o.getJSONObject(key);clipTrims[key]=ClipTrim(v.optInt("startMs",v.optInt("start")),v.optInt("endMs",v.optInt("end")))} }
         clipSplits.clear()
