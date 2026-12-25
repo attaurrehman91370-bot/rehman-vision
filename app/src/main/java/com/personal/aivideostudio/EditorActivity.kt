@@ -1926,7 +1926,7 @@ class EditorActivity : Activity() {
             "Purple"->target.setBackgroundColor(0xff4c1d95.toInt())
             "Gray"->target.setBackgroundColor(0xff52525b.toInt())
             "Green"->target.setBackgroundColor(0xff14532d.toInt())
-            "Custom Image"->{val raw=toolSettings.optString("ratio.custom_background","");if(raw.isNotBlank()){val bitmap=runCatching{contentResolver.openInputStream(Uri.parse(raw))?.use{android.graphics.BitmapFactory.decodeStream(it)}}.getOrNull();if(bitmap!=null)target.background=android.graphics.drawable.BitmapDrawable(resources,bitmap)}}
+            "Custom Image"->{val raw=toolSettings.optString("ratio.custom_background","");if(raw.isNotBlank()){val bitmap=runCatching{decodeBitmapBounded(Uri.parse(raw),1280)}.getOrNull();if(bitmap!=null)target.background=android.graphics.drawable.BitmapDrawable(resources,bitmap)}}
             else->target.setBackgroundColor(Color.BLACK)
         }
     }
@@ -5827,11 +5827,7 @@ class EditorActivity : Activity() {
         } else if (type.startsWith("image/")) {
             releaseExoPreviewPlayer()
             releaseClipAudioEffects()
-            val bitmap = runCatching {
-                contentResolver.openInputStream(uri)?.use { stream ->
-                    android.graphics.BitmapFactory.decodeStream(stream, null, android.graphics.BitmapFactory.Options().apply { inSampleSize = 4 })
-                }
-            }.getOrNull() ?: return false
+            val bitmap = runCatching { decodeBitmapBounded(uri, 1280) }.getOrNull() ?: return false
             imagePreviewView = ImageView(this).apply {
                 setImageBitmap(bitmap)
                 scaleType = ImageView.ScaleType.FIT_CENTER
@@ -5957,11 +5953,7 @@ class EditorActivity : Activity() {
         val target = canvasContainer ?: preview
         if (nextType.startsWith("image/")) {
             previewOverlapLoadGuard.begin()
-            val bitmap = runCatching {
-                contentResolver.openInputStream(nextUri)?.use { stream ->
-                    BitmapFactory.decodeStream(stream, null, BitmapFactory.Options().apply { inSampleSize = 4 })
-                }
-            }.getOrNull() ?: run {
+            val bitmap = runCatching { decodeBitmapBounded(nextUri, 1280) }.getOrNull() ?: run {
                 previewOverlapFallbacks.markSequentialFallback(clipBoundaryKey)
                 return
             }
