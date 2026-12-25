@@ -623,8 +623,7 @@ class EditorActivity : Activity() {
                         }
                         cell.addView(clipCell, FrameLayout.LayoutParams(-1, -1))
                         if (clipIndex < previewMediaUris.lastIndex) {
-                            View(this@EditorActivity).apply {
-                                setBackgroundColor(0xffffc857.toInt())
+                            FrameLayout(this@EditorActivity).apply {
                                 contentDescription = "Transition after clip ${clipIndex + 1}"
                                 isClickable = true
                                 isFocusable = true
@@ -635,11 +634,15 @@ class EditorActivity : Activity() {
                                     saveDraft()
                                     openTool("Transition")
                                 }
+                                addView(View(this@EditorActivity).apply {
+                                    setBackgroundColor(0xffffc857.toInt())
+                                }, FrameLayout.LayoutParams(dp(5), -1, Gravity.END))
                             }.also { marker ->
-                                cell.addView(marker, FrameLayout.LayoutParams(dp(5), -1, Gravity.END))
+                                // Keep the visible marker slim while providing a usable TalkBack/touch target.
+                                cell.addView(marker, FrameLayout.LayoutParams(dp(48), -1, Gravity.END))
                             }
                         }
-                        clipButtons.addView(cell, LinearLayout.LayoutParams(dp(78), dp(36)))
+                        clipButtons.addView(cell, LinearLayout.LayoutParams(dp(78), dp(44)))
                     }
                 }
                 appendClipBatch()
@@ -649,7 +652,7 @@ class EditorActivity : Activity() {
                         scrollX + horizontal.width >= clipButtons.width - dp(240)
                     ) appendClipBatch()
                 }
-                row.addView(clipScroll, LinearLayout.LayoutParams(0, dp(36), 1f))
+                row.addView(clipScroll, LinearLayout.LayoutParams(0, dp(44), 1f))
             } else if (i == 4 || i == 5) {
                 val rawAudio = if (i == 4) audioUri else voiceUri
                 val trackStart = if (i == 4) audioStartMs else voiceStartMs
@@ -679,13 +682,13 @@ class EditorActivity : Activity() {
                                 else runCatching { voicePlayer?.seekTo(segmentStart.coerceAtMost(Int.MAX_VALUE.toLong()).toInt()) }
                                 applyAudioEnvelope(); render(); announce("Audio segment ${segmentIndex + 1} selected.")
                             }
-                            segmentRow.addView(this, LinearLayout.LayoutParams(dp(84), dp(34)))
+                            segmentRow.addView(this, LinearLayout.LayoutParams(dp(84), dp(40)))
                         }
                         if (segmentIndex < boundaries.size - 2) {
-                            segmentRow.addView(View(this@EditorActivity).apply { setBackgroundColor(0xff15151a.toInt()) }, lp(dp(1), dp(34)))
+                            segmentRow.addView(View(this@EditorActivity).apply { setBackgroundColor(0xff15151a.toInt()) }, lp(dp(1), dp(40)))
                         }
                     }
-                    row.addView(HorizontalScrollView(this@EditorActivity).apply { isHorizontalScrollBarEnabled=false; addView(segmentRow) },LinearLayout.LayoutParams(0,dp(36),1f))
+                    row.addView(HorizontalScrollView(this@EditorActivity).apply { isHorizontalScrollBarEnabled=false; addView(segmentRow) },LinearLayout.LayoutParams(0,dp(40),1f))
                 } else {
                     val targetTool = "Audio"
                     row.addView(button(clipTitle, "$name timeline track. $clipTitle") { audioTargetTrack = if (i == 4) "Music" else "SFX/Voiceover"; openTool(targetTool) }, lp(dp(220), dp(34)))
