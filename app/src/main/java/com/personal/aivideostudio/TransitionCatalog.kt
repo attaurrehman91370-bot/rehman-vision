@@ -235,7 +235,11 @@ internal object TransitionCatalog {
 
     /** Selects a catalog entry from bounded visual-change evidence; no-analysis uses Fade. */
     fun recommend(metrics: AutoTransitionSuggestion.VisualMetrics?, categoryId: String = "all"): Definition {
-        if (metrics == null) return legacy("Fade")!!
+        if (metrics == null) {
+            if (categoryId == "all") return legacy("Fade")!!
+            val family = families.firstOrNull { it.categoryId == categoryId } ?: return legacy("Fade")!!
+            return all.first { it.familyId == family.id && it.variant == 7 }
+        }
         val luma = metrics.luminanceDifference.takeIf { it.isFinite() }?.coerceIn(0f, 1f) ?: 0f
         val color = metrics.colorDifference.takeIf { it.isFinite() }?.coerceIn(0f, 1f) ?: 0f
         val horizontal = metrics.horizontalChange.takeIf { it.isFinite() }?.coerceIn(0f, 1f) ?: 0f

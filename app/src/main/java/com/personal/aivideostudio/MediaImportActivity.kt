@@ -332,12 +332,12 @@ class MediaImportActivity : ComponentActivity() {
                 scaleType = ImageView.ScaleType.CENTER_CROP
                 contentDescription = item.name
                 val key = item.uri.toString()
-                tag = key
                 val cached = thumbnailCache.get(key)
                 setImageDrawable(android.graphics.drawable.ColorDrawable(0xff24242b.toInt()))
                 if (cached != null) {
                     setImageBitmap(cached)
                 } else if (pendingThumbnailKeys.add(key)) {
+                    tag = key
                     thumbnailExecutor.execute {
                         val bitmap = loadThumbnail(item)
                         pendingThumbnailKeys.remove(key)

@@ -27,6 +27,23 @@ class TransitionCatalogTest {
         assertTrue(TransitionCatalog.search("not-a-transition").isEmpty())
     }
 
+    @Test fun autoRecommendationAlwaysRespectsSelectedCategory() {
+        val metrics = AutoTransitionSuggestion.VisualMetrics(
+            luminanceDifference = 0.55f,
+            colorDifference = 0.62f,
+            horizontalChange = 0.4f,
+            verticalChange = 0.1f,
+            centerChange = 0.3f,
+            edgeChange = 0.1f
+        )
+        TransitionCatalog.categories.forEach { category ->
+            val analyzed = TransitionCatalog.recommend(metrics, category.id)
+            val fallback = TransitionCatalog.recommend(null, category.id)
+            assertEquals(category.id, analyzed.categoryId)
+            assertEquals(category.id, fallback.categoryId)
+        }
+    }
+
     @Test fun everyFlashCatalogProfileResolvesToFlashFamily() {
         val flashProfiles = TransitionCatalog.search("Flash")
         assertEquals(20, flashProfiles.size)
