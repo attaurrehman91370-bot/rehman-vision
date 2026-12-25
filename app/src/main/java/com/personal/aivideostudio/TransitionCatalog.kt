@@ -234,7 +234,7 @@ internal object TransitionCatalog {
     }
 
     /** Selects a catalog entry from bounded visual-change evidence; no-analysis uses Fade. */
-    fun recommend(metrics: AutoTransitionSuggestion.VisualMetrics?): Definition {
+    fun recommend(metrics: AutoTransitionSuggestion.VisualMetrics?, categoryId: String = "all"): Definition {
         if (metrics == null) return legacy("Fade")!!
         val luma = metrics.luminanceDifference.takeIf { it.isFinite() }?.coerceIn(0f, 1f) ?: 0f
         val color = metrics.colorDifference.takeIf { it.isFinite() }?.coerceIn(0f, 1f) ?: 0f
@@ -242,7 +242,7 @@ internal object TransitionCatalog {
         val vertical = metrics.verticalChange.takeIf { it.isFinite() }?.coerceIn(0f, 1f) ?: 0f
         val center = metrics.centerChange.takeIf { it.isFinite() }?.coerceIn(0f, 1f) ?: 0f
         val edge = metrics.edgeChange.takeIf { it.isFinite() }?.coerceIn(0f, 1f) ?: 0f
-        val family = when {
+        val recommendedFamily = when {
             luma > 0.38f && color > 0.42f -> "flash"
             luma > 0.38f -> "fade"
             maxOf(horizontal, vertical) > 0.24f && maxOf(horizontal, vertical) > minOf(horizontal, vertical) * 1.45f ->
@@ -250,6 +250,16 @@ internal object TransitionCatalog {
             center > 0.24f && edge > 0.12f && center > edge * 1.5f -> "cross_zoom"
             luma > 0.2f || color > 0.25f -> "dissolve"
             else -> "fade"
+        }
+        val family = if (categoryId == "all" || families.any { it.id == recommendedFamily && it.categoryId == categoryId }) {
+            recommendedFamily
+        } else when (categoryId) {
+            "blend" -> if (luma > 0.38f) "flash" else if (center > edge) "cross_zoom" else "dissolve"
+            "zoom" -> if (center >= edge) "zoom_in" else "zoom_out"
+            "directional" -> if (horizontal >= vertical) "slide_left" else "slide_up"
+            "push" -> if (horizontal >= vertical) "push_left" else "push_up"
+            "motion" -> if (horizontal > vertical) "drift_left" else if (center > edge) "pulse" else "bounce"
+            else -> recommendedFamily
         }
         val evidence = (luma + color + horizontal + vertical + center + edge) / 6f
         val variant = (7 + (evidence * 12f).toInt()).coerceIn(1, 20)

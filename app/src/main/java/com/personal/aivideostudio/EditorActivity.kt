@@ -250,6 +250,7 @@ class EditorActivity : Activity() {
     private var activeDenoiseOutput: File? = null
     private var activeAutoMotion = false
     private var activeAutoTransitions = false
+    private var autoTransitionCategory = "all"
     private var autoReframeThread: Thread? = null
     private var autoKeyframeThread: Thread? = null
     private var autoReframeDialog: ProgressDialog? = null
@@ -585,7 +586,7 @@ class EditorActivity : Activity() {
                     clipButtons.addView(group, LinearLayout.LayoutParams(dp(78), dp(36)))
                     if (clipIndex < previewMediaUris.lastIndex) {
                         clipButtons.addView(button("◇", "Transition after clip " + (clipIndex + 1)) {
-                            saveSnapshot(); toolSettings.put("fx.transition_clip", clipIndex); saveDraft(); openTool("FX")
+                            saveSnapshot(); toolSettings.put("fx.transition_clip", clipIndex); saveDraft(); openTool("Transition")
                         }.apply { minWidth = dp(18); minHeight = dp(24); setPadding(0, 0, 0, 0); textSize = 9f }, lp(dp(20), dp(28)))
                     }
                 }
@@ -676,9 +677,10 @@ class EditorActivity : Activity() {
             gravity = Gravity.CENTER_VERTICAL
             clipChildren = false
             clipToPadding = false
-            listOf("Edit","Audio","Text","Overlay","FX","Filter","Ratio").forEach { name ->
+            listOf("Edit","Transition","Audio","Text","Overlay","FX","Filter","Ratio").forEach { name ->
                 val glyph = when (name) {
                     "Edit" -> "✎"
+                    "Transition" -> "⇄"
                     "Audio" -> "♫"
                     "Text" -> "T"
                     "Overlay" -> "▧"
@@ -691,6 +693,7 @@ class EditorActivity : Activity() {
                         "Split" -> { splitTargetAudio = false; openTool("Split") }
                         "Keyframe ◇" -> openSheet()
                         "Audio" -> { audioTargetTrack = "Music"; openTool("Audio") }
+                        "Transition" -> openTool("Transition")
                         else -> openTool(name)
                     }
                 }.apply {
@@ -739,7 +742,6 @@ class EditorActivity : Activity() {
                     "☼\nAdjust" to "Adjust",
                     "◉\nSpeed" to "Speed",
                     "◇\nAnimation" to "Animation",
-                    "⇄\nAuto Transition" to "Auto Transitions",
                     "✦\nAI Background Removal" to "Overlay",
                 )
                 editTools.chunked(3).forEach { group ->
@@ -858,7 +860,7 @@ class EditorActivity : Activity() {
                 }, lp(-1,dp(42)))
                 panel.addView(label("Trim is saved separately for each selected clip and applied during export.",11,Color.LTGRAY))
             }
-            "Auto Transitions" -> { addAutoTransitionControls(panel) }
+            "Transition", "Auto Transitions" -> { addAutoTransitionControls(panel) }
             "Auto Motion" -> { addAutoMotionControls(panel) }
             "Animation" -> { }
             "Transform" -> { }
@@ -1849,12 +1851,34 @@ class EditorActivity : Activity() {
     }
 
     private fun addAutoTransitionControls(panel: LinearLayout) {
-        panel.addView(label("400 rendered transition profiles in 5 categories. Search or browse by category. Auto selection uses low-resolution visual-change analysis, not semantic scene detection.", 11, Color.LTGRAY), lp(-1, dp(58)))
-        panel.addView(button("Analyze & Apply Clip Transitions", "Compare the ending and starting frames of adjacent clips and choose transitions") {
-            analyzeAndApplyAutoTransitions(false)
-        }, lp(-1, dp(48)))
-        panel.addView(button("Regenerate Auto Transitions", "Reanalyze clip and split boundaries while preserving manual choices") {
-            analyzeAndApplyAutoTransitions(true)
+        panel.addView(label("Choose a category, or leave All selected to use suitable transitions from every category.", 11, Color.LTGRAY), lp(-1, dp(42)))
+        val categoryScroll = HorizontalScrollView(this).apply { isHorizontalScrollBarEnabled = false }
+        val categoryRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+        (listOf(TransitionCatalog.Category("all", "All")) + TransitionCatalog.categories).forEach { category ->
+            categoryRow.addView(button(
+                if (autoTransitionCategory == category.id) "✓ ${category.title}" else category.title,
+                "Select ${category.title} for automatic transitions"
+            ) {
+                autoTransitionCategory = category.id
+                openTool("Transition")
+            }, LinearLayout.LayoutParams(-2, dp(44)).apply { setMargins(dp(3), 0, dp(3), 0) })
+        }
+        categoryScroll.addView(categoryRow)
+        panel.addView(categoryScroll, lp(-1, dp(50)))
+        panel.addView(button("Auto Transition", "Automatically analyze and apply suitable transitions at every clip and split boundary") {
+            if (autoTransitionCategory == "all") {
+                AlertDialog.Builder(this)
+                    .setTitle("Auto Transition")
+                    .setMessage("Apply suitable transitions from all categories to every eligible clip and split boundary?")
+                    .setNegativeButton("Cancel", null)
+                    .setPositiveButton("OK") { _, _ -> analyzeAndApplyAutoTransitions(false, "all") }
+                    .show()
+            } else {
+                analyzeAndApplyAutoTransitions(false, autoTransitionCategory)
+            }
+        }, lp(-1, dp(52)))
+        panel.addView(button("Regenerate Auto Transitions", "Reanalyze boundaries while preserving manual choices") {
+            analyzeAndApplyAutoTransitions(true, autoTransitionCategory)
         }, lp(-1, dp(46)))
         panel.addView(numericStepper("Default Auto Transition Duration", "edit.auto_transition_duration", 250, 50, 3000, "ms", listOf(100, 200, 250, 500)))
         val transitions = toolSettings.optJSONObject("edit.auto_transitions") ?: JSONObject()
@@ -2074,7 +2098,7 @@ class EditorActivity : Activity() {
         )
     }
 
-    private fun analyzeAndApplyAutoTransitions(regenerate: Boolean) {
+    private fun analyzeAndApplyAutoTransitions(regenerate: Boolean, categoryId: String = "all") {
         if (!hasMemoryHeadroom("Auto Transitions")) return
         if (!HeavyProcessingPolicy.mayStartAnotherOperation(
                 activeAutoTransitions, activeAutoMotion, activeTransformer != null, activeDenoiseTransformer != null,
@@ -2159,13 +2183,14 @@ class EditorActivity : Activity() {
                             null
                         }
                         val metric = transitionFrameDifference(left, right)
-                        val suggestion = metric?.let { AutoTransitionSuggestion.suggest(it) } ?: "Fade"
+                        val suggestion = metric?.let { AutoTransitionSuggestion.suggest(it, categoryId) } ?: TransitionCatalog.recommend(null, categoryId).name
                         val result = JSONObject()
                             .put("name", suggestion)
                             // Duration is reconciled on the UI thread at commit time so changes
                             // made while analysis is running are not overwritten by this snapshot.
                             .put("durationMs", durationMs)
                             .put("source", "auto")
+                            .put("categoryId", categoryId)
                             .put("analysisAvailable", metric != null)
                         metric?.let {
                             result.put("luminanceDifference", it.luminanceDifference.toDouble())
@@ -2227,7 +2252,7 @@ class EditorActivity : Activity() {
                     toolSettings.put("edit.auto_transitions", generated)
                     saveDraft()
                     announce("Auto Transitions complete. ${tasks.size} clip and split boundaries processed. Manual choices and duration settings were preserved.")
-                    openTool("Auto Transitions")
+                    openTool("Transition")
                 }
             } catch (error: Exception) {
                 runOnUiThread {
@@ -2691,7 +2716,7 @@ class EditorActivity : Activity() {
             "Reverse"->toolSettings.remove("edit.reverse_clip")
             "Crop"->toolSettings.remove("edit.crop")
             "Center Reframe"->toolSettings.put("edit.center_reframe",false)
-            "Auto Transitions"->{toolSettings.remove("edit.auto_transitions");toolSettings.remove("edit.auto_transition_duration")}
+            "Transition", "Auto Transitions"->{toolSettings.remove("edit.auto_transitions");toolSettings.remove("edit.auto_transition_duration")}
             "Auto Motion"->{toolSettings.remove("edit.auto_motion_segments");toolSettings.remove("edit.auto_motion_style");toolSettings.remove("edit.auto_motion_effect");toolSettings.remove("edit.auto_motion_category");toolSettings.remove("edit.auto_motion_target");toolSettings.remove("edit.auto_motion_intensity")}
             "Split"->{if(splitTargetAudio){val raw=if(audioTargetTrack=="SFX/Voiceover")voiceUri else audioUri;raw?.let{clipSplits.remove("audio:"+it)}}else{if(currentPreviewIndex in previewMediaUris.indices)clipSplits.remove(clipStateKey(currentPreviewIndex));splitMarkers.clear()}}
             "Audio"->{audioVolume=1f;voiceVolume=1f;audioMuted=false;applyTrackVolumes();audioPlayer?.let{applyRealtimeAudioEffects(it,false)};voicePlayer?.let{applyRealtimeAudioEffects(it,true)}}
