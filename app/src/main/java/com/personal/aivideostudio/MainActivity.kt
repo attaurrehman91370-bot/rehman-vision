@@ -906,6 +906,23 @@ class MainActivity : ComponentActivity() {
         page.addView(settingsToggle("Update notifications", "notifications.updates", true))
         page.addView(settingsSection("Privacy"))
         page.addView(label("Projects and editing drafts are stored locally on this device. Media access is requested only when you import or select media.", 13f, themeSecondaryText(), false))
+        page.addView(settingsSection("Diagnostics"))
+        page.addView(label("Crash reports stay on this device unless you choose to share them. Media filenames and content URIs are redacted.", 13f, themeSecondaryText(), false))
+        page.addView(settingsButton("Share Crash Report", "Share the latest app crash diagnostic report") {
+            val report = CrashDiagnostics.latestReport(this)
+            if (report == null) {
+                Toast.makeText(this, "No crash report is available yet", Toast.LENGTH_SHORT).show()
+            } else {
+                runCatching {
+                    val reportUri = FileProvider.getUriForFile(this, "$packageName.fileprovider", report)
+                    startActivity(Intent.createChooser(Intent(Intent.ACTION_SEND).apply {
+                        type = "text/plain"
+                        putExtra(Intent.EXTRA_STREAM, reportUri)
+                        addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                    }, "Share crash report"))
+                }.onFailure { Toast.makeText(this, "Could not share crash report", Toast.LENGTH_SHORT).show() }
+            }
+        }, LinearLayout.LayoutParams(MATCH, dp(48)).apply { topMargin = dp(6) })
         page.addView(settingsSection("About"))
         page.addView(label("Vision Craft Studio  ·  Version " + BuildConfig.VERSION_NAME, 13f, themeSecondaryText(), false))
         page.addView(settingsButton("Check for App Updates", "Check for a newer app version") { checkForAppUpdate() }, LinearLayout.LayoutParams(MATCH, dp(48)).apply { topMargin = dp(6) })
