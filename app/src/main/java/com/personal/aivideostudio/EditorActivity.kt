@@ -319,6 +319,7 @@ class EditorActivity : Activity() {
     private var savedMediaOrder: List<String> = emptyList()
     private var currentPreviewIndex = 0
     private var previewPlaying = false
+    private var lastPlaybackAudioSyncMs = 0L
     private var imagePreviewStartedAt = 0L
     private var imagePreviewBaseTime = 0L
     private var currentClipTimelineStartMs = 0L
@@ -385,8 +386,11 @@ class EditorActivity : Activity() {
             timelineScrubber?.progress = playhead.coerceAtMost(Int.MAX_VALUE.toLong()).toInt()
             applyInterpolatedTransform()
             applyFadeEffect()
-            applyTrackVolumes()
-            applyAudioEnvelope()
+            val audioSyncNow = android.os.SystemClock.elapsedRealtime()
+            if (audioSyncNow - lastPlaybackAudioSyncMs >= 180L) {
+                lastPlaybackAudioSyncMs = audioSyncNow
+                applyTrackVolumes()
+            }
             playbackHandler.postDelayed(this, 33L)
         }
     }
