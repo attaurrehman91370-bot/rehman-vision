@@ -115,7 +115,18 @@ class MediaImporter(
                     val targetHeight = (height * scale).toInt().coerceAtLeast(1)
                     return retriever.getScaledFrameAtTime(timeUs, MediaMetadataRetriever.OPTION_CLOSEST_SYNC, targetWidth, targetHeight)
                 }
-                return retriever.getFrameAtTime(timeUs, MediaMetadataRetriever.OPTION_CLOSEST_SYNC)
+                val frame = retriever.getFrameAtTime(timeUs, MediaMetadataRetriever.OPTION_CLOSEST_SYNC) ?: return null
+                val edge = maxOf(frame.width, frame.height)
+                if (edge <= MAX_VIDEO_FRAME_EDGE) return frame
+                val scale = MAX_VIDEO_FRAME_EDGE.toFloat() / edge
+                val scaled = Bitmap.createScaledBitmap(
+                    frame,
+                    (frame.width * scale).toInt().coerceAtLeast(1),
+                    (frame.height * scale).toInt().coerceAtLeast(1),
+                    true
+                )
+                if (scaled !== frame) frame.recycle()
+                return scaled
             }
             frameAt(1_000_000L) ?: frameAt(0L)
         } catch (e: Exception) {
