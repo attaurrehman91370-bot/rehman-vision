@@ -677,7 +677,16 @@ class EditorActivity : Activity() {
             clipChildren = false
             clipToPadding = false
             listOf("Edit","Audio","Text","Overlay","FX","Filter","Ratio").forEach { name ->
-                val item = button(name, "$name tool") {
+                val glyph = when (name) {
+                    "Edit" -> "✎"
+                    "Audio" -> "♫"
+                    "Text" -> "T"
+                    "Overlay" -> "▧"
+                    "FX" -> "✦"
+                    "Filter" -> "◈"
+                    else -> "▣"
+                }
+                val item = button("$glyph\n$name", "$name tool") {
                     when (name) {
                         "Split" -> { splitTargetAudio = false; openTool("Split") }
                         "Keyframe ◇" -> openSheet()
