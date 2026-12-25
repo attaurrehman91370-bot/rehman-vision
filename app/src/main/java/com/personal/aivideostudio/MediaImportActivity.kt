@@ -38,6 +38,7 @@ import java.util.Locale
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.concurrent.Executors
+import java.util.concurrent.Future
 import java.util.concurrent.ConcurrentHashMap
 import android.util.LruCache
 
@@ -56,6 +57,9 @@ class MediaImportActivity : ComponentActivity() {
     }
 
     private val allItems = mutableListOf<ImportMediaItem>()
+    private val mediaLoadExecutor = Executors.newSingleThreadExecutor()
+    private var mediaLoadTask: Future<*>? = null
+    private var mediaLoadGeneration = 0
     private val memoryManager by lazy(LazyThreadSafetyMode.NONE) {
         getSystemService(android.app.ActivityManager::class.java)
     }
@@ -201,8 +205,11 @@ class MediaImportActivity : ComponentActivity() {
     }
 
     private fun loadMedia() {
+        if (isFinishing || isDestroyed) return
+        mediaLoadTask?.cancel(true)
+        val generation = ++mediaLoadGeneration
         loadingBar.visibility = View.VISIBLE
-        Thread {
+        mediaLoadTask = mediaLoadExecutor.submit {
             val loaded = mutableListOf<ImportMediaItem>()
             var failure: String? = null
             try {
@@ -231,7 +238,7 @@ class MediaImportActivity : ComponentActivity() {
                     val durationCol = cursor.getColumnIndex(MediaStore.Video.VideoColumns.DURATION)
                     val typeCol = cursor.getColumnIndexOrThrow(MediaStore.Files.FileColumns.MEDIA_TYPE)
                     val mimeCol = cursor.getColumnIndex(MediaStore.MediaColumns.MIME_TYPE)
-                    while (cursor.moveToNext()) {
+                    while (!Thread.currentThread().isInterrupted && cursor.moveToNext()) {
                         val mediaType = cursor.getInt(typeCol)
                         val mimeType = if (mimeCol >= 0) cursor.getString(mimeCol).orEmpty() else ""
                         val isVideo = mediaType == MediaStore.Files.FileColumns.MEDIA_TYPE_VIDEO || mimeType.startsWith("video/", true)
@@ -245,10 +252,12 @@ class MediaImportActivity : ComponentActivity() {
                     }
                 }
             } catch (error: Exception) {
-                failure = error.message ?: "Could not read media library."
+                if (!Thread.currentThread().isInterrupted) failure = error.message ?: "Could not read media library."
             }
+            if (Thread.currentThread().isInterrupted) return@submit
             runOnUiThread {
-                if (isFinishing || isDestroyed) return@runOnUiThread
+                if (generation != mediaLoadGeneration || isFinishing || isDestroyed) return@runOnUiThread
+                mediaLoadTask = null
                 loadingBar.visibility = View.GONE
                 if (failure != null) {
                     android.app.AlertDialog.Builder(this).setTitle("Media loading failed").setMessage(failure).setPositiveButton("Retry") { _, _ -> loadMedia() }.setNegativeButton("Cancel", null).show()
@@ -259,7 +268,7 @@ class MediaImportActivity : ComponentActivity() {
                     refreshGrid()
                 }
             }
-        }.start()
+        }
     }
 
     private fun rebuildAlbums() {
@@ -408,12 +417,19 @@ class MediaImportActivity : ComponentActivity() {
 
     override fun onTrimMemory(level: Int) {
         super.onTrimMemory(level)
-        if (level >= android.content.ComponentCallbacks2.TRIM_MEMORY_RUNNING_LOW) thumbnailCache.evictAll()
+        if (level >= android.content.ComponentCallbacks2.TRIM_MEMORY_RUNNING_LOW && ::thumbnailCache.isInitialized()) {
+            thumbnailCache.evictAll()
+        }
     }
 
     override fun onDestroy() {
-        thumbnailExecutor.shutdownNow()
-        thumbnailCache.evictAll()
+        mediaLoadGeneration++
+        mediaLoadTask?.cancel(true)
+        mediaLoadTask = null
+        mediaLoadExecutor.shutdownNow()
+        pendingThumbnailKeys.clear()
+        if (::thumbnailExecutor.isInitialized()) thumbnailExecutor.shutdownNow()
+        if (::thumbnailCache.isInitialized()) thumbnailCache.evictAll()
         super.onDestroy()
     }
 
