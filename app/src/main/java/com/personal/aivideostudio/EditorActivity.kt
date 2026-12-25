@@ -380,6 +380,8 @@ class EditorActivity : Activity() {
     private var opacity = 100
     private var step = 1
     private var sheet: View? = null
+    private var editorFrameView: FrameLayout? = null
+    private var editorToolbarView: View? = null
     private var sheetTrigger: View? = null
     private var activeToolName: String = ""
     private var sheetTriggerLabel: String = ""
@@ -459,6 +461,23 @@ class EditorActivity : Activity() {
         root.addView(label("Vision Craft Studio", 11, Color.GRAY), lp(-1, dp(40)))
     }
 
+    private fun refreshEditorSheet() {
+        val frame = editorFrameView ?: run { render(); return }
+        editorToolbarView?.visibility = if (sheet == null) View.VISIBLE else View.GONE
+        if (frame.childCount > 1) frame.removeViewAt(1)
+        sheet?.let { dock ->
+            dock.importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_YES
+            dock.isFocusable = false
+            frame.addView(dock, FrameLayout.LayoutParams(-1, dp(240), Gravity.BOTTOM))
+            frame.post {
+                if (dock.parent === frame) {
+                    val height = (frame.height * 0.36f).toInt().coerceIn(dp(190), dp(280))
+                    dock.layoutParams = FrameLayout.LayoutParams(-1, height, Gravity.BOTTOM)
+                }
+            }
+        }
+    }
+
     private fun renderSettings() {
         root.gravity = Gravity.TOP
         root.addView(label("Settings", 22, Color.WHITE), lp(-1, dp(58)))
@@ -472,6 +491,7 @@ class EditorActivity : Activity() {
     private fun renderEditor() {
         root.gravity = Gravity.TOP
         val editorFrame = FrameLayout(this).apply { setBackgroundColor(Color.BLACK) }
+        editorFrameView = editorFrame
         val base = LinearLayout(this).apply { orientation=LinearLayout.VERTICAL; setBackgroundColor(Color.BLACK) }
         base.addView(topBar(), lp(-1, dp(46)))
         preview = FrameLayout(this).apply {
@@ -488,15 +508,11 @@ class EditorActivity : Activity() {
         base.addView(preview, LinearLayout.LayoutParams(-1,0,4f))
         base.addView(playback(),lp(-1,dp(48)))
         base.addView(timeline(),LinearLayout.LayoutParams(-1,0,3.2f))
-        if (sheet == null) base.addView(toolbar(),lp(-1,dp(104)))
+        editorToolbarView = toolbar().apply { visibility = if (sheet == null) View.VISIBLE else View.GONE }
+        base.addView(editorToolbarView,lp(-1,dp(104)))
         base.importantForAccessibility=View.IMPORTANT_FOR_ACCESSIBILITY_AUTO
         editorFrame.addView(base,FrameLayout.LayoutParams(-1,-1))
-        sheet?.let { dock ->
-            dock.importantForAccessibility=View.IMPORTANT_FOR_ACCESSIBILITY_YES
-            dock.isFocusable=false
-            editorFrame.addView(dock,FrameLayout.LayoutParams(-1,dp(240),Gravity.BOTTOM))
-            editorFrame.post { if(dock.parent===editorFrame){val h=(editorFrame.height*0.36f).toInt().coerceIn(dp(190),dp(280));dock.layoutParams=FrameLayout.LayoutParams(-1,h,Gravity.BOTTOM)} }
-        }
+        refreshEditorSheet()
         root.addView(editorFrame,lp(-1,-1))
         applyTransform()
         applyFadeEffect()
@@ -571,29 +587,42 @@ class EditorActivity : Activity() {
             }
             if (i == 0 && previewMediaUris.isNotEmpty()) {
                 val clipButtons = LinearLayout(this@EditorActivity).apply { gravity = Gravity.CENTER_VERTICAL }
-                var videoNumber = 0
-                var photoNumber = 0
-                previewMediaUris.forEachIndexed { clipIndex, clipUri ->
-                    val isVideoClip = resolvedMediaMimeType(clipUri).startsWith("video/")
-                    val mediaLabel = if (isVideoClip) "Video ${++videoNumber}" else "Photo ${++photoNumber}"
-                    val group = LinearLayout(this@EditorActivity).apply { gravity = Gravity.CENTER_VERTICAL; setPadding(0,0,0,0); clipChildren = false; clipToPadding = false }
-                    val chip = button(mediaLabel + if (clipIndex == currentPreviewIndex) " ✓" else "", "Select ${if (isVideoClip) "video" else "photo"} clip ${clipIndex + 1}") {
-                        selectPreviewClip(clipIndex)
-                    }
-                    chip.background = shape(if (clipIndex == currentPreviewIndex) 0xff315b45.toInt() else 0xff303038.toInt())
-                    group.addView(chip, lp(dp(78), dp(34)))
-                    
-                    clipButtons.addView(group, LinearLayout.LayoutParams(dp(78), dp(36)))
-                    if (clipIndex < previewMediaUris.lastIndex) {
-                        clipButtons.addView(button("◇", "Transition after clip " + (clipIndex + 1)) {
-                            saveSnapshot(); toolSettings.put("fx.transition_clip", clipIndex); saveDraft(); openTool("Transition")
-                        }.apply { minWidth = dp(18); minHeight = dp(24); setPadding(0, 0, 0, 0); textSize = 9f }, lp(dp(20), dp(28)))
-                    }
-                }
-                row.addView(HorizontalScrollView(this@EditorActivity).apply {
+                val clipScroll = HorizontalScrollView(this@EditorActivity).apply {
                     isHorizontalScrollBarEnabled = false
                     addView(clipButtons)
-                }, LinearLayout.LayoutParams(0, dp(36), 1f))
+                }
+                var renderedClipCount = 0
+                var videoNumber = 0
+                var photoNumber = 0
+                fun appendClipBatch() {
+                    val end = (renderedClipCount + 40).coerceAtMost(previewMediaUris.size)
+                    while (renderedClipCount < end) {
+                        val clipIndex = renderedClipCount++
+                        val clipUri = previewMediaUris[clipIndex]
+                        val isVideoClip = resolvedMediaMimeType(clipUri).startsWith("video/")
+                        val mediaLabel = if (isVideoClip) "Video ${++videoNumber}" else "Photo ${++photoNumber}"
+                        val group = LinearLayout(this@EditorActivity).apply { gravity = Gravity.CENTER_VERTICAL; setPadding(0,0,0,0); clipChildren = false; clipToPadding = false }
+                        val chip = button(mediaLabel + if (clipIndex == currentPreviewIndex) " ✓" else "", "Select ${if (isVideoClip) "video" else "photo"} clip ${clipIndex + 1}") {
+                            selectPreviewClip(clipIndex)
+                        }
+                        chip.background = shape(if (clipIndex == currentPreviewIndex) 0xff315b45.toInt() else 0xff303038.toInt())
+                        group.addView(chip, lp(dp(78), dp(34)))
+                        clipButtons.addView(group, LinearLayout.LayoutParams(dp(78), dp(36)))
+                        if (clipIndex < previewMediaUris.lastIndex) {
+                            clipButtons.addView(button("◇", "Transition after clip " + (clipIndex + 1)) {
+                                saveSnapshot(); toolSettings.put("fx.transition_clip", clipIndex); saveDraft(); openTool("Transition")
+                            }.apply { minWidth = dp(18); minHeight = dp(24); setPadding(0, 0, 0, 0); textSize = 9f }, lp(dp(20), dp(28)))
+                        }
+                    }
+                }
+                appendClipBatch()
+                clipScroll.setOnScrollChangeListener { view, scrollX, _, _, _ ->
+                    val horizontal = view as HorizontalScrollView
+                    if (renderedClipCount < previewMediaUris.size &&
+                        scrollX + horizontal.width >= clipButtons.width - dp(240)
+                    ) appendClipBatch()
+                }
+                row.addView(clipScroll, LinearLayout.LayoutParams(0, dp(36), 1f))
             } else if (i == 4 || i == 5) {
                 val rawAudio = if (i == 4) audioUri else voiceUri
                 val trackStart = if (i == 4) audioStartMs else voiceStartMs
@@ -1113,7 +1142,7 @@ class EditorActivity : Activity() {
                 }
             }
         }
-        render()
+        refreshEditorSheet()
         sheet?.sendAccessibilityEvent(android.view.accessibility.AccessibilityEvent.TYPE_WINDOW_CONTENT_CHANGED)
         panel.getChildAt(0)?.requestFocus()
     }
@@ -4871,7 +4900,7 @@ class EditorActivity : Activity() {
             addView(ScrollView(this@EditorActivity).apply { isFillViewport=false; isFocusable=false; contentDescription="Keyframe editing controls"; addView(p) },LinearLayout.LayoutParams(-1,0,1f))
             addView(toolbar(),lp(-1,dp(104)))
         }
-        render()
+        refreshEditorSheet()
         sheet?.sendAccessibilityEvent(android.view.accessibility.AccessibilityEvent.TYPE_WINDOW_CONTENT_CHANGED)
         p.getChildAt(0)?.requestFocus()
     }
@@ -4917,7 +4946,7 @@ class EditorActivity : Activity() {
             }
             openTool(returnTool); announce(closedTool + " controls closed."); return
         }
-        sheet?.let{(it.parent as? ViewGroup)?.removeView(it)};sheet=null;activeToolName="Edit";render()
+        sheet?.let{(it.parent as? ViewGroup)?.removeView(it)};sheet=null;activeToolName="Edit";refreshEditorSheet()
         findButtonByText(sheetTriggerLabel)?.requestFocus()
         findButtonByText(sheetTriggerLabel)?.sendAccessibilityEvent(android.view.accessibility.AccessibilityEvent.TYPE_VIEW_FOCUSED)
         announce(closedTool + " controls closed.")

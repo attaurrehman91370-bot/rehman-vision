@@ -37,6 +37,9 @@ import com.personal.aivideostudio.ui.AccessibilityHelper
 import java.util.Locale
 import java.text.SimpleDateFormat
 import java.util.Date
+import java.util.concurrent.Executors
+import java.util.concurrent.ConcurrentHashMap
+import android.util.LruCache
 
 private data class ImportMediaItem(
     val uri: Uri,
@@ -53,6 +56,11 @@ class MediaImportActivity : ComponentActivity() {
     }
 
     private val allItems = mutableListOf<ImportMediaItem>()
+    private val thumbnailExecutor = Executors.newFixedThreadPool(2)
+    private val pendingThumbnailKeys = ConcurrentHashMap.newKeySet<String>()
+    private val thumbnailCache = object : LruCache<String, Bitmap>(12 * 1024) {
+        override fun sizeOf(key: String, value: Bitmap): Int = (value.byteCount / 1024).coerceAtLeast(1)
+    }
     private val selected = linkedMapOf<String, ImportMediaItem>()
     private var activeFilter = "All"
     private var activeAlbum = "All Albums"
@@ -323,7 +331,24 @@ class MediaImportActivity : ComponentActivity() {
             val preview = ImageView(this@MediaImportActivity).apply {
                 scaleType = ImageView.ScaleType.CENTER_CROP
                 contentDescription = item.name
-                setImageBitmap(loadThumbnail(item))
+                val key = item.uri.toString()
+                val cached = thumbnailCache.get(key)
+                setImageDrawable(android.graphics.drawable.ColorDrawable(0xff24242b.toInt()))
+                if (cached != null) {
+                    setImageBitmap(cached)
+                } else if (pendingThumbnailKeys.add(key)) {
+                    tag = key
+                    thumbnailExecutor.execute {
+                        val bitmap = loadThumbnail(item)
+                        pendingThumbnailKeys.remove(key)
+                        if (bitmap != null) {
+                            thumbnailCache.put(key, bitmap)
+                            runOnUiThread {
+                                if (!isFinishing && !isDestroyed && tag == key) setImageBitmap(bitmap)
+                            }
+                        }
+                    }
+                }
                 importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
             }
             frame.addView(preview, FrameLayout.LayoutParams(-1, dp(104)))
@@ -353,6 +378,11 @@ class MediaImportActivity : ComponentActivity() {
             frame.setOnClickListener { toggle(item) }
             return frame
         }
+    }
+
+    override fun onDestroy() {
+        thumbnailExecutor.shutdownNow()
+        super.onDestroy()
     }
 
     private fun loadThumbnail(item: ImportMediaItem): Bitmap? = runCatching {
