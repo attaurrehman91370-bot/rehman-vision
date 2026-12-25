@@ -69,18 +69,48 @@ internal object TransitionSpeedTimeline {
         if (curve == "None" || curve.isBlank()) {
             return ((sourceEndMs - sourceStartMs) / baseSpeed.coerceIn(0.2f, 8f)).toLong().coerceAtLeast(1L)
         }
+        val boundedSpeed = baseSpeed.coerceIn(0.2f, 8f)
+        val cycleDurationMs = PHASE_DURATION_MS * 4L
+        val prefixRemainder = sourceStartMs % cycleDurationMs
+        val prefixLength = if (prefixRemainder == 0L) 0L else cycleDurationMs - prefixRemainder
+        val prefixEnd = sourceStartMs + minOf(prefixLength, sourceEndMs - sourceStartMs)
+
+        var outputMs = integrateSpeedCurveRange(sourceStartMs, prefixEnd, boundedSpeed, curve)
+        val completeCycles = (sourceEndMs - prefixEnd) / cycleDurationMs
+        if (completeCycles > 0L) {
+            var oneCycleMs = 0.0
+            for (phase in 0L until 4L) {
+                val speed = (boundedSpeed * factorAt(phase * PHASE_DURATION_MS, curve)).coerceIn(0.2f, 8f)
+                oneCycleMs += PHASE_DURATION_MS.toDouble() / speed.toDouble()
+            }
+            outputMs += completeCycles.toDouble() * oneCycleMs
+        }
+        val fullCycleEnd = prefixEnd + completeCycles * cycleDurationMs
+        outputMs += integrateSpeedCurveRange(fullCycleEnd, sourceEndMs, boundedSpeed, curve)
+        return outputMs.roundToLong().coerceAtLeast(1L)
+    }
+
+    /**
+     * Integrates a range shorter than one four-second curve cycle. This keeps
+     * long-clip duration calculations bounded to at most four phase segments.
+     */
+    private fun integrateSpeedCurveRange(
+        sourceStartMs: Long,
+        sourceEndMs: Long,
+        baseSpeed: Float,
+        curve: String
+    ): Double {
         var cursor = sourceStartMs
         var outputMs = 0.0
         while (cursor < sourceEndMs) {
             val remainder = cursor % PHASE_DURATION_MS
             val step = PHASE_DURATION_MS - remainder
-            val nextBoundary = if (cursor > Long.MAX_VALUE - step) sourceEndMs else cursor + step
-            val end = minOf(sourceEndMs, nextBoundary)
-            val speed = (baseSpeed.coerceIn(0.2f, 8f) * factorAt(cursor, curve)).coerceIn(0.2f, 8f)
+            val end = minOf(sourceEndMs, cursor + minOf(step, sourceEndMs - cursor))
+            val speed = (baseSpeed * factorAt(cursor, curve)).coerceIn(0.2f, 8f)
             outputMs += (end - cursor).toDouble() / speed.toDouble()
             cursor = end
         }
-        return outputMs.roundToLong().coerceAtLeast(1L)
+        return outputMs
     }
 
     /** Maps an absolute source split point to output-time offset from the clip's trimmed start. */
