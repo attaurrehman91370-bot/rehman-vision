@@ -3082,13 +3082,13 @@ class EditorActivity : Activity() {
 
     private fun startVideoPreview() {
         val player = exoPlayer
-        if (player != null && player.currentMediaItem != null) player.play() else videoView?.start()
+        if (player != null && player.currentMediaItem != null) player.play()
     }
 
     private fun seekVideoPreview(positionMs: Long) {
         val bounded = positionMs.coerceAtLeast(0L)
         val player = exoPlayer
-        if (player != null && player.currentMediaItem != null) player.seekTo(bounded) else videoView?.seekTo(bounded.coerceAtMost(Int.MAX_VALUE.toLong()).toInt())
+        if (player != null && player.currentMediaItem != null) player.seekTo(bounded)
     }
 
     private fun applyExoPreviewSpeed(sourcePositionMs: Long) {
@@ -5711,7 +5711,6 @@ class EditorActivity : Activity() {
             val playerView = exoPlayerView ?: PlayerView(this).apply {
                 useController = false
                 resizeMode = AspectRatioFrameLayout.RESIZE_MODE_FIT
-                setSurfaceType(PlayerView.SURFACE_TYPE_TEXTURE_VIEW)
                 setShutterBackgroundColor(Color.BLACK)
                 contentDescription = "Video clip ${index + 1} of ${previewMediaUris.size}"
             }.also { exoPlayerView = it }
