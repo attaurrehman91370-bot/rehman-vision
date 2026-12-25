@@ -487,7 +487,7 @@ class EditorActivity : Activity() {
         base.addView(preview, LinearLayout.LayoutParams(-1,0,4f))
         base.addView(playback(),lp(-1,dp(48)))
         base.addView(timeline(),LinearLayout.LayoutParams(-1,0,3.2f))
-        if (sheet == null) base.addView(toolbar(),lp(-1,dp(52)))
+        if (sheet == null) base.addView(toolbar(),lp(-1,dp(104)))
         base.importantForAccessibility=View.IMPORTANT_FOR_ACCESSIBILITY_AUTO
         editorFrame.addView(base,FrameLayout.LayoutParams(-1,-1))
         sheet?.let { dock ->
@@ -685,15 +685,15 @@ class EditorActivity : Activity() {
                         else -> openTool(name)
                     }
                 }.apply {
-                    textSize = 10.5f
+                    textSize = 14f
                     gravity = Gravity.CENTER
                     maxLines = 1
                     minWidth = 0
                     minimumWidth = 0
-                    minHeight = dp(46)
+                    minHeight = dp(92)
                     includeFontPadding = false
                 }
-                addView(item, LinearLayout.LayoutParams(dp(82), dp(48)).apply {
+                addView(item, LinearLayout.LayoutParams(dp(164), dp(96)).apply {
                     marginStart = dp(4)
                     marginEnd = dp(4)
                 })
@@ -4835,7 +4835,7 @@ class EditorActivity : Activity() {
             setBackgroundColor(bg)
             importantForAccessibility=View.IMPORTANT_FOR_ACCESSIBILITY_YES
             addView(ScrollView(this@EditorActivity).apply { isFillViewport=false; isFocusable=false; contentDescription="Keyframe editing controls"; addView(p) },LinearLayout.LayoutParams(-1,0,1f))
-            addView(toolbar(),lp(-1,dp(54)))
+            addView(toolbar(),lp(-1,dp(104)))
         }
         render()
         sheet?.sendAccessibilityEvent(android.view.accessibility.AccessibilityEvent.TYPE_WINDOW_CONTENT_CHANGED)
