@@ -385,6 +385,7 @@ class EditorActivity : Activity() {
             timelineScrubber?.progress = playhead.coerceAtMost(Int.MAX_VALUE.toLong()).toInt()
             applyInterpolatedTransform()
             applyFadeEffect()
+            applyTrackVolumes()
             applyAudioEnvelope()
             playbackHandler.postDelayed(this, 33L)
         }
@@ -1598,7 +1599,7 @@ class EditorActivity : Activity() {
             val continuous = splitPreviewAudioPlayer?.takeIf { SplitPreviewAudioPolicy.canReuseSourcePlayer(splitPreviewAudioUri, splitPreviewAudioClipIndex, selected.toString(), currentPreviewIndex) }
             val sourcePos = currentVideoPositionMs() ?: currentPreviewSourceStartMs
             val trim = clipTrimFor(currentPreviewIndex)
-            val fade = SplitPreviewAudioPolicy.clipFadeFactor(sourcePos, trim.startMs.toLong(), trim.endMs.toLong(), toolSettings.optInt("audio.fade_in", 0).toLong(), toolSettings.optInt("audio.fade_out", 0).toLong())
+            val fade = SplitPreviewAudioPolicy.clipFadeFactor(sourcePos, trim.startMs.toLong(), trim.endMs.toLong(), fadeIn, fadeOut)
             val gain = if (audioMuted || continuous != null) 0f else (toolSettings.optInt("audio.clip_volume", 100) / 100f * audioNormalizationGain(selected.toString()) * fade).coerceIn(0f, 1f)
             exo.volume = gain
         }
@@ -1700,7 +1701,7 @@ class EditorActivity : Activity() {
                 if (splitPreviewAudioPlayer !== prepared) return@setOnPreparedListener
                 splitPreviewAudioPrepared = true
                 val liveVideoPosition = if (isVideoPreviewPlaying()) {
-                    runCatching { videoView?.currentPosition?.toLong() }.getOrNull()
+                    currentVideoPositionMs()
                 } else null
                 val seek = (liveVideoPosition ?: splitPreviewAudioPendingSeekMs)
                     .coerceIn(0L, (prepared.duration - 1).coerceAtLeast(0).toLong())
@@ -3027,7 +3028,7 @@ class EditorActivity : Activity() {
     private fun pausePreviewForHeavyProcessing() {
         previewPlaying = false
         playbackHandler.removeCallbacks(playbackTicker)
-        runCatching { videoView?.pause() }
+        pauseVideoPreview()
         runCatching { overlayVideoView?.pause() }
         runCatching { previewOverlapVideoView?.pause() }
         runCatching { audioPlayer?.pause() }
@@ -3081,13 +3082,13 @@ class EditorActivity : Activity() {
 
     private fun startVideoPreview() {
         val player = exoPlayer
-        if (player != null && player.currentMediaItem != null) player.play() else startVideoPreview()
+        if (player != null && player.currentMediaItem != null) player.play() else videoView?.start()
     }
 
     private fun seekVideoPreview(positionMs: Long) {
         val bounded = positionMs.coerceAtLeast(0L)
         val player = exoPlayer
-        if (player != null && player.currentMediaItem != null) player.seekTo(bounded) else seekVideoPreview(bounded.coerceAtMost(Int.MAX_VALUE.toLong()).toInt())
+        if (player != null && player.currentMediaItem != null) player.seekTo(bounded) else videoView?.seekTo(bounded.coerceAtMost(Int.MAX_VALUE.toLong()).toInt())
     }
 
     private fun applyExoPreviewSpeed(sourcePositionMs: Long) {
@@ -4113,7 +4114,7 @@ class EditorActivity : Activity() {
                     } finally { retriever.release() }
                 }
             }.getOrDefault(0L)
-        }?.takeIf { it > 0L } ?: exoPlayer?.duration?.takeIf { it > 0L } ?: exoPlayer?.duration?.takeIf { it > 0L && it != C.TIME_UNSET } ?: videoView?.duration?.takeIf { it > 0 }?.toLong() ?: 5000L
+        }?.takeIf { it > 0L } ?: exoPlayer?.duration?.takeIf { it > 0L && it != C.TIME_UNSET } ?: videoView?.duration?.takeIf { it > 0 }?.toLong() ?: 5000L
         val firstClipStart = if (sourceVideo != null) trimStartMs.coerceAtLeast(0).toLong() else 0L
         val firstClipEnd = if (sourceVideo != null) {
             trimEndMs.takeIf { it > firstClipStart && (firstVideoDuration <= 0 || it <= firstVideoDuration) }?.toLong()
@@ -5228,7 +5229,7 @@ class EditorActivity : Activity() {
         val scopedFrames = framesForCurrentClip()
         val f=if(direction<0) scopedFrames.filter{it.time<playhead}.maxByOrNull{it.time} else scopedFrames.filter{it.time>playhead}.minByOrNull{it.time}
         if(f==null){announce("No more keyframes");return}
-        playhead=f.time;scale=f.zoom;xPos=f.x;yPos=f.y;rotation=f.rotation;opacity=f.opacity;videoView?.seekTo(playhead.toInt());audioPlayer?.let { runCatching { it.seekTo((playhead-trimStartMs).coerceAtLeast(0).toInt()) } };voicePlayer?.let { runCatching { it.seekTo((playhead-trimStartMs).coerceAtLeast(0).toInt()) } };timeLabel?.text=clock(playhead);saveDraft();applyTransform();applyFadeEffect();refreshSheet()
+        playhead=f.time;scale=f.zoom;xPos=f.x;yPos=f.y;rotation=f.rotation;opacity=f.opacity;seekVideoPreview(playhead);audioPlayer?.let { runCatching { it.seekTo((playhead-trimStartMs).coerceAtLeast(0).toInt()) } };voicePlayer?.let { runCatching { it.seekTo((playhead-trimStartMs).coerceAtLeast(0).toInt()) } };timeLabel?.text=clock(playhead);saveDraft();applyTransform();applyFadeEffect();refreshSheet()
     }
     private fun setEasing(e:String){
         saveSnapshot()
@@ -5256,7 +5257,7 @@ class EditorActivity : Activity() {
                 toolSettings.optString("speed.speed_curve", "None"),
                 (playhead - lower).coerceAtLeast(0L)
             )
-            videoView?.seekTo((currentPreviewSourceStartMs + sourceOffset).toInt())
+            seekVideoPreview(currentPreviewSourceStartMs + sourceOffset)
             applyExoPreviewSpeed(currentPreviewSourceStartMs + sourceOffset)
         } else if (imagePreviewView != null) {
             imagePreviewBaseTime = playhead
@@ -5270,7 +5271,7 @@ class EditorActivity : Activity() {
         if (previewMediaUris.isEmpty()) return
         previewPlaying = false
         playbackHandler.removeCallbacks(playbackTicker)
-        videoView?.pause()
+        pauseVideoPreview()
         audioPlayer?.pause()
         voicePlayer?.pause()
         splitPreviewAudioPlayer?.pause()
@@ -5318,7 +5319,7 @@ class EditorActivity : Activity() {
             if (exoPlayer?.playbackState != Player.STATE_READY) {
                 // ExoPlayer may still be preparing. Keep the requested seek for its READY callback.
                 pendingPreviewSeekMs = sourcePosition
-                runCatching { videoView?.seekTo(sourcePosition.toInt()) }
+                runCatching { seekVideoPreview(sourcePosition) }
             } else {
                 pendingPreviewSeekMs = null
                 runCatching { videoView?.seekTo(sourcePosition.toInt()) }
@@ -5467,7 +5468,7 @@ class EditorActivity : Activity() {
             )
             if (oldPosition == null || oldPosition < trim.startMs || oldPosition >= trim.endMs) {
                 pendingPreviewSeekMs = position
-                runCatching { videoView?.seekTo(position.coerceAtMost(Int.MAX_VALUE.toLong()).toInt()) }
+                runCatching { seekVideoPreview(position) }
                 applyExoPreviewSpeed(position)
             }
         } else {
@@ -5522,7 +5523,7 @@ class EditorActivity : Activity() {
                 displayPreviewMedia(index, previewPlaying)
             } else {
                 pendingPreviewSeekMs = null
-                runCatching { videoView?.seekTo(boundedSource.coerceAtMost(Int.MAX_VALUE.toLong()).toInt()) }
+                runCatching { seekVideoPreview(boundedSource) }
                 applyExoPreviewSpeed(boundedSource)
             }
         } else {
@@ -5602,7 +5603,7 @@ class EditorActivity : Activity() {
         trimEndMs = trim.endMs
         previewPlaying = false
         playbackHandler.removeCallbacks(playbackTicker)
-        videoView?.pause()
+        pauseVideoPreview()
         splitPreviewAudioPlayer?.pause()
         displayPreviewMedia(currentPreviewIndex, false)
         saveDraft()
@@ -5614,7 +5615,7 @@ class EditorActivity : Activity() {
         if (index !in previewMediaUris.indices) return
         previewPlaying = false
         playbackHandler.removeCallbacks(playbackTicker)
-        videoView?.pause()
+        pauseVideoPreview()
         overlayVideoView?.pause()
         previewOverlapVideoView?.pause()
         audioPlayer?.pause()
@@ -5719,10 +5720,12 @@ class EditorActivity : Activity() {
             player.stop()
             player.clearMediaItems()
             exoPreviewListener?.let { player.removeListener(it) }
+            var readyHandled = false
             val listener = object : Player.Listener {
                 override fun onPlaybackStateChanged(playbackState: Int) {
                     if (!previewLoadGuard.isCurrent(loadToken) || currentPreviewIndex != index || previewMediaUris.getOrNull(index) != uri) return
-                    if (playbackState == Player.STATE_READY) {
+                    if (playbackState == Player.STATE_READY && !readyHandled) {
+                        readyHandled = true
                         val mediaDuration = player.duration.takeIf { it > 0L && it != C.TIME_UNSET }
                             ?: mediaDurationMs(uri).toLong().coerceAtLeast(1L)
                         val trim = clipTrimFor(index, mediaDuration)
@@ -6078,7 +6081,7 @@ class EditorActivity : Activity() {
         val next = currentPreviewIndex + 1
         if (next >= previewMediaUris.size) {
             previewPlaying = false
-            videoView?.pause()
+            pauseVideoPreview()
             overlayVideoView?.pause()
             previewOverlapVideoView?.pause()
             audioPlayer?.pause()
@@ -6109,7 +6112,7 @@ class EditorActivity : Activity() {
             runCatching {
                 val gain = if (audioMuted) 0f else (toolSettings.optInt("audio.clip_volume", 100) / 100f * audioNormalizationGain(splitPreviewAudioUri)).coerceIn(0f, 1f)
                 player.setVolume(gain, gain)
-                if (splitPreviewAudioPrepared && videoView?.isPlaying == true && !player.isPlaying) player.start()
+                if (splitPreviewAudioPrepared && isVideoPreviewPlaying() && !player.isPlaying) player.start()
             }
         }
         audioPlayer?.let { player ->
@@ -6161,8 +6164,8 @@ class EditorActivity : Activity() {
                     imagePreviewStartedAt = android.os.SystemClock.elapsedRealtime()
                     startPreviewAudio()
                 } else if (!isVideoPreviewPlaying()) {
-                    if (videoView != null) {
-                        videoView?.start()
+                    if (exoPlayer?.currentMediaItem != null || videoView != null) {
+                        startVideoPreview()
                         startPreviewAudio()
                     } else {
                         displayPreviewMedia(currentPreviewIndex, true)
@@ -6587,7 +6590,7 @@ class EditorActivity : Activity() {
     private fun dp(v:Int)=(v*resources.displayMetrics.density).toInt()
     private fun clock(ms:Long)=String.format(java.util.Locale.US,"%02d:%02d.%03d",ms/60000,(ms/1000)%60,ms%1000)
     private fun announce(s:String){if(getSharedPreferences("vcs_settings",MODE_PRIVATE).getBoolean("accessibility.announcements",true))root.announceForAccessibility(s)}
-    override fun onPause(){if(isVoiceRecording)stopVoiceRecording(false);stopSfxPreview();previewPlaying=false;playbackHandler.removeCallbacks(playbackTicker);videoView?.pause();overlayVideoView?.pause();previewOverlapVideoView?.pause();audioPlayer?.pause();voicePlayer?.pause();splitPreviewAudioPlayer?.pause();playButton?.text="▶";playButton?.contentDescription="Play preview";saveDraft();super.onPause()}
+    override fun onPause(){if(isVoiceRecording)stopVoiceRecording(false);stopSfxPreview();previewPlaying=false;playbackHandler.removeCallbacks(playbackTicker);pauseVideoPreview();overlayVideoView?.pause();previewOverlapVideoView?.pause();audioPlayer?.pause();voicePlayer?.pause();splitPreviewAudioPlayer?.pause();playButton?.text="▶";playButton?.contentDescription="Play preview";saveDraft();super.onPause()}
     override fun onDestroy() {
         editorAsyncGuard.begin()
         backgroundRemovalGuard.begin()
