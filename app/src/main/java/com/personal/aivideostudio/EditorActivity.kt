@@ -615,7 +615,7 @@ class EditorActivity : Activity() {
                             textSize = 10f
                             gravity = Gravity.CENTER
                             setTextColor(Color.WHITE)
-                            setPadding(dp(2), 0, dp(if (clipIndex < previewMediaUris.lastIndex) 7 else 2), 0)
+                            setPadding(dp(2), 0, dp(if (clipIndex < previewMediaUris.lastIndex) 34 else 2), 0)
                             contentDescription = "Select ${if (isVideoClip) "video" else "photo"} clip ${clipIndex + 1}"
                             isClickable = true
                             isFocusable = true
@@ -639,7 +639,7 @@ class EditorActivity : Activity() {
                                 }, FrameLayout.LayoutParams(dp(5), -1, Gravity.END))
                             }.also { marker ->
                                 // Keep the visible marker slim while providing a usable TalkBack/touch target.
-                                cell.addView(marker, FrameLayout.LayoutParams(dp(48), -1, Gravity.END))
+                                cell.addView(marker, FrameLayout.LayoutParams(dp(32), -1, Gravity.END))
                             }
                         }
                         clipButtons.addView(cell, LinearLayout.LayoutParams(dp(78), dp(44)))
