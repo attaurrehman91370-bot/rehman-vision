@@ -8,7 +8,7 @@ internal class FirstVideoIndexCache {
     private var cached = false
     private var cachedIndex = -1
 
-    fun find(items: List<*>, isVideo: (Any?) -> Boolean): Int {
+    fun <T> find(items: List<T>, isVideo: (T) -> Boolean): Int {
         if (cached) return cachedIndex
         cachedIndex = items.indexOfFirst(isVideo)
         cached = true
