@@ -5590,6 +5590,7 @@ class EditorActivity : Activity() {
         if (index !in previewMediaUris.indices) return false
         val uri = previewMediaUris[index]
         val type = resolvedMediaMimeType(uri) ?: return false
+        CrashDiagnostics.updatePlaybackState("preview clip=${index + 1}/${previewMediaUris.size} playing=$autoplay")
         val loadToken = previewLoadGuard.begin()
         previewOverlapLoadGuard.begin()
         val target = canvasContainer ?: preview
@@ -5658,6 +5659,7 @@ class EditorActivity : Activity() {
                 if (previewLoadGuard.isCurrent(loadToken) && currentPreviewIndex == index) advancePreviewMedia()
             }
             playerView.setOnErrorListener { _, what, extra ->
+                CrashDiagnostics.recordNonFatal(this, "main video preview decoder", IllegalStateException("VideoView error what=$what extra=$extra"))
                 if (!previewLoadGuard.isCurrent(loadToken) || currentPreviewIndex != index) return@setOnErrorListener true
                 previewPlaying = false
                 playbackHandler.removeCallbacks(playbackTicker)
