@@ -176,23 +176,55 @@ internal object TransitionSpeedTimeline {
         val totalOutput = outputDurationMs(sourceStartMs, sourceEndMs, baseSpeed, curve)
         if (outputOffsetMs >= totalOutput) return sourceEndMs - sourceStartMs
 
-        // Duration integration is bounded to a few curve phases, so binary
-        // search avoids walking every one-second phase in long source clips.
-        var low = sourceStartMs + 1L
-        var high = sourceEndMs
-        while (low < high) {
-            val middle = low + (high - low) / 2L
-            val outputAtMiddle = outputDurationMs(sourceStartMs, middle, baseSpeed, curve)
-            if (outputAtMiddle < outputOffsetMs) low = middle + 1L else high = middle
+        var remainingOutput = outputOffsetMs.toDouble()
+        val cycleDurationMs = PHASE_DURATION_MS * 4L
+        val prefixRemainder = sourceStartMs % cycleDurationMs
+        val prefixLength = if (prefixRemainder == 0L) 0L else cycleDurationMs - prefixRemainder
+        val prefixEnd = sourceStartMs + minOf(prefixLength, sourceEndMs - sourceStartMs)
+        val prefixOutput = integrateSpeedCurveRange(sourceStartMs, prefixEnd, baseSpeed.coerceIn(0.2f, 8f), curve)
+        if (remainingOutput <= prefixOutput) {
+            return sourceOffsetWithinRange(sourceStartMs, prefixEnd, baseSpeed, curve, remainingOutput)
         }
-        val previous = (low - 1L).coerceAtLeast(sourceStartMs)
-        val candidates = listOf(low, previous)
-        val bestEnd = candidates.minBy { candidate ->
-            val candidateOutput = if (candidate == sourceStartMs) 0L
-            else outputDurationMs(sourceStartMs, candidate, baseSpeed, curve)
-            kotlin.math.abs(candidateOutput - outputOffsetMs)
+        remainingOutput -= prefixOutput
+
+        var cursor = prefixEnd
+        val completeCycles = (sourceEndMs - cursor) / cycleDurationMs
+        if (completeCycles > 0L) {
+            val oneCycleOutput = integrateSpeedCurveRange(0L, cycleDurationMs, baseSpeed.coerceIn(0.2f, 8f), curve)
+            val cyclesToSkip = (remainingOutput / oneCycleOutput).toLong().coerceAtMost(completeCycles)
+            if (cyclesToSkip > 0L) {
+                cursor += cyclesToSkip * cycleDurationMs
+                remainingOutput -= cyclesToSkip.toDouble() * oneCycleOutput
+            }
         }
-        return (bestEnd - sourceStartMs).coerceIn(0L, sourceEndMs - sourceStartMs)
+        if (cursor >= sourceEndMs) return sourceEndMs - sourceStartMs
+        return (cursor - sourceStartMs) + sourceOffsetWithinRange(cursor, sourceEndMs, baseSpeed, curve, remainingOutput)
+    }
+
+    /** Inverts a sub-cycle range by visiting at most four one-second phases. */
+    private fun sourceOffsetWithinRange(
+        sourceStartMs: Long,
+        sourceEndMs: Long,
+        baseSpeed: Float,
+        curve: String,
+        requestedOutputMs: Double
+    ): Long {
+        var cursor = sourceStartMs
+        var remainingOutput = requestedOutputMs
+        val boundedSpeed = baseSpeed.coerceIn(0.2f, 8f)
+        while (cursor < sourceEndMs) {
+            val step = PHASE_DURATION_MS - cursor % PHASE_DURATION_MS
+            val end = minOf(sourceEndMs, cursor + minOf(step, sourceEndMs - cursor))
+            val speed = (boundedSpeed * factorAt(cursor, curve)).coerceIn(0.2f, 8f)
+            val outputSpan = (end - cursor).toDouble() / speed.toDouble()
+            if (remainingOutput <= outputSpan) {
+                val sourceDelta = (remainingOutput * speed.toDouble()).roundToLong()
+                return (cursor - sourceStartMs + sourceDelta).coerceIn(0L, sourceEndMs - sourceStartMs)
+            }
+            remainingOutput -= outputSpan
+            cursor = end
+        }
+        return sourceEndMs - sourceStartMs
     }
 
     private fun validateRange(sourceStartMs: Long, sourceEndMs: Long, baseSpeed: Float) {
