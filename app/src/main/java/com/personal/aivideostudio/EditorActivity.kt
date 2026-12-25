@@ -314,6 +314,7 @@ class EditorActivity : Activity() {
     }
     private val playbackHandler = Handler(Looper.getMainLooper())
     private val mediaDurationCache = MediaDurationCache(256)
+    private val clipDurationCache = ClipDurationCache(512)
     private val firstVideoIndexCache = FirstVideoIndexCache()
     private var previewMediaUris: List<Uri> = emptyList()
         set(value) {
@@ -5678,11 +5679,23 @@ class EditorActivity : Activity() {
         val trim = clipTrimFor(index, duration)
         val start = trim.startMs.toLong()
         val end = trim.endMs.toLong()
-        return if ((resolvedMediaMimeType(uri) ?: "").startsWith("video/")) {
-            TransitionSpeedTimeline.outputDurationMs(start, end, playbackSpeed, toolSettings.optString("speed.speed_curve", "None"))
+        val curve = toolSettings.optString("speed.speed_curve", "None")
+        val cacheKey = listOf(
+            clipStateKey(index),
+            uri.toString(),
+            start.toString(),
+            end.toString(),
+            playbackSpeed.toBits().toString(),
+            curve
+        ).joinToString("|")
+        clipDurationCache.get(cacheKey)?.let { return it }
+        val outputDuration = if (resolvedMediaMimeType(uri).startsWith("video/")) {
+            TransitionSpeedTimeline.outputDurationMs(start, end, playbackSpeed, curve)
         } else {
             ((end - start).coerceAtLeast(1L) / playbackSpeed.coerceIn(0.2f, 8f)).toLong().coerceAtLeast(1L)
         }
+        clipDurationCache.put(cacheKey, outputDuration)
+        return outputDuration
     }
 
     private fun movePreviewClip(index: Int, direction: Int) {
