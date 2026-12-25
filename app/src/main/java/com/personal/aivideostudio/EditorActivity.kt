@@ -3073,7 +3073,7 @@ class EditorActivity : Activity() {
         return videoView?.let { runCatching { it.currentPosition.toLong().coerceAtLeast(0L) }.getOrNull() }
     }
 
-    private fun isVideoPreviewPlaying(): Boolean = exoPlayer?.isPlaying == true || videoView?.isPlaying == true
+    private fun isVideoPreviewPlaying(): Boolean = exoPlayer?.isPlaying == true || isVideoPreviewPlaying()
 
     private fun pauseVideoPreview() {
         runCatching { exoPlayer?.pause() }
@@ -5322,7 +5322,7 @@ class EditorActivity : Activity() {
                 runCatching { seekVideoPreview(sourcePosition) }
             } else {
                 pendingPreviewSeekMs = null
-                runCatching { videoView?.seekTo(sourcePosition.toInt()) }
+                runCatching { seekVideoPreview(sourcePosition) }
             }
         } else if (imagePreviewView != null) {
             pendingPreviewSeekMs = null
@@ -6138,7 +6138,7 @@ class EditorActivity : Activity() {
         }
         if (previewPlaying) {
             previewPlaying = false
-            videoView?.pause()
+            pauseVideoPreview()
             overlayVideoView?.pause()
             previewOverlapVideoView?.pause()
             audioPlayer?.pause()
