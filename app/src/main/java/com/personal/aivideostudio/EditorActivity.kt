@@ -1812,15 +1812,24 @@ class EditorActivity : Activity() {
                 duration,
                 player.isLooping
             )
-            if (!previewPlaying || !position.active) {
+            val shouldPlay = AudioPlaybackSyncPolicy.shouldPlay(
+                position.active,
+                previewPlaying,
+                previewPlayerLifecycle.isPlaybackAllowed()
+            )
+            if (!shouldPlay) {
                 if (player.isPlaying) player.pause()
+                if (!position.active && duration > 0L) {
+                    val endPosition = position.sourcePositionMs.coerceAtMost(Int.MAX_VALUE.toLong()).toInt()
+                    if (kotlin.math.abs(player.currentPosition - endPosition) > 180) player.seekTo(endPosition)
+                }
                 return
             }
             val targetPosition = position.sourcePositionMs.coerceAtMost(Int.MAX_VALUE.toLong()).toInt()
             if (!player.isPlaying) {
                 player.seekTo(targetPosition)
                 player.start()
-            } else if (kotlin.math.abs(player.currentPosition - targetPosition) > 600) {
+            } else if (AudioPlaybackSyncPolicy.needsResync(player.currentPosition.toLong(), targetPosition.toLong())) {
                 player.seekTo(targetPosition)
             }
         }
@@ -3612,33 +3621,46 @@ class EditorActivity : Activity() {
 
     private fun prepareAudioTrack(uri: Uri, isVoice: Boolean) {
         runCatching {
-            val player = MediaPlayer().apply {
-                setDataSource(this@EditorActivity, uri)
-                isLooping = !isVoice
-                setOnPreparedListener { mp ->
-                    val duck=toolSettings.optBoolean("audio.auto_ducking",false)&&voiceUri!=null&&!isVoice
-                    val normalizedGain = audioNormalizationGain(uri.toString())
-                    val volume=if(audioMuted)0f else ((if(isVoice)voiceVolume else audioVolume)*normalizedGain*(if(duck)0.28f else 1f)).coerceIn(0f,1f)
-                    mp.setVolume(volume,volume)
-                    applyRealtimeAudioEffects(mp,isVoice)
-                    val pitch=toolSettings.optInt("audio.pitch",0);runCatching{mp.playbackParams=PlaybackParams().setPitch(Math.pow(2.0,pitch/12.0).toFloat())}
-                    
-                    val startOffset = if (isVoice) voiceStartMs else audioStartMs
-                    syncAudioPlayer(mp, startOffset, isVoice)
-                }
-                setOnErrorListener { _, _, _ ->
-                    announce(if (isVoice) "Voiceover audio could not be played." else "Music audio could not be played.")
-                    true
-                }
-                prepareAsync()
-            }
+            val player = MediaPlayer()
+            player.setDataSource(this, uri)
+            player.isLooping = !isVoice
             if (isVoice) {
-                releaseAudioEffects(true);voicePlayer?.release()
+                releaseAudioEffects(true)
+                releaseOwnedMediaPlayer(voicePlayer)
                 voicePlayer = player
             } else {
-                releaseAudioEffects(false);audioPlayer?.release()
+                releaseAudioEffects(false)
+                releaseOwnedMediaPlayer(audioPlayer)
                 audioPlayer = player
             }
+            player.setOnPreparedListener { prepared ->
+                val isCurrentPlayer = if (isVoice) voicePlayer === prepared else audioPlayer === prepared
+                if (!isCurrentPlayer || !previewPlayerLifecycle.isPlaybackAllowed()) {
+                    runCatching { prepared.pause() }
+                    return@setOnPreparedListener
+                }
+                val duck = toolSettings.optBoolean("audio.auto_ducking", false) && voiceUri != null && !isVoice
+                val normalizedGain = audioNormalizationGain(uri.toString())
+                val volume = if (audioMuted) 0f else ((if (isVoice) voiceVolume else audioVolume) * normalizedGain * (if (duck) 0.28f else 1f)).coerceIn(0f, 1f)
+                prepared.setVolume(volume, volume)
+                applyRealtimeAudioEffects(prepared, isVoice)
+                val pitch = toolSettings.optInt("audio.pitch", 0)
+                runCatching { prepared.playbackParams = PlaybackParams().setPitch(Math.pow(2.0, pitch / 12.0).toFloat()) }
+                val startOffset = if (isVoice) voiceStartMs else audioStartMs
+                syncAudioPlayer(prepared, startOffset, isVoice)
+            }
+            player.setOnErrorListener { failedPlayer, _, _ ->
+                val isCurrentPlayer = if (isVoice) voicePlayer === failedPlayer else audioPlayer === failedPlayer
+                if (isCurrentPlayer) {
+                    if (isVoice) voicePlayer = null else audioPlayer = null
+                    releaseOwnedMediaPlayer(failedPlayer)
+                    announce(if (isVoice) "Voiceover audio could not be played." else "Music audio could not be played.")
+                } else {
+                    releaseOwnedMediaPlayer(failedPlayer)
+                }
+                true
+            }
+            player.prepareAsync()
         }.onFailure {
             announce(if (isVoice) "Voiceover audio could not be opened." else "Music audio could not be opened.")
         }
@@ -6228,18 +6250,14 @@ class EditorActivity : Activity() {
             }
         }
         audioPlayer?.let { player ->
-            runCatching {
-                val gain = if (audioMuted) 0f else (audioVolume * audioNormalizationGain(audioUri)).coerceIn(0f, 1f)
-                player.setVolume(gain, gain)
-                if (!player.isPlaying) player.start()
-            }
+            val gain = if (audioMuted) 0f else (audioVolume * audioNormalizationGain(audioUri)).coerceIn(0f, 1f)
+            runCatching { player.setVolume(gain, gain) }
+            syncAudioPlayer(player, audioStartMs, false)
         }
         voicePlayer?.let { player ->
-            runCatching {
-                val gain = if (audioMuted) 0f else (voiceVolume * audioNormalizationGain(voiceUri)).coerceIn(0f, 1f)
-                player.setVolume(gain, gain)
-                if (!player.isPlaying) player.start()
-            }
+            val gain = if (audioMuted) 0f else (voiceVolume * audioNormalizationGain(voiceUri)).coerceIn(0f, 1f)
+            runCatching { player.setVolume(gain, gain) }
+            syncAudioPlayer(player, voiceStartMs, true)
         }
     }
 
