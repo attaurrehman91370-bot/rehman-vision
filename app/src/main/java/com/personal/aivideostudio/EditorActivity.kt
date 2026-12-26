@@ -114,6 +114,7 @@ import android.view.View
 import android.view.MotionEvent
 import android.view.ScaleGestureDetector
 import android.view.ViewGroup
+import android.view.SurfaceView
 import android.widget.Button
 import android.widget.FrameLayout
 import android.widget.HorizontalScrollView
@@ -6120,10 +6121,24 @@ class EditorActivity : Activity() {
         previewOverlapDurationMs = overlap
         previewOverlapName = AutoTransitionSuggestion.normalize(transition?.optString("name", "Fade") ?: "Fade")
         previewOverlapStartElapsedMs = android.os.SystemClock.elapsedRealtime()
+        configureTransitionOverlaySurface(incoming)
         previewOverlapVideoView = incoming
         target.addView(incoming, 1, FrameLayout.LayoutParams(-1, -1, Gravity.CENTER))
         incoming.setVideoURI(nextUri)
         if (sourcePositionMs < 0L) previewOverlapStartElapsedMs = 0L
+    }
+
+    /** Places the incoming transition surface above the outgoing preview surface. */
+    private fun configureTransitionOverlaySurface(view: VideoView) {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q) return
+        fun configure(child: View) {
+            if (child is SurfaceView) {
+                child.setZOrderMediaOverlay(true)
+            } else if (child is ViewGroup) {
+                for (index in 0 until child.childCount) configure(child.getChildAt(index))
+            }
+        }
+        configure(view)
     }
 
     private fun startPreviewSplitOverlap(uri: Uri, splitSourceMs: Long, overlapMs: Long, transitionName: String) {
@@ -6159,6 +6174,7 @@ class EditorActivity : Activity() {
         previewOverlapSplitSourceMs = splitSourceMs
         previewOverlapDurationMs = overlapMs
         previewOverlapName = AutoTransitionSuggestion.normalize(transitionName)
+        configureTransitionOverlaySurface(incoming)
         previewOverlapVideoView = incoming
         target.addView(incoming, 1, FrameLayout.LayoutParams(-1, -1, Gravity.CENTER))
         incoming.setVideoURI(uri)
