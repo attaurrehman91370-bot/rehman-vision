@@ -3143,9 +3143,7 @@ class EditorActivity : Activity() {
         releaseExoPreviewPlayer()
         releaseOwnedMediaPlayer(videoPlayer)
         videoPlayer = null
-        previewOverlapPlayer = null
-        releaseVideoView(previewOverlapVideoView)
-        previewOverlapVideoView = null
+        releasePreviewOverlapResources()
         releaseVideoView(overlayVideoView)
         overlayVideoView = null
         releaseVideoView(videoView)
@@ -3184,6 +3182,34 @@ class EditorActivity : Activity() {
         } else {
             applyClipAudioEffects(videoPlayer)
         }
+    }
+
+    /**
+     * Releases the incoming transition surface through its owning VideoView.
+     * VideoView owns the MediaPlayer delivered to its prepared callback, so do
+     * not release that same player separately. Invalidating the load token first
+     * prevents late prepared/error callbacks from reviving a discarded overlap.
+     */
+    private fun releasePreviewOverlapResources() {
+        previewOverlapLoadGuard.begin()
+        val incoming = previewOverlapVideoView
+        previewOverlapVideoView = null
+        previewOverlapPlayer = null
+        runCatching { incoming?.setOnPreparedListener(null) }
+        runCatching { incoming?.setOnCompletionListener(null) }
+        runCatching { incoming?.setOnErrorListener(null) }
+        runCatching { incoming?.stopPlayback() }
+        runCatching { (incoming?.parent as? ViewGroup)?.removeView(incoming) }
+        previewOverlapImageView?.let { image ->
+            runCatching { image.setImageDrawable(null) }
+            runCatching { (image.parent as? ViewGroup)?.removeView(image) }
+        }
+        previewOverlapImageView = null
+        previewOverlapNextIndex = -1
+        previewOverlapIsSplit = false
+        previewOverlapSplitSourceMs = 0L
+        previewOverlapDurationMs = 0L
+        transitionFlashOverlay?.alpha = 0f
     }
 
     private fun releaseVideoView(view: VideoView?) {
@@ -3920,11 +3946,7 @@ class EditorActivity : Activity() {
         target.removeAllViews()
         transitionFlashOverlay = null
         releaseVideoView(overlayVideoView);overlayVideoView=null
-        releaseVideoView(previewOverlapVideoView);previewOverlapVideoView=null
-        previewOverlapImageView=null
-        previewOverlapPlayer=null
-        previewOverlapNextIndex=-1
-        previewOverlapDurationMs=0L
+        releasePreviewOverlapResources()
         if (exoPlayerView != null) exoPlayerView?.let { (it.parent as? ViewGroup)?.removeView(it); target.addView(it, FrameLayout.LayoutParams(-1,-1,Gravity.CENTER)) } else videoView?.let { (it.parent as? ViewGroup)?.removeView(it); target.addView(it,FrameLayout.LayoutParams(-1,-1,Gravity.CENTER)) }
         if (exoPlayerView == null && videoView == null) imagePreviewView?.let { target.addView(it, FrameLayout.LayoutParams(-1, -1)) }
         addPreviewOverlays()
@@ -4094,6 +4116,14 @@ class EditorActivity : Activity() {
             if (kotlin.math.abs(contrastAmount) > 0.001f) videoEffects.add(Contrast(contrastAmount))
         }
         if (fxPreset == "Blur") videoEffects.add(GaussianBlur(12f))
+        // The catalog effect shown in the live preview must also be present in export.
+        // Temporary previewEffectId is intentionally excluded: only applied project settings export.
+        val appliedProjectEffectId = VcsEffectRenderer.effectivePresetId(
+            toolSettings.optString("fx.effect_id", ""), null
+        )
+        VcsEffectCatalog.find(appliedProjectEffectId)?.let { preset ->
+            videoEffects.addAll(VcsEffectRenderer.effectsFor(preset))
+        }
         if (contrast != 100 || saturation != 100 || brightness != 0) {
             videoEffects.add(HslAdjustment.Builder()
                 .adjustSaturation((saturation - 100).coerceIn(-100, 100).toFloat())
@@ -6087,11 +6117,7 @@ class EditorActivity : Activity() {
             setOnErrorListener { _, _, _ ->
                 if (!previewOverlapLoadGuard.isCurrent(overlapLoadToken) || currentPreviewIndex != sourceIndex || previewOverlapVideoView !== this) return@setOnErrorListener true
                 previewOverlapFallbacks.markSequentialFallback(clipBoundaryKey)
-                previewOverlapLoadGuard.begin()
-                previewOverlapVideoView?.stopPlayback()
-                previewOverlapVideoView = null
-                previewOverlapPlayer = null
-                previewOverlapNextIndex = -1
+                releasePreviewOverlapResources()
                 exoPlayerView?.alpha = 1f
         videoView?.alpha = 1f
                 true
@@ -6130,12 +6156,7 @@ class EditorActivity : Activity() {
             setOnErrorListener { _, _, _ ->
                 if (!previewOverlapLoadGuard.isCurrent(overlapLoadToken) || currentPreviewIndex != sourceIndex || previewOverlapVideoView !== this) return@setOnErrorListener true
                 previewOverlapFallbacks.markSequentialFallback(segmentTransitionKey(sourceIndex, splitSourceMs))
-                previewOverlapLoadGuard.begin()
-                previewOverlapVideoView?.stopPlayback()
-                previewOverlapVideoView = null
-                previewOverlapPlayer = null
-                previewOverlapNextIndex = -1
-                previewOverlapIsSplit = false
+                releasePreviewOverlapResources()
                 videoView?.alpha = 1f
                 true
             }
@@ -6191,16 +6212,7 @@ class EditorActivity : Activity() {
             currentPreviewSourceEndMs = trim.endMs.toLong()
             playhead = currentClipTimelineStartMs + overlapDuration
         }
-        releaseVideoView(previewOverlapVideoView)
-        previewOverlapVideoView = null
-        previewOverlapImageView?.let { (it.parent as? ViewGroup)?.removeView(it) }
-        previewOverlapImageView = null
-        previewOverlapPlayer = null
-        previewOverlapNextIndex = -1
-        previewOverlapIsSplit = false
-        previewOverlapSplitSourceMs = 0L
-        previewOverlapDurationMs = 0L
-        transitionFlashOverlay?.alpha = 0f
+        releasePreviewOverlapResources()
         if (flashOverlay != null) flashOverlay?.alpha = 0f
         displayPreviewMedia(currentPreviewIndex, previewPlaying)
         timeLabel?.text = clock(playhead)
