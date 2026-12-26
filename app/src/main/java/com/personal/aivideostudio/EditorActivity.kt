@@ -4116,14 +4116,6 @@ class EditorActivity : Activity() {
             if (kotlin.math.abs(contrastAmount) > 0.001f) videoEffects.add(Contrast(contrastAmount))
         }
         if (fxPreset == "Blur") videoEffects.add(GaussianBlur(12f))
-        // The catalog effect shown in the live preview must also be present in export.
-        // Temporary previewEffectId is intentionally excluded: only applied project settings export.
-        val appliedProjectEffectId = VcsEffectRenderer.effectivePresetId(
-            toolSettings.optString("fx.effect_id", ""), null
-        )
-        VcsEffectCatalog.find(appliedProjectEffectId)?.let { preset ->
-            videoEffects.addAll(VcsEffectRenderer.effectsFor(preset))
-        }
         if (contrast != 100 || saturation != 100 || brightness != 0) {
             videoEffects.add(HslAdjustment.Builder()
                 .adjustSaturation((saturation - 100).coerceIn(-100, 100).toFloat())
