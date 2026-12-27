@@ -721,14 +721,25 @@ class EditorActivity : Activity() {
                             playButton?.text = "▶"
                             playButton?.contentDescription = "Play preview"
                         }
-                        val totalDurationMs = previewMediaUris.indices
+                        // Map the visible timeline position through the actual clip cells.
+                        // A whole-project scroll fraction is inaccurate when clip widths are
+                        // clamped or clips have very different durations.
+                        val timelineX = (scrollX + horizontal.width / 2)
+                            .coerceIn(0, (clipButtons.width - 1).coerceAtLeast(0))
+                        val activeCellIndex = (0 until clipButtons.childCount).firstOrNull { index ->
+                            val child = clipButtons.getChildAt(index)
+                            timelineX >= child.left && timelineX < child.right
+                        } ?: (clipButtons.childCount - 1).coerceAtLeast(0)
+                        val activeCell = clipButtons.getChildAt(activeCellIndex)
+                        val activeClipDurationMs = clipDurationMs(activeCellIndex).coerceAtLeast(1L)
+                        val cellWidth = (activeCell?.width ?: 1).coerceAtLeast(1)
+                        val cellOffset = (timelineX - (activeCell?.left ?: 0))
+                            .coerceIn(0, cellWidth).toFloat() / cellWidth.toFloat()
+                        val precedingDurationMs = (0 until activeCellIndex)
                             .sumOf { clipDurationMs(it).coerceAtLeast(1L) }
-                            .coerceAtLeast(1L)
-                        val maxScroll = ((horizontal.getChildAt(0)?.width ?: 0) - horizontal.width)
-                            .coerceAtLeast(1)
-                        val scrollFraction = (scrollX.toFloat() / maxScroll.toFloat()).coerceIn(0f, 1f)
-                        val targetMs = (totalDurationMs * scrollFraction).toLong()
-                            .coerceIn(0L, (totalDurationMs - 1L).coerceAtLeast(0L))
+                        val targetMs = (precedingDurationMs + activeClipDurationMs * cellOffset)
+                            .toLong().coerceIn(0L, (previewMediaUris.indices
+                                .sumOf { clipDurationMs(it).coerceAtLeast(1L) } - 1L).coerceAtLeast(0L))
                         pendingTimelineSeekMs = targetMs
                         playbackHandler.removeCallbacks(timelineSeekRunnable)
                         playbackHandler.postDelayed(timelineSeekRunnable, 90L)
