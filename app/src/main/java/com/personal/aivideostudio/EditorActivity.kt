@@ -659,15 +659,16 @@ class EditorActivity : Activity() {
                         val cell = FrameLayout(this@EditorActivity).apply {
                             clipChildren = true
                             clipToPadding = true
-                            setBackgroundColor(if (clipIndex == currentPreviewIndex) 0xff315b45.toInt() else 0xff303038.toInt())
+                            setBackgroundColor(if (clipIndex == currentPreviewIndex) 0xff176b48.toInt() else 0xff292930.toInt())
                         }
                         val clipCell = TextView(this@EditorActivity).apply {
                             text = mediaLabel + if (clipIndex == currentPreviewIndex) " ✓" else ""
-                            textSize = 10f
+                            text = text.toString() + "\n" + clock(clipDurationMs(clipIndex))
+                            textSize = 11f
                             gravity = Gravity.CENTER
                             setTextColor(Color.WHITE)
                             setPadding(dp(2), 0, dp(if (clipIndex < previewMediaUris.lastIndex) 34 else 2), 0)
-                            contentDescription = "Select ${if (isVideoClip) "video" else "photo"} clip ${clipIndex + 1}"
+                            contentDescription = "Select ${if (isVideoClip) "video" else "photo"} clip ${clipIndex + 1}. Duration ${clock(clipDurationMs(clipIndex))}"
                             isClickable = true
                             isFocusable = true
                             setOnClickListener { selectPreviewClip(clipIndex) }
@@ -698,7 +699,7 @@ class EditorActivity : Activity() {
                         val timelineCellWidth = (durationMs / 1000L * dp(100).toLong())
                             .coerceIn(dp(120).toLong(), dp(2400).toLong())
                             .toInt()
-                        clipButtons.addView(cell, LinearLayout.LayoutParams(timelineCellWidth, dp(44)))
+                        clipButtons.addView(cell, LinearLayout.LayoutParams(timelineCellWidth, dp(56)))
                     }
                 }
                 appendClipBatch()
@@ -746,7 +747,7 @@ class EditorActivity : Activity() {
                         playbackHandler.postDelayed(timelineSeekRunnable, 90L)
                     }
                 }
-                row.addView(clipScroll, LinearLayout.LayoutParams(0, dp(44), 1f))
+                row.addView(clipScroll, LinearLayout.LayoutParams(0, dp(56), 1f))
             } else if (i == 4 || i == 5) {
                 val rawAudio = if (i == 4) audioUri else voiceUri
                 val trackStart = if (i == 4) audioStartMs else voiceStartMs
