@@ -422,7 +422,7 @@ class MainActivity : ComponentActivity() {
         })
         page.post {
             val params = heroButton.layoutParams as? LinearLayout.LayoutParams ?: return@post
-            params.height = (page.width - dp(40)).coerceAtLeast(dp(220))
+            params.height = ((page.width - dp(40)) * 0.44f).toInt().coerceAtLeast(dp(132))
             heroButton.layoutParams = params
         }
 
@@ -539,9 +539,9 @@ class MainActivity : ComponentActivity() {
         val hero = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             gravity = Gravity.CENTER
-            minimumHeight = dp(220)
-            setPadding(dp(20), dp(20), dp(20), dp(20))
-            val fill = rounded(Color.WHITE, 20)
+            minimumHeight = dp(132)
+            setPadding(dp(12), dp(12), dp(12), dp(12))
+            val fill = rounded(Color.WHITE, 10)
             background = RippleDrawable(ColorStateList.valueOf(0x22FFFFFF), fill, null)
             isClickable = true
             isFocusable = true
@@ -556,8 +556,8 @@ class MainActivity : ComponentActivity() {
             gravity = Gravity.CENTER_VERTICAL
             importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS
         }
-        row.addView(icon(R.drawable.ic_add, Color.BLACK), LinearLayout.LayoutParams(dp(32), dp(32)))
-        val title = label(getString(R.string.new_project), 22f, Color.BLACK, true)
+        row.addView(icon(R.drawable.ic_add, Color.BLACK), LinearLayout.LayoutParams(dp(28), dp(28)))
+        val title = label(getString(R.string.new_project), 20f, Color.BLACK, true)
         title.setPadding(dp(8), 0, 0, 0)
         row.addView(title, LinearLayout.LayoutParams(WRAP, WRAP))
         hero.addView(row, LinearLayout.LayoutParams(WRAP, WRAP))
