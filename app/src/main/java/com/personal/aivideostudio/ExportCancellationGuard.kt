@@ -1,16 +1,25 @@
 package com.personal.aivideostudio
 
-import java.util.concurrent.atomic.AtomicBoolean
+import java.util.concurrent.atomic.AtomicInteger
 
-/** Prevents a cancelled export callback from publishing a partial output. */
+/** Coordinates export cancellation with the final verified-output publication boundary. */
 internal class ExportCancellationGuard {
-    private val cancelled = AtomicBoolean(false)
+    private val state = AtomicInteger(STATE_ACTIVE)
 
     fun cancel() {
-        cancelled.set(true)
+        state.compareAndSet(STATE_ACTIVE, STATE_CANCELLED)
     }
 
-    fun isCancelled(): Boolean = cancelled.get()
+    fun isCancelled(): Boolean = state.get() == STATE_CANCELLED
 
-    fun mayPublish(): Boolean = !cancelled.get()
+    fun mayPublish(): Boolean = state.get() == STATE_ACTIVE
+
+    /** Atomically reserves publication so a late cancel cannot race a verified output. */
+    fun tryBeginPublish(): Boolean = state.compareAndSet(STATE_ACTIVE, STATE_PUBLISHING)
+
+    private companion object {
+        const val STATE_ACTIVE = 0
+        const val STATE_CANCELLED = 1
+        const val STATE_PUBLISHING = 2
+    }
 }
