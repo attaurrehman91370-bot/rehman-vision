@@ -58,6 +58,33 @@ class RenderedMp4VerificationPolicyTest {
         assertEquals(10_000L, result.videoDurationMs)
     }
 
+    @Test fun acceptsVideoWithoutAudioWhenProjectHasNoAudio() {
+        val result = RenderedMp4VerificationPolicy.verify(
+            listOf(video), 0L, 10_000L, 1920, 1080, false, 0L, false
+        )
+        assertNull(result.failure)
+        assertEquals(10_000L, result.videoDurationMs)
+    }
+
+    @Test fun rejectsContinuousAudioWithExcessiveDurationDrift() {
+        val driftingAudio = audio.copy(durationUs = 6_500_000L)
+        val failure = RenderedMp4VerificationPolicy.verify(
+            listOf(video, driftingAudio), 10_000L, 10_000L, 1920, 1080, true, 9_500L, true
+        ).failure.orEmpty()
+        assertTrue(
+            "Expected audio/video drift details, got: $failure",
+            failure.contains("duration drift", ignoreCase = true) && failure.contains("3000")
+        )
+    }
+
+    @Test fun rejectsVideoWhenNeitherTrackNorContainerDurationIsAvailable() {
+        val unknownDuration = video.copy(durationUs = 0L)
+        val result = RenderedMp4VerificationPolicy.verify(
+            listOf(unknownDuration), 0L, 10_000L, 1920, 1080, false, 0L, false
+        )
+        assertEquals("The rendered video duration could not be read.", result.failure)
+    }
+
     @Test fun rejectsTruncatedContinuousAudioTrack() {
         val shortAudio = audio.copy(durationUs = 4_000_000L)
         val audioFailure = RenderedMp4VerificationPolicy.verify(
