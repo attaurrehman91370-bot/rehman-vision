@@ -77,5 +77,5 @@ jobs:
           test -n "$SDKMANAGER"
           yes | "$SDKMANAGER" --licenses
           "$SDKMANAGER" --install "platforms;android-37.0" "build-tools;37.0.0"
-      - name: Run unit tests only
-        run: gradle --no-daemon :app:testDebugUnitTest
+      - name: Run unit tests with fresh task execution
+        run: gradle --no-daemon --rerun-tasks :app:testDebugUnitTest
