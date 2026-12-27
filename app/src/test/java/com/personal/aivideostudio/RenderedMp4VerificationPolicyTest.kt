@@ -67,7 +67,7 @@ class RenderedMp4VerificationPolicyTest {
     }
 
     @Test fun rejectsContinuousAudioWithExcessiveDurationDrift() {
-        val driftingAudio = audio.copy(durationUs = 6_500_000L)
+        val driftingAudio = audio.copy(durationUs = 12_500_000L)
         val failure = RenderedMp4VerificationPolicy.verify(
             listOf(video, driftingAudio), 10_000L, 10_000L, 1920, 1080, true, 9_500L, true
         ).failure.orEmpty()
