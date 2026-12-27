@@ -5090,6 +5090,8 @@ class EditorActivity : Activity() {
                 file.delete()
                 outputUri = FileProvider.getUriForFile(this, "$packageName.fileprovider", saved)
             }
+            // Stop the foreground progress service as soon as the verified file is saved.
+            ExportService.complete(applicationContext)
             Toast.makeText(applicationContext, "Video saved to Movies/VisionCraftStudio.", Toast.LENGTH_LONG).show()
             if (!isFinishing && !isDestroyed) {
                 announce("Export complete. Video saved.")
@@ -5105,8 +5107,6 @@ class EditorActivity : Activity() {
                     }
                     .setNegativeButton("Done", null)
                     .show()
-            } else {
-                ExportService.complete(applicationContext)
             }
         }.onFailure {
             pendingMediaStoreUri?.let { uri -> runCatching { contentResolver.delete(uri, null, null) } }
