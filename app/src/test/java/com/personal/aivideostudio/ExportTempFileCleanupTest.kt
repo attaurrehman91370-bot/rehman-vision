@@ -30,8 +30,11 @@ class ExportTempFileCleanupTest {
         assertTrue(ExportTempFileCleanup.isExpiredOwnedExportTemp(
             "silence-5000.wav.tmp", now - 86_400_000L, now
         ))
+        assertTrue(ExportTempFileCleanup.isExpiredOwnedExportTemp(
+            "silence-5000.wav", now - 86_400_000L, now
+        ))
         assertFalse(ExportTempFileCleanup.isExpiredOwnedExportTemp(
-            "silence-5000.wav", now - 90_000_000L, now
+            "silence-5000.wav", now - 1_000L, now
         ))
         assertFalse(ExportTempFileCleanup.isExpiredOwnedExportTemp(
             "user-recording.wav.tmp", now - 90_000_000L, now
@@ -54,13 +57,18 @@ class ExportTempFileCleanupTest {
                 writeBytes(byteArrayOf(1))
                 setLastModified(now - 86_400_000L)
             }
+            val expiredSilenceWav = java.io.File(directory, "silence-5000.wav").apply {
+                writeBytes(byteArrayOf(1))
+                setLastModified(now - 86_400_000L)
+            }
             val userFile = java.io.File(directory, "user-recording.wav.tmp").apply {
                 writeBytes(byteArrayOf(1))
                 setLastModified(now - 90_000_000L)
             }
-            assertEquals(2, ExportTempFileCleanup.cleanup(directory, now))
+            assertEquals(3, ExportTempFileCleanup.cleanup(directory, now))
             assertFalse(expiredTail.exists())
             assertFalse(expiredSilenceTemp.exists())
+            assertFalse(expiredSilenceWav.exists())
             org.junit.Assert.assertTrue(userFile.exists())
         } finally {
             directory.deleteRecursively()
