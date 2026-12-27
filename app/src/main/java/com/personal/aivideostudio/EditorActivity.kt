@@ -4798,6 +4798,7 @@ class EditorActivity : Activity() {
         val verifyContinuousAudioSync = exportCompositionData.third.second
 
         val cancellationGuard = ExportCancellationGuard()
+        ExportCoordinator.cancellationGuard = cancellationGuard
         exportDialog = ProgressDialog(this).apply {
             setTitle("Exporting video")
             setMessage("Preparing your edited video...")
@@ -4811,6 +4812,7 @@ class EditorActivity : Activity() {
                 transitionTailFrameFile?.delete()
                 transitionTailFrameFile = null
                 ExportCoordinator.transformer = null
+                ExportCoordinator.cancellationGuard = null
                 ExportService.finish(applicationContext)
                 exportProgressHandler.removeCallbacks(exportProgressTask)
                 output.delete()
@@ -4829,6 +4831,7 @@ class EditorActivity : Activity() {
                 transitionTailFrameFile?.delete()
                 transitionTailFrameFile = null
                 ExportCoordinator.transformer = null
+                ExportCoordinator.cancellationGuard = null
                 exportProgressHandler.removeCallbacks(exportProgressTask)
                 exportDialog?.dismiss()
                 exportDialog = null
@@ -4867,6 +4870,7 @@ class EditorActivity : Activity() {
                     transitionTailFrameFile?.delete()
                     transitionTailFrameFile = null
                     ExportCoordinator.transformer = null
+                ExportCoordinator.cancellationGuard = null
                     ExportService.finish(applicationContext)
                     exportProgressHandler.removeCallbacks(exportProgressTask)
                     exportDialog?.dismiss()
@@ -4878,6 +4882,7 @@ class EditorActivity : Activity() {
                 transitionTailFrameFile?.delete()
                 transitionTailFrameFile = null
                 ExportCoordinator.transformer = null
+                ExportCoordinator.cancellationGuard = null
                 ExportService.finish(applicationContext)
                 exportProgressHandler.removeCallbacks(exportProgressTask)
                 exportDialog?.dismiss()
@@ -4916,6 +4921,7 @@ class EditorActivity : Activity() {
             transitionTailFrameFile?.delete()
             transitionTailFrameFile = null
             ExportCoordinator.transformer = null
+                ExportCoordinator.cancellationGuard = null
             ExportService.finish(applicationContext)
             exportProgressHandler.removeCallbacks(exportProgressTask)
             exportDialog?.dismiss()
