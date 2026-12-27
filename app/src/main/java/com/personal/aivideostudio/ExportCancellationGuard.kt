@@ -2,7 +2,9 @@ package com.personal.aivideostudio
 
 import java.util.concurrent.atomic.AtomicInteger
 
-/** Coordinates export cancellation with the final verified-output publication boundary. */
+/** Coordinates export cancellation with the final verified-output publication boundary.
+ * Kept in the main source set so both the activity and local JVM tests share one state machine.
+ */
 internal class ExportCancellationGuard {
     private val state = AtomicInteger(STATE_ACTIVE)
 
