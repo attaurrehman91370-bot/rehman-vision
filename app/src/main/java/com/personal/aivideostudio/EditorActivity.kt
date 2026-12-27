@@ -4839,7 +4839,8 @@ class EditorActivity : Activity() {
                 transitionTailFrameFile?.delete()
                 transitionTailFrameFile = null
                 ExportCoordinator.transformer = null
-                ExportCoordinator.cancellationGuard = null
+                // Keep the shared guard reachable while rendered-output verification runs.
+                // The notification cancel action must still be able to cancel before publication.
                 exportProgressHandler.removeCallbacks(exportProgressTask)
                 exportDialog?.dismiss()
                 exportDialog = null
@@ -4857,6 +4858,7 @@ class EditorActivity : Activity() {
                     runOnUiThread {
                         if (verificationFailure != null) {
                             output.delete()
+                            ExportCoordinator.cancellationGuard = null
                             ExportService.finish(applicationContext)
                             showExportFailureDialog(
                                 "Rendered export verification failed",
@@ -4864,9 +4866,12 @@ class EditorActivity : Activity() {
                                 IllegalStateException(verificationFailure)
                             )
                         } else if (cancellationGuard.tryBeginPublish()) {
+                            // Publication is now reserved; late notification cancels cannot revoke it.
+                            ExportCoordinator.cancellationGuard = null
                             publishExport(output)
                         } else {
                             output.delete()
+                            ExportCoordinator.cancellationGuard = null
                             ExportService.finish(applicationContext)
                         }
                     }
@@ -5049,6 +5054,8 @@ class EditorActivity : Activity() {
     private fun publishExport(file: File) {
         if (!file.exists() || file.length() == 0L) {
             file.delete()
+            ExportCoordinator.cancellationGuard = null
+            ExportService.finish(applicationContext)
             Toast.makeText(this, "Export output file is missing.", Toast.LENGTH_LONG).show()
             return
         }
@@ -5105,6 +5112,8 @@ class EditorActivity : Activity() {
             pendingMediaStoreUri?.let { uri -> runCatching { contentResolver.delete(uri, null, null) } }
             legacySavedFile?.delete()
             file.delete()
+            ExportCoordinator.cancellationGuard = null
+            ExportService.finish(applicationContext)
             Toast.makeText(this, "Export completed but saving failed: " + (it.message ?: "Unknown error"), Toast.LENGTH_LONG).show()
         }
     }
