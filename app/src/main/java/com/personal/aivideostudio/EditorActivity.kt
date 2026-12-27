@@ -866,15 +866,18 @@ class EditorActivity : Activity() {
                         else -> openTool(name)
                     }
                 }.apply {
-                    textSize = 14f
+                    textSize = 15f
+                    setTextColor(Color.WHITE)
+                    typeface = Typeface.DEFAULT_BOLD
                     gravity = Gravity.CENTER
-                    maxLines = 1
+                    maxLines = 2
                     minWidth = 0
                     minimumWidth = 0
-                    minHeight = dp(92)
+                    minHeight = dp(84)
                     includeFontPadding = false
+                    setPadding(dp(5), dp(4), dp(5), dp(4))
                 }
-                addView(item, LinearLayout.LayoutParams(dp(164), dp(96)).apply {
+                addView(item, LinearLayout.LayoutParams(dp(148), dp(92)).apply {
                     marginStart = dp(4)
                     marginEnd = dp(4)
                 })
