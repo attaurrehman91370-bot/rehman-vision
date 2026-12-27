@@ -4862,6 +4862,18 @@ class EditorActivity : Activity() {
                 }, "vcs-rendered-export-check").start()
             }
             override fun onError(composition: androidx.media3.transformer.Composition, exportResult: ExportResult, exportException: ExportException) {
+                if (!cancellationGuard.mayPublish()) {
+                    activeTransformer = null
+                    transitionTailFrameFile?.delete()
+                    transitionTailFrameFile = null
+                    ExportCoordinator.transformer = null
+                    ExportService.finish(applicationContext)
+                    exportProgressHandler.removeCallbacks(exportProgressTask)
+                    exportDialog?.dismiss()
+                    exportDialog = null
+                    output.delete()
+                    return
+                }
                 activeTransformer = null
                 transitionTailFrameFile?.delete()
                 transitionTailFrameFile = null
