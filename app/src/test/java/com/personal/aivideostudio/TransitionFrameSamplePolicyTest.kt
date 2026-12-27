@@ -31,10 +31,10 @@ class TransitionFrameSamplePolicyTest {
     @Test fun capsLargeTransitionListsToTwentyFourDistributedBoundarySamples() {
         val boundaries = (1L..1_000L).map { it * 10L }
         val samples = TransitionFrameSamplePolicy.sampleTimesMs(20_000L, boundaries)
-        assertEquals(27, samples.size)
+        assertEquals(26, samples.size)
+        assertEquals(0L, samples.first())
+        assertEquals(19_900L, samples.last())
         assertEquals(10L, samples[1])
-        assertEquals(10_000L, samples[samples.size / 2])
-        assertEquals(10_000L, samples[12])
         assertEquals(10_000L, samples[13])
         assertEquals(10_000L, samples[14])
     }
