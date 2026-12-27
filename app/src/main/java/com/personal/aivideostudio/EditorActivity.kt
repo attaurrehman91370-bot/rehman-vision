@@ -4844,11 +4844,6 @@ class EditorActivity : Activity() {
                         verifyContinuousAudioSync
                     )
                     runOnUiThread {
-                        if (!cancellationGuard.mayPublish()) {
-                            output.delete()
-                            ExportService.finish(applicationContext)
-                            return@runOnUiThread
-                        }
                         if (verificationFailure != null) {
                             output.delete()
                             ExportService.finish(applicationContext)
@@ -4857,8 +4852,11 @@ class EditorActivity : Activity() {
                                 verificationFailure,
                                 IllegalStateException(verificationFailure)
                             )
-                        } else {
+                        } else if (cancellationGuard.tryBeginPublish()) {
                             publishExport(output)
+                        } else {
+                            output.delete()
+                            ExportService.finish(applicationContext)
                         }
                     }
                 }, "vcs-rendered-export-check").start()
