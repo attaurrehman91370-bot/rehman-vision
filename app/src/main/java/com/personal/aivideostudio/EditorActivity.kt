@@ -705,7 +705,7 @@ class EditorActivity : Activity() {
 
                     // Treat the clip strip as a timeline surface: its left edge maps to
                     // project time, so horizontal scrubbing updates the preview playhead.
-                    if (scrollX != oldScrollX && previewMediaUris.isNotEmpty() && !previewPlaying) {
+                    if (scrollX != oldScrollX && previewMediaUris.isNotEmpty()) {
                         val clipWidthPx = dp(78).coerceAtLeast(1)
                         val rawIndex = (scrollX / clipWidthPx).coerceIn(0, previewMediaUris.lastIndex)
                         val clipIndex = rawIndex
