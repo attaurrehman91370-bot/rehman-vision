@@ -422,7 +422,8 @@ class MainActivity : ComponentActivity() {
         })
         page.post {
             val params = heroButton.layoutParams as? LinearLayout.LayoutParams ?: return@post
-            params.height = ((page.width - dp(40)) * 0.44f).toInt().coerceAtLeast(dp(132))
+            params.height = ((page.width - dp(40)) * 0.32f).toInt()
+                .coerceIn(dp(112), dp(144))
             heroButton.layoutParams = params
         }
 
@@ -539,7 +540,7 @@ class MainActivity : ComponentActivity() {
         val hero = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             gravity = Gravity.CENTER
-            minimumHeight = dp(132)
+            minimumHeight = dp(112)
             setPadding(dp(12), dp(12), dp(12), dp(12))
             val fill = rounded(Color.WHITE, 10)
             background = RippleDrawable(ColorStateList.valueOf(0x22FFFFFF), fill, null)
