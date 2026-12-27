@@ -128,6 +128,10 @@ class MainActivity : ComponentActivity() {
     private var insetRight = 0
     private var insetBottom = 0
 
+    // Keep only one screen-sized custom theme bitmap; never decode the source at full resolution.
+    private var cachedThemeBitmapUri: String? = null
+    private var cachedThemeBitmap: android.graphics.Bitmap? = null
+
     private val importMedia = registerForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
         if (result.resultCode == RESULT_OK) {
             val uris = result.data?.getStringArrayListExtra(MediaImportActivity.EXTRA_SELECTED_URIS).orEmpty().mapNotNull { runCatching { Uri.parse(it) }.getOrNull() }
@@ -252,8 +256,18 @@ class MainActivity : ComponentActivity() {
 
     override fun onDestroy() {
         if (downloadReceiverRegistered) runCatching { unregisterReceiver(updateDownloadReceiver) }
+        cachedThemeBitmap = null
+        cachedThemeBitmapUri = null
         super.onDestroy()
         ioExecutor.shutdown()
+    }
+
+    override fun onTrimMemory(level: Int) {
+        super.onTrimMemory(level)
+        if (level >= android.content.ComponentCallbacks2.TRIM_MEMORY_RUNNING_LOW) {
+            cachedThemeBitmap = null
+            cachedThemeBitmapUri = null
+        }
     }
 
     private fun checkCompletedUpdateDownload() {
@@ -971,8 +985,33 @@ class MainActivity : ComponentActivity() {
 
     private fun themeBackgroundDrawable(): android.graphics.drawable.Drawable {
         val slot = settingsPrefs.getInt("theme.active_slot", -1)
-        val uri = if (settingsPrefs.getString("theme.mode", "Dark") == "Custom" && slot in 0..4) settingsPrefs.getString("theme.slot.$slot", null) else null
-        val bitmap = uri?.let { raw -> runCatching { contentResolver.openInputStream(Uri.parse(raw))?.use { BitmapFactory.decodeStream(it) } }.getOrNull() }
+        val uri = if (settingsPrefs.getString("theme.mode", "Dark") == "Custom" && slot in 0..4) {
+            settingsPrefs.getString("theme.slot.$slot", null)
+        } else null
+        if (uri.isNullOrBlank()) return android.graphics.drawable.ColorDrawable(themeBackgroundColor())
+
+        val bitmap = if (cachedThemeBitmapUri == uri && cachedThemeBitmap != null) {
+            cachedThemeBitmap
+        } else {
+            cachedThemeBitmap = null
+            cachedThemeBitmapUri = null
+            runCatching {
+                val parsed = Uri.parse(uri)
+                val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+                contentResolver.openInputStream(parsed)?.use { BitmapFactory.decodeStream(it, null, bounds) }
+                if (bounds.outWidth <= 0 || bounds.outHeight <= 0) return@runCatching null
+                val maxEdge = maxOf(resources.displayMetrics.widthPixels, resources.displayMetrics.heightPixels)
+                    .coerceIn(512, 2048)
+                val options = BitmapFactory.Options().apply {
+                    inSampleSize = BitmapDecodeSizing.inSampleSize(bounds.outWidth, bounds.outHeight, maxEdge)
+                    inPreferredConfig = android.graphics.Bitmap.Config.RGB_565
+                }
+                contentResolver.openInputStream(parsed)?.use { BitmapFactory.decodeStream(it, null, options) }
+            }.getOrNull()?.also {
+                cachedThemeBitmapUri = uri
+                cachedThemeBitmap = it
+            }
+        }
         return if (bitmap != null) LayerDrawable(arrayOf(
             android.graphics.drawable.ColorDrawable(Color.BLACK),
             BitmapDrawable(resources, bitmap).also { it.alpha = 128 }

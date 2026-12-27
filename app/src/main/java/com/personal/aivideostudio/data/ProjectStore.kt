@@ -12,6 +12,9 @@ class ProjectStore(private val file: File) {
 
     private val lock = Any()
 
+    // Project metadata is loaded once per store instance; repeated home renders stay memory-only.
+    private var cachedProjects: MutableList<Project>? = null
+
     /** All projects, most recently edited first. */
     fun all(): List<Project> = synchronized(lock) {
         read().sortedByDescending { it.editedAt }
@@ -101,15 +104,21 @@ class ProjectStore(private val file: File) {
     }
 
     private fun read(): MutableList<Project> {
-        if (!file.exists()) return mutableListOf()
-        return try {
-            val arr = JSONArray(file.readText())
-            val out = ArrayList<Project>()
-            for (i in 0 until arr.length()) out.add(Project.fromJson(arr.getJSONObject(i)))
-            out
-        } catch (e: Exception) {
+        cachedProjects?.let { return it }
+        val loaded = if (!file.exists()) {
             mutableListOf()
+        } else {
+            try {
+                val arr = JSONArray(file.readText())
+                val out = ArrayList<Project>()
+                for (i in 0 until arr.length()) out.add(Project.fromJson(arr.getJSONObject(i)))
+                out
+            } catch (e: Exception) {
+                mutableListOf()
+            }
         }
+        cachedProjects = loaded
+        return loaded
     }
 
     private fun write(list: List<Project>) {
@@ -122,5 +131,6 @@ class ProjectStore(private val file: File) {
             file.writeText(arr.toString())
             tmp.delete()
         }
+        cachedProjects = list.toMutableList()
     }
 }
