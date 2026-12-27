@@ -703,18 +703,19 @@ class EditorActivity : Activity() {
                         scrollX + horizontal.width >= clipButtons.width - dp(240)
                     ) appendClipBatch()
 
-                    // Treat the clip strip as a timeline surface: its left edge maps to
-                    // project time, so horizontal scrubbing updates the preview playhead.
+                    // Map the full horizontal scroll range to the full project duration.
+                    // Using the scroll range (rather than a fixed clip width) lets users
+                    // reach the final frame even when several clips fit in the viewport.
                     if (scrollX != oldScrollX && previewMediaUris.isNotEmpty()) {
-                        val clipWidthPx = dp(78).coerceAtLeast(1)
-                        val rawIndex = (scrollX / clipWidthPx).coerceIn(0, previewMediaUris.lastIndex)
-                        val clipIndex = rawIndex
-                        val withinClipPx = (scrollX - clipIndex * clipWidthPx).coerceAtLeast(0)
-                        val fraction = (withinClipPx.toFloat() / clipWidthPx.toFloat()).coerceIn(0f, 1f)
-                        var projectOffsetMs = 0L
-                        for (index in 0 until clipIndex) projectOffsetMs += clipDurationMs(index)
-                        val targetMs = projectOffsetMs +
-                            (clipDurationMs(clipIndex).coerceAtLeast(1L) * fraction).toLong()
+                        val totalDurationMs = previewMediaUris.indices
+                            .sumOf { clipDurationMs(it).coerceAtLeast(1L) }
+                            .coerceAtLeast(1L)
+                        val maxScroll = (horizontal.getChildAt(0)?.width ?: 0) - horizontal.width
+                        val scrollFraction = if (maxScroll > 0) {
+                            (scrollX.toFloat() / maxScroll.toFloat()).coerceIn(0f, 1f)
+                        } else 0f
+                        val targetMs = (totalDurationMs * scrollFraction).toLong()
+                            .coerceIn(0L, totalDurationMs)
                         pendingTimelineSeekMs = targetMs
                         playbackHandler.removeCallbacks(timelineSeekRunnable)
                         playbackHandler.postDelayed(timelineSeekRunnable, 90L)
