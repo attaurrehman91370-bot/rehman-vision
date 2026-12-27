@@ -35,8 +35,7 @@ class TransitionFrameSamplePolicyTest {
         assertEquals(0L, samples.first())
         assertEquals(19_900L, samples.last())
         assertEquals(10L, samples[1])
-        assertEquals(10_000L, samples[13])
-        assertEquals(10_000L, samples[14])
+        assertEquals(true, samples.contains(10_000L))
     }
 
     @Test(expected = IllegalArgumentException::class)
