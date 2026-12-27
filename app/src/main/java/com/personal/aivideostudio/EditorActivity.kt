@@ -2050,6 +2050,18 @@ class EditorActivity : Activity() {
     }
 
     private fun addAutoTransitionControls(panel: LinearLayout) {
+        panel.addView(button("▶  AUTO TRANSITION", "Automatically analyze and apply suitable transitions at every clip and split boundary") {
+            if (autoTransitionCategory == "all") {
+                AlertDialog.Builder(this)
+                    .setTitle("Auto Transition")
+                    .setMessage("Apply suitable transitions from all categories to every eligible clip and split boundary?")
+                    .setNegativeButton("Cancel", null)
+                    .setPositiveButton("OK") { _, _ -> analyzeAndApplyAutoTransitions(false, "all") }
+                    .show()
+            } else {
+                analyzeAndApplyAutoTransitions(false, autoTransitionCategory)
+            }
+        }, lp(-1, dp(54)))
         panel.addView(label("Choose a category, or leave All selected to use suitable transitions from every category.", 11, Color.LTGRAY), lp(-1, dp(42)))
         val categoryScroll = HorizontalScrollView(this).apply { isHorizontalScrollBarEnabled = false }
         val categoryRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
@@ -2064,18 +2076,6 @@ class EditorActivity : Activity() {
         }
         categoryScroll.addView(categoryRow)
         panel.addView(categoryScroll, lp(-1, dp(50)))
-        panel.addView(button("Auto Transition", "Automatically analyze and apply suitable transitions at every clip and split boundary") {
-            if (autoTransitionCategory == "all") {
-                AlertDialog.Builder(this)
-                    .setTitle("Auto Transition")
-                    .setMessage("Apply suitable transitions from all categories to every eligible clip and split boundary?")
-                    .setNegativeButton("Cancel", null)
-                    .setPositiveButton("OK") { _, _ -> analyzeAndApplyAutoTransitions(false, "all") }
-                    .show()
-            } else {
-                analyzeAndApplyAutoTransitions(false, autoTransitionCategory)
-            }
-        }, lp(-1, dp(52)))
         panel.addView(button("Regenerate Auto Transitions", "Reanalyze boundaries while preserving manual choices") {
             analyzeAndApplyAutoTransitions(true, autoTransitionCategory)
         }, lp(-1, dp(46)))
