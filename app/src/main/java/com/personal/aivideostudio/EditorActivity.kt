@@ -2486,16 +2486,12 @@ class EditorActivity : Activity() {
         val selectedCategory = VcsEffectCatalog.categories.firstOrNull { it.id == categoryId }
             ?: VcsEffectCatalog.categories.first()
         panel.addView(label("EFFECT CATEGORIES · REAL-TIME EXPORT RENDERERS", 11, Color.LTGRAY))
-        VcsEffectCatalog.categories.forEach { category ->
-            panel.addView(button(
-                if (category.id == selectedCategory.id) "✓  ${category.title}" else category.title,
-                "Show ${category.title} effects"
-            ) {
-                toolSettings.put("fx.effect_category", category.id)
-                toolSettings.put("fx.effect_page", 0)
-                saveDraft()
-                openTool("FX")
-            }, lp(-1, dp(42)))
+        categoryButtons(panel, VcsEffectCatalog.categories.map { it.title }, selectedCategory.title) { title ->
+            val category = VcsEffectCatalog.categories.firstOrNull { it.title == title } ?: return@categoryButtons
+            toolSettings.put("fx.effect_category", category.id)
+            toolSettings.put("fx.effect_page", 0)
+            saveDraft()
+            openTool("FX")
         }
         val allPresets = VcsEffectCatalog.presetsForCategory(selectedCategory.id)
         val page = toolSettings.optInt("fx.effect_page", 0).coerceIn(0, 9)
@@ -2505,7 +2501,7 @@ class EditorActivity : Activity() {
             val selected = toolSettings.optString("fx.effect_id", "") == preset.id
             val pending = previewEffectId == preset.id
             panel.addView(button(
-                (if (selected) "✓ APPLIED · " else if (pending) "• PREVIEW · " else "") + preset.name,
+                (if (selected) "✓ APPLIED · " else if (pending) "✓ PREVIEW · " else "") + preset.name,
                 "Select ${preset.name} for preview"
             ) {
                 previewEffectId = preset.id
@@ -2977,7 +2973,7 @@ class EditorActivity : Activity() {
         }
         val category = toolSettings.optString("filter.category", "All")
         VcsPresetCatalog.filters.filter { category == "All" || it.category == category }.forEach { preset ->
-            panel.addView(button(if (pendingFilterName == preset.name) "• " + preset.name + " · " + preset.category else preset.name + " · " + preset.category,
+            panel.addView(button(if (pendingFilterName == preset.name) "✓ SELECTED · " + preset.name + " · " + preset.category else preset.name + " · " + preset.category,
                 "Select filter " + preset.name + ", category " + preset.category) {
                 pendingFilterName = preset.name
                 announce(preset.name + " selected. Preview before applying.")
@@ -3027,7 +3023,7 @@ class EditorActivity : Activity() {
         val categories = listOf("All", "Documentary", "Islamic", "Nature")
         categoryButtons(panel, categories, animationCategory) { selected -> animationCategory = selected; openTool("Animation") }
         VcsPresetCatalog.animations.filter { it.kind == animationKind && (animationCategory == "All" || it.category == animationCategory) }.forEach { preset ->
-            panel.addView(button(if (pendingAnimationName == preset.name) "• " + preset.name else preset.name + " · " + preset.category,
+            panel.addView(button(if (pendingAnimationName == preset.name) "✓ SELECTED · " + preset.name else preset.name + " · " + preset.category,
                 "Select " + preset.kind + " animation " + preset.name + ", " + preset.category) {
                 pendingAnimationName = preset.name
                 announce(preset.name + " selected. Preview before applying.")
