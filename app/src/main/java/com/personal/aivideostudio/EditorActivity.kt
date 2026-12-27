@@ -4823,8 +4823,16 @@ class EditorActivity : Activity() {
         val listener = object : Transformer.Listener {
             override fun onCompleted(composition: androidx.media3.transformer.Composition, exportResult: ExportResult) {
                 if (!cancellationGuard.mayPublish()) {
-                    output.delete()
+                    activeTransformer = null
+                    transitionTailFrameFile?.delete()
+                    transitionTailFrameFile = null
+                    ExportCoordinator.transformer = null
+                    ExportCoordinator.cancellationGuard = null
                     ExportService.finish(applicationContext)
+                    exportProgressHandler.removeCallbacks(exportProgressTask)
+                    exportDialog?.dismiss()
+                    exportDialog = null
+                    output.delete()
                     return
                 }
                 activeTransformer = null
@@ -4870,7 +4878,7 @@ class EditorActivity : Activity() {
                     transitionTailFrameFile?.delete()
                     transitionTailFrameFile = null
                     ExportCoordinator.transformer = null
-                ExportCoordinator.cancellationGuard = null
+                    ExportCoordinator.cancellationGuard = null
                     ExportService.finish(applicationContext)
                     exportProgressHandler.removeCallbacks(exportProgressTask)
                     exportDialog?.dismiss()
