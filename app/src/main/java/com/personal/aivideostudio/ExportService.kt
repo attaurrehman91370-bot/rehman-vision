@@ -46,7 +46,7 @@ class ExportService : Service() {
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         when (intent?.action) {
             ACTION_CANCEL -> {
-                (currentTransformer ?: ExportCoordinator.transformer)?.cancel()
+                ExportCoordinator.cancelCurrentExport()
                 getSystemService(NotificationManager::class.java).notify(NOTIFICATION_ID, buildNotification(0, "Cancelling export…"))
             }
             ACTION_FINISH -> {
