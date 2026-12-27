@@ -693,7 +693,11 @@ class EditorActivity : Activity() {
                                 cell.addView(marker, FrameLayout.LayoutParams(dp(32), -1, Gravity.END))
                             }
                         }
-                        clipButtons.addView(cell, LinearLayout.LayoutParams(dp(78), dp(44)))
+                        // Scale clip cells by duration so a single long clip can be scrubbed.
+                        val durationMs = clipDurationMs(clipIndex).coerceAtLeast(1L)
+                        val timelineCellWidth = (durationMs / 1000L * dp(100))
+                            .coerceIn(dp(120), dp(2400))
+                        clipButtons.addView(cell, LinearLayout.LayoutParams(timelineCellWidth, dp(44)))
                     }
                 }
                 appendClipBatch()
@@ -703,19 +707,28 @@ class EditorActivity : Activity() {
                         scrollX + horizontal.width >= clipButtons.width - dp(240)
                     ) appendClipBatch()
 
-                    // Map the full horizontal scroll range to the full project duration.
-                    // Using the scroll range (rather than a fixed clip width) lets users
-                    // reach the final frame even when several clips fit in the viewport.
                     if (scrollX != oldScrollX && previewMediaUris.isNotEmpty()) {
+                        // Timeline dragging owns the playhead. Pause playback first so the
+                        // seek callback is not discarded while preview playback is active.
+                        if (previewPlaying) {
+                            previewPlaying = false
+                            playbackHandler.removeCallbacks(playbackTicker)
+                            pauseVideoPreview()
+                            overlayVideoView?.pause()
+                            previewOverlapVideoView?.pause()
+                            audioPlayer?.pause()
+                            voicePlayer?.pause()
+                            playButton?.text = "▶"
+                            playButton?.contentDescription = "Play preview"
+                        }
                         val totalDurationMs = previewMediaUris.indices
                             .sumOf { clipDurationMs(it).coerceAtLeast(1L) }
                             .coerceAtLeast(1L)
-                        val maxScroll = (horizontal.getChildAt(0)?.width ?: 0) - horizontal.width
-                        val scrollFraction = if (maxScroll > 0) {
-                            (scrollX.toFloat() / maxScroll.toFloat()).coerceIn(0f, 1f)
-                        } else 0f
+                        val maxScroll = ((horizontal.getChildAt(0)?.width ?: 0) - horizontal.width)
+                            .coerceAtLeast(1)
+                        val scrollFraction = (scrollX.toFloat() / maxScroll.toFloat()).coerceIn(0f, 1f)
                         val targetMs = (totalDurationMs * scrollFraction).toLong()
-                            .coerceIn(0L, totalDurationMs)
+                            .coerceIn(0L, (totalDurationMs - 1L).coerceAtLeast(0L))
                         pendingTimelineSeekMs = targetMs
                         playbackHandler.removeCallbacks(timelineSeekRunnable)
                         playbackHandler.postDelayed(timelineSeekRunnable, 90L)
