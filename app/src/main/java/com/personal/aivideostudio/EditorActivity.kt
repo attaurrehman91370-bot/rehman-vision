@@ -2163,6 +2163,14 @@ class EditorActivity : Activity() {
                     selectedCategory = category.id
                     renderCategories()
                     renderResults()
+                }.apply {
+                    setTextColor(Color.WHITE)
+                    isSelected = selectedCategory == category.id
+                    background = GradientDrawable().apply {
+                        cornerRadius = dp(10).toFloat()
+                        setColor(if (isSelected) 0xff176b48.toInt() else 0xff202020.toInt())
+                        setStroke(dp(1), if (isSelected) 0xff55d69a.toInt() else 0xff484848.toInt())
+                    }
                 }, LinearLayout.LayoutParams(-2, dp(42)).apply { setMargins(dp(2), 0, dp(2), 0) })
             }
         }
@@ -2171,12 +2179,20 @@ class EditorActivity : Activity() {
             val matches = TransitionCatalog.search(search.text?.toString().orEmpty(), selectedCategory)
             matches.take(60).forEach { definition ->
                 results.addView(button(
-                    if (definition.name == currentName) "✓ ${definition.name}" else definition.name,
+                    if (definition.name == currentName) "✓  ◧ ⇢ ◨  ${definition.name}" else "◧ ⇢ ◨  ${definition.name}",
                     "Use ${definition.name} at $description"
                 ) {
                     dialog.dismiss()
                     setAutoTransitionForBoundary(boundaryKey, description, definition.name)
-                }, lp(-1, dp(42)))
+                }.apply {
+                    gravity = Gravity.CENTER_VERTICAL or Gravity.START
+                    setTextColor(Color.WHITE)
+                    background = GradientDrawable().apply {
+                        cornerRadius = dp(8).toFloat()
+                        setColor(if (definition.name == currentName) 0xff176b48.toInt() else 0xff202020.toInt())
+                        setStroke(dp(1), if (definition.name == currentName) 0xff55d69a.toInt() else 0xff383838.toInt())
+                    }
+                }, LinearLayout.LayoutParams(-1, dp(46)).apply { setMargins(0, dp(2), 0, dp(2)) })
             }
             val status = if (matches.size > 60) "Showing 60 of ${matches.size} matches. Refine search." else "${matches.size} transitions found."
             results.addView(label(status, 11, Color.LTGRAY), lp(-1, dp(32)))
