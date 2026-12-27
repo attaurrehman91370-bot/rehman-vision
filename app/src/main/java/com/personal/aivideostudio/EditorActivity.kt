@@ -4265,14 +4265,7 @@ class EditorActivity : Activity() {
             val uri = Uri.parse(raw)
             val isVideo = resolvedMediaMimeType(uri)?.startsWith("video/") == true
             val duration = if (isVideo) {
-                if (raw == sourceVideo) firstVideoDuration else runCatching {
-                    MediaMetadataRetriever().let { retriever ->
-                        try {
-                            retriever.setDataSource(this, uri)
-                            retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_DURATION)?.toLongOrNull() ?: 5000L
-                        } finally { retriever.release() }
-                    }
-                }.getOrDefault(5000L)
+                if (raw == sourceVideo) firstVideoDuration else mediaDurationMs(uri)
             } else 5000L
             val savedTrim = clipTrims[clipStateKey(mediaIndex)]
             val isFirstVideo = mediaIndex == mediaSources.indexOf(sourceVideo)
