@@ -695,8 +695,9 @@ class EditorActivity : Activity() {
                         }
                         // Scale clip cells by duration so a single long clip can be scrubbed.
                         val durationMs = clipDurationMs(clipIndex).coerceAtLeast(1L)
-                        val timelineCellWidth = (durationMs / 1000L * dp(100))
-                            .coerceIn(dp(120), dp(2400))
+                        val timelineCellWidth = (durationMs / 1000L * dp(100).toLong())
+                            .coerceIn(dp(120).toLong(), dp(2400).toLong())
+                            .toInt()
                         clipButtons.addView(cell, LinearLayout.LayoutParams(timelineCellWidth, dp(44)))
                     }
                 }
