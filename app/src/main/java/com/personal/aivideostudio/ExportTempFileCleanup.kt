@@ -9,6 +9,7 @@ internal object ExportTempFileCleanup {
     const val DEFAULT_MAX_AGE_MS = 24L * 60L * 60L * 1000L
     private const val SILENCE_TEMP_PREFIX = "silence-"
     private const val SILENCE_TEMP_SUFFIX = ".wav.tmp"
+    private const val SILENCE_FILE_SUFFIX = ".wav"
 
     fun isExpiredTransitionTail(
         name: String,
@@ -27,7 +28,8 @@ internal object ExportTempFileCleanup {
         nowMs: Long,
         maxAgeMs: Long = DEFAULT_MAX_AGE_MS
     ): Boolean {
-        val ownedSilenceTemp = name.startsWith(SILENCE_TEMP_PREFIX) && name.endsWith(SILENCE_TEMP_SUFFIX)
+        val ownedSilenceTemp = name.startsWith(SILENCE_TEMP_PREFIX) &&
+            (name.endsWith(SILENCE_TEMP_SUFFIX) || name.endsWith(SILENCE_FILE_SUFFIX))
         if (!ownedSilenceTemp) return false
         if (lastModifiedMs <= 0L || nowMs < lastModifiedMs || maxAgeMs < 0L) return false
         return nowMs - lastModifiedMs >= maxAgeMs
