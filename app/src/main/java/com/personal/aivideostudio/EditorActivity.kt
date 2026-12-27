@@ -697,11 +697,28 @@ class EditorActivity : Activity() {
                     }
                 }
                 appendClipBatch()
-                clipScroll.setOnScrollChangeListener { view, scrollX, _, _, _ ->
+                clipScroll.setOnScrollChangeListener { view, scrollX, _, oldScrollX, _ ->
                     val horizontal = view as HorizontalScrollView
                     if (renderedClipCount < previewMediaUris.size &&
                         scrollX + horizontal.width >= clipButtons.width - dp(240)
                     ) appendClipBatch()
+
+                    // Treat the clip strip as a timeline surface: its left edge maps to
+                    // project time, so horizontal scrubbing updates the preview playhead.
+                    if (scrollX != oldScrollX && previewMediaUris.isNotEmpty() && !previewPlaying) {
+                        val clipWidthPx = dp(78).coerceAtLeast(1)
+                        val rawIndex = (scrollX / clipWidthPx).coerceIn(0, previewMediaUris.lastIndex)
+                        val clipIndex = rawIndex
+                        val withinClipPx = (scrollX - clipIndex * clipWidthPx).coerceAtLeast(0)
+                        val fraction = (withinClipPx.toFloat() / clipWidthPx.toFloat()).coerceIn(0f, 1f)
+                        var projectOffsetMs = 0L
+                        for (index in 0 until clipIndex) projectOffsetMs += clipDurationMs(index)
+                        val targetMs = projectOffsetMs +
+                            (clipDurationMs(clipIndex).coerceAtLeast(1L) * fraction).toLong()
+                        pendingTimelineSeekMs = targetMs
+                        playbackHandler.removeCallbacks(timelineSeekRunnable)
+                        playbackHandler.postDelayed(timelineSeekRunnable, 90L)
+                    }
                 }
                 row.addView(clipScroll, LinearLayout.LayoutParams(0, dp(44), 1f))
             } else if (i == 4 || i == 5) {
