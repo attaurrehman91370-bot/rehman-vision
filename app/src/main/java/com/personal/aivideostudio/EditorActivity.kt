@@ -315,6 +315,7 @@ class EditorActivity : Activity() {
     }
     private val playbackHandler = Handler(Looper.getMainLooper())
     private val mediaDurationCache = MediaDurationCache(256)
+    private val mediaAspectRatioCache = android.util.LruCache<String, Float>(256)
     private val clipDurationCache = ClipDurationCache(512)
     private val firstVideoIndexCache = FirstVideoIndexCache()
     private var previewMediaUris: List<Uri> = emptyList()
@@ -1872,26 +1873,35 @@ class EditorActivity : Activity() {
         for(i in pixels.indices){val c=pixels[i];val r=Color.red(c);val g=Color.green(c);val b=Color.blue(c);if(g>90&&g>r*1.22&&g>b*1.16)pixels[i]=Color.TRANSPARENT}
         result.setPixels(pixels,0,result.width,0,0,result.width,result.height);return result
     }
-    private fun buildCanvasBarsOverlay(uri: Uri, outputRatio: Float, outputWidth: Int, outputHeight: Int): BitmapOverlay? {
-        val backgroundName = toolSettings.optString("ratio.canvas_background", "Black")
-        if (backgroundName.startsWith("Blur ") || backgroundName == "Smart Extend") return null
-        var sourceRatio = outputRatio
-        runCatching {
-            if (resolvedMediaMimeType(uri)?.startsWith("video/") == true) {
+    private fun mediaAspectRatio(uri: Uri, fallback: Float): Float {
+        val key = uri.toString()
+        mediaAspectRatioCache.get(key)?.let { return it }
+        val ratio = runCatching {
+            if ((resolvedMediaMimeType(uri) ?: "").startsWith("video/")) {
                 MediaMetadataRetriever().let { retriever ->
                     try {
                         retriever.setDataSource(this, uri)
-                        val w = retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_VIDEO_WIDTH)?.toFloatOrNull() ?: 0f
-                        val h = retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_VIDEO_HEIGHT)?.toFloatOrNull() ?: 0f
-                        if (w > 0f && h > 0f) sourceRatio = w / h
-                    } finally { retriever.release() }
+                        val width = retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_VIDEO_WIDTH)?.toFloatOrNull() ?: 0f
+                        val height = retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_VIDEO_HEIGHT)?.toFloatOrNull() ?: 0f
+                        if (width > 0f && height > 0f) width / height else fallback
+                    } finally {
+                        retriever.release()
+                    }
                 }
             } else {
                 val options = BitmapFactory.Options().apply { inJustDecodeBounds = true }
                 contentResolver.openInputStream(uri)?.use { BitmapFactory.decodeStream(it, null, options) }
-                if (options.outWidth > 0 && options.outHeight > 0) sourceRatio = options.outWidth.toFloat() / options.outHeight.toFloat()
+                if (options.outWidth > 0 && options.outHeight > 0) options.outWidth.toFloat() / options.outHeight.toFloat() else fallback
             }
-        }
+        }.getOrDefault(fallback)
+        if (ratio.isFinite() && ratio > 0f) mediaAspectRatioCache.put(key, ratio)
+        return ratio
+    }
+
+    private fun buildCanvasBarsOverlay(uri: Uri, outputRatio: Float, outputWidth: Int, outputHeight: Int): BitmapOverlay? {
+        val backgroundName = toolSettings.optString("ratio.canvas_background", "Black")
+        if (backgroundName.startsWith("Blur ") || backgroundName == "Smart Extend") return null
+        val sourceRatio = mediaAspectRatio(uri, outputRatio)
         val bitmap = Bitmap.createBitmap(outputWidth, outputHeight, Bitmap.Config.ARGB_8888)
         val canvas = Canvas(bitmap)
         val fill = when (backgroundName) {
@@ -4426,10 +4436,7 @@ class EditorActivity : Activity() {
                 val canvasBackground = toolSettings.optString("ratio.canvas_background", "Black")
                 if (canvasBackground.startsWith("Blur ") || canvasBackground == "Smart Extend") {
                     val sigma = when (canvasBackground) { "Blur Low" -> 5f; "Blur Medium" -> 10f; "Smart Extend" -> 18f; else -> 16f }
-                    val sourceRatio = runCatching {
-                        if (isVideo) MediaMetadataRetriever().let { retriever -> try { retriever.setDataSource(this, uri); val w = retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_VIDEO_WIDTH)?.toFloatOrNull() ?: 9f; val h = retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_VIDEO_HEIGHT)?.toFloatOrNull() ?: 16f; w / h } finally { retriever.release() } }
-                        else BitmapFactory.Options().let { options -> options.inJustDecodeBounds = true; contentResolver.openInputStream(uri)?.use { BitmapFactory.decodeStream(it, null, options) }; if (options.outWidth > 0 && options.outHeight > 0) options.outWidth.toFloat() / options.outHeight else ratio }
-                    }.getOrDefault(ratio)
+                    val sourceRatio = mediaAspectRatio(uri, ratio)
                     val sharpX = if (sourceRatio < ratio) sourceRatio / ratio else 1f
                     val sharpY = if (sourceRatio > ratio) ratio / sourceRatio else 1f
                     segmentEffects.add(GaussianBlurWithFrameOverlaid(sigma, sharpX.coerceIn(0.05f,1f), sharpY.coerceIn(0.05f,1f)))
