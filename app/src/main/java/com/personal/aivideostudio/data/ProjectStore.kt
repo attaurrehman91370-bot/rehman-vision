@@ -119,26 +119,26 @@ class ProjectStore(private val file: File) {
 
     private fun read(): MutableList<Project> {
         cachedProjects?.let { return it }
-        val loaded = if (!file.exists()) {
+        val loaded = try {
+            // Always ask AtomicFile to open the store. It can restore its .bak file
+            // when the base file is missing after an interrupted write.
+            val text = atomicFile.openRead().bufferedReader(Charsets.UTF_8).use { it.readText() }
+            val arr = JSONArray(text)
+            val out = ArrayList<Project>()
+            for (i in 0 until arr.length()) out.add(Project.fromJson(arr.getJSONObject(i)))
+            out
+        } catch (missing: java.io.FileNotFoundException) {
             mutableListOf()
-        } else {
-            try {
-                val text = atomicFile.openRead().bufferedReader(Charsets.UTF_8).use { it.readText() }
-                val arr = JSONArray(text)
-                val out = ArrayList<Project>()
-                for (i in 0 until arr.length()) out.add(Project.fromJson(arr.getJSONObject(i)))
-                out
-            } catch (e: Exception) {
-                // Preserve damaged data for recovery instead of silently discarding it
-                // on the next project save.
-                runCatching {
-                    if (file.isFile && file.length() > 0L) {
-                        val backup = File(file.parentFile, "${file.name}.corrupt-${System.currentTimeMillis()}")
-                        file.copyTo(backup, overwrite = false)
-                    }
+        } catch (e: Exception) {
+            // Preserve damaged data for recovery instead of silently discarding it
+            // on the next project save.
+            runCatching {
+                if (file.isFile && file.length() > 0L) {
+                    val backup = File(file.parentFile, "${file.name}.corrupt-${System.currentTimeMillis()}")
+                    file.copyTo(backup, overwrite = false)
                 }
-                mutableListOf()
             }
+            mutableListOf()
         }
         cachedProjects = loaded
         return loaded
