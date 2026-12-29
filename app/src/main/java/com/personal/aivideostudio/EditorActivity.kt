@@ -642,6 +642,15 @@ class EditorActivity : Activity() {
                 val clipScroll = HorizontalScrollView(this@EditorActivity).apply {
                     isHorizontalScrollBarEnabled = false
                     addView(clipButtons)
+                    // Keep the fixed center playhead able to reach both exact timeline ends.
+                    // Without half-viewport end insets, the first and last frames are
+                    // physically unreachable by horizontal scrubbing.
+                    addOnLayoutChangeListener { view, left, _, right, _, _, _, _, _ ->
+                        val endInset = ((right - left).coerceAtLeast(0)) / 2
+                        if (clipButtons.paddingLeft != endInset || clipButtons.paddingRight != endInset) {
+                            clipButtons.setPadding(endInset, clipButtons.paddingTop, endInset, clipButtons.paddingBottom)
+                        }
+                    }
                 }
                 var renderedClipCount = 0
                 var videoNumber = 0
