@@ -1,6 +1,7 @@
 package com.personal.aivideostudio
 
 import androidx.media3.common.util.UnstableApi
+import androidx.media3.transformer.Transformer
 
 /**
  * Holds the active export engine independently of EditorActivity.
