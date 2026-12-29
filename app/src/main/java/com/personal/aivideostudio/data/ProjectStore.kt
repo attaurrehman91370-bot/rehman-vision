@@ -99,6 +99,18 @@ class ProjectStore(private val file: File) {
         Unit
     }
 
+    /** Delete only the supplied project IDs. Unselected projects are preserved. */
+    fun deleteMany(ids: Collection<String>) = synchronized(lock) {
+        if (ids.isEmpty()) return@synchronized
+        val selected = ids.toHashSet()
+        val list = read()
+        val removed = list.filter { it.id in selected }
+        if (removed.isEmpty()) return@synchronized
+        list.removeAll { it.id in selected }
+        write(list)
+        removed.forEach { project -> project.thumbnailPath?.let { File(it).delete() } }
+    }
+
     fun deleteAll() = synchronized(lock) {
         val list = read()
         list.forEach { project -> project.thumbnailPath?.let { File(it).delete() } }
