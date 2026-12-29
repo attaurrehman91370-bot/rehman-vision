@@ -79,6 +79,7 @@ class AudioSpatialProcessor(
         output.flip()
     }
 
+    @Deprecated("Deprecated Media3 lifecycle callback; required for processor state reset.")
     override fun onFlush() {
         delayLines.forEach { it.fill(0f) }
         writeFrame = 0
