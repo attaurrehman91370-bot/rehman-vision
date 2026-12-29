@@ -503,10 +503,16 @@ class EditorActivity : Activity() {
         root.gravity = Gravity.CENTER
         root.addView(label(getString(com.personal.aivideostudio.R.string.home_title), 24, Color.WHITE), lp(-1, dp(64)))
         root.addView(label("Create and edit videos", 14, Color.LTGRAY), lp(-1, dp(44)))
+        // Place the primary action a little lower, closer to the physical
+        // volume-button area, while keeping the home screen vertically balanced.
+        root.addView(View(this).apply { isFocusable = false }, lp(1, dp(54)))
         root.addView(button("New Project", "Open video editor") {
             screen = "editor"
             render()
-        }, lp(-1, dp(52)))
+        }, LinearLayout.LayoutParams(-1, dp(46)).apply {
+            leftMargin = dp(18)
+            rightMargin = dp(18)
+        })
         root.addView(button("Settings", "Open settings") {
             screen = "settings"
             render()
