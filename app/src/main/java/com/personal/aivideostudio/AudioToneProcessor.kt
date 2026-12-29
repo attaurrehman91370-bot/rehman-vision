@@ -87,6 +87,7 @@ class AudioToneProcessor(
         output.flip()
     }
 
+    @Deprecated("Deprecated Media3 lifecycle callback; required for processor state reset.")
     override fun onFlush() { filters.forEach { it.reset() }; envelope = 0.0 }
     override fun onReset() { filters = emptyList(); channelCount = 0; envelope = 0.0 }
 
