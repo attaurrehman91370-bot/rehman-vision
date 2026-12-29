@@ -1,5 +1,6 @@
 package com.personal.aivideostudio.data
 
+import android.util.AtomicFile
 import org.json.JSONArray
 import java.io.File
 import java.util.UUID
@@ -11,6 +12,7 @@ import java.util.UUID
 class ProjectStore(private val file: File) {
 
     private val lock = Any()
+    private val atomicFile = AtomicFile(file)
 
     // Project metadata is loaded once per store instance; repeated home renders stay memory-only.
     private var cachedProjects: MutableList<Project>? = null
@@ -109,11 +111,20 @@ class ProjectStore(private val file: File) {
             mutableListOf()
         } else {
             try {
-                val arr = JSONArray(file.readText())
+                val text = atomicFile.openRead().bufferedReader(Charsets.UTF_8).use { it.readText() }
+                val arr = JSONArray(text)
                 val out = ArrayList<Project>()
                 for (i in 0 until arr.length()) out.add(Project.fromJson(arr.getJSONObject(i)))
                 out
             } catch (e: Exception) {
+                // Preserve damaged data for recovery instead of silently discarding it
+                // on the next project save.
+                runCatching {
+                    if (file.isFile && file.length() > 0L) {
+                        val backup = File(file.parentFile, "${file.name}.corrupt-${System.currentTimeMillis()}")
+                        file.copyTo(backup, overwrite = false)
+                    }
+                }
                 mutableListOf()
             }
         }
@@ -125,11 +136,15 @@ class ProjectStore(private val file: File) {
         val arr = JSONArray()
         list.forEach { arr.put(it.toJson()) }
         file.parentFile?.mkdirs()
-        val tmp = File(file.parentFile, file.name + ".tmp")
-        tmp.writeText(arr.toString())
-        if (!tmp.renameTo(file)) {
-            file.writeText(arr.toString())
-            tmp.delete()
+        var output: java.io.FileOutputStream? = null
+        try {
+            output = atomicFile.startWrite()
+            output.write(arr.toString().toByteArray(Charsets.UTF_8))
+            atomicFile.finishWrite(output)
+            output = null
+        } catch (failure: Exception) {
+            output?.let { atomicFile.failWrite(it) }
+            throw failure
         }
         cachedProjects = list.toMutableList()
     }
