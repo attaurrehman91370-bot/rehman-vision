@@ -3644,43 +3644,7 @@ class EditorActivity : Activity() {
                 val scale = minOf(1f, 1280f / maxOf(width, height).toFloat())
                 val targetWidth = (width * scale).toInt().coerceAtLeast(1)
                 val targetHeight = (height * scale).toInt().coerceAtLeast(1)
-                if (Build.VERSION.SDK_INT >= 27) {
-                    retriever.getScaledFrameAtTime(timeUs, MediaMetadataRetriever.OPTION_CLOSEST_SYNC, targetWidth, targetHeight)
-                } else {
-                    retriever.getFrameAtTime(timeUs, MediaMetadataRetriever.OPTION_CLOSEST_SYNC)
-                }
-            } finally {
-                retriever.release()
-            } ?: run {
-                announce("Could not capture this frame.")
-                return
-            }
-            val file = projectMediaFile("freeze-frame", "jpg")
-            outputFile = file
-            try {
-                FileOutputStream(file).use { stream ->
-                    if (!bitmap.compress(Bitmap.CompressFormat.JPEG, 94, stream)) {
-                        throw IllegalStateException("Could not write the captured frame.")
-                    }
-                }
-            } finally {
-                bitmap.recycle()
-            }
-            saveSnapshot()
-            val frozen = FileProvider.getUriForFile(this, "${packageName}.fileprovider", file)
-            val updated = previewMediaUris.toMutableList()
-            updated.add(currentPreviewIndex + 1, frozen)
-            previewMediaUris = updated
-            previewClipIds.add(currentPreviewIndex + 1, ClipInstanceIdentity.newId())
-            savedMediaOrder = updated.map { it.toString() }
-            currentPreviewIndex++
-            saveDraft()
-            render()
-            announce("Freeze frame inserted as a still clip.")
-        }.onFailure {
-            outputFile?.delete()
-            announce("Freeze frame failed: " + (it.message ?: "unknown error"))
-        }
+                retriever.getScaledFrameAtTime(timeUs, MediaMetadataRetriever.OPTION_CLOSEST_SYNC, targetWidth, targetHeight)
     }
     private fun extractSelectedAudio(){
         val uri=previewMediaUris.getOrNull(currentPreviewIndex)?:return
@@ -5133,8 +5097,7 @@ class EditorActivity : Activity() {
             val targetWidth = (width * scale).toInt().coerceAtLeast(1)
             val targetHeight = (height * scale).toInt().coerceAtLeast(1)
             val timeUs = ((source.sourceEndMs - 1L).coerceAtLeast(0L)) * 1_000L
-            val frame = if (Build.VERSION.SDK_INT >= 27) {
-                retriever.getScaledFrameAtTime(timeUs, MediaMetadataRetriever.OPTION_CLOSEST, targetWidth, targetHeight)
+            val frame = retriever.getScaledFrameAtTime(timeUs, MediaMetadataRetriever.OPTION_CLOSEST, targetWidth, targetHeight)
             } else {
                 retriever.getFrameAtTime(timeUs, MediaMetadataRetriever.OPTION_CLOSEST)
             }
@@ -5215,85 +5178,6 @@ class EditorActivity : Activity() {
             for (timeUs in sampleTimesUs) {
                 val frame = if (Build.VERSION.SDK_INT >= 27) {
                     retriever.getScaledFrameAtTime(timeUs, MediaMetadataRetriever.OPTION_CLOSEST, 640, 640)
-                } else {
-                    retriever.getFrameAtTime(timeUs, MediaMetadataRetriever.OPTION_CLOSEST)
-                } ?: return "A representative rendered video frame could not be decoded at ${timeUs / 1_000L} ms."
-                frame.recycle()
-            }
-            null
-        } catch (failure: Exception) {
-            "The rendered MP4 could not be inspected: ${failure.message ?: failure.javaClass.simpleName}"
-        } finally {
-            runCatching { extractor.release() }
-            runCatching { retriever.release() }
-        }
-    }
-
-    private fun publishExport(file: File) {
-        if (!file.exists() || file.length() == 0L) {
-            file.delete()
-            ExportCoordinator.cancellationGuard = null
-            ExportService.finish(applicationContext)
-            Toast.makeText(this, "Export output file is missing.", Toast.LENGTH_LONG).show()
-            return
-        }
-        var pendingMediaStoreUri: Uri? = null
-        var legacySavedFile: File? = null
-        runCatching {
-            val outputUri: Uri
-            if (android.os.Build.VERSION.SDK_INT >= 29) {
-                val values = ContentValues().apply {
-                    put(MediaStore.Video.Media.DISPLAY_NAME, file.name)
-                    put(MediaStore.Video.Media.MIME_TYPE, "video/mp4")
-                    put(MediaStore.Video.Media.RELATIVE_PATH, Environment.DIRECTORY_MOVIES + "/VisionCraftStudio")
-                    put(MediaStore.Video.Media.IS_PENDING, 1)
-                }
-                outputUri = contentResolver.insert(MediaStore.Video.Media.EXTERNAL_CONTENT_URI, values)
-                    ?: throw IllegalStateException("Could not create Movies output entry")
-                pendingMediaStoreUri = outputUri
-                contentResolver.openOutputStream(outputUri)?.use { target -> file.inputStream().use { it.copyTo(target) } }
-                    ?: throw IllegalStateException("Could not write exported video")
-                values.clear()
-                values.put(MediaStore.Video.Media.IS_PENDING, 0)
-                if (contentResolver.update(outputUri, values, null, null) <= 0) {
-                    throw IllegalStateException("Could not finalize the Movies output entry")
-                }
-                pendingMediaStoreUri = null
-                file.delete()
-            } else {
-                val folder = getExternalFilesDir(Environment.DIRECTORY_MOVIES) ?: filesDir
-                val saved = File(folder, file.name)
-                legacySavedFile = saved
-                file.copyTo(saved, overwrite = true)
-                file.delete()
-                outputUri = FileProvider.getUriForFile(this, "$packageName.fileprovider", saved)
-            }
-            // Stop the foreground progress service as soon as the verified file is saved.
-            ExportService.complete(applicationContext)
-            Toast.makeText(applicationContext, "Video saved to Movies/VisionCraftStudio.", Toast.LENGTH_LONG).show()
-            if (!isFinishing && !isDestroyed) {
-                announce("Export complete. Video saved.")
-                AlertDialog.Builder(this)
-                    .setTitle("Export complete")
-                    .setMessage("Your video is saved in Movies/VisionCraftStudio.")
-                    .setPositiveButton("Share") { _, _ ->
-                        startActivity(Intent.createChooser(Intent(Intent.ACTION_SEND).apply {
-                            type = "video/mp4"
-                            putExtra(Intent.EXTRA_STREAM, outputUri)
-                            addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
-                        }, "Share exported video"))
-                    }
-                    .setNegativeButton("Done", null)
-                    .show()
-            }
-        }.onFailure {
-            pendingMediaStoreUri?.let { uri -> runCatching { contentResolver.delete(uri, null, null) } }
-            legacySavedFile?.delete()
-            file.delete()
-            ExportCoordinator.cancellationGuard = null
-            ExportService.finish(applicationContext)
-            Toast.makeText(this, "Export completed but saving failed: " + (it.message ?: "Unknown error"), Toast.LENGTH_LONG).show()
-        }
     }
 
     override fun onRequestPermissionsResult(requestCode:Int,permissions:Array<out String>,grantResults:IntArray){super.onRequestPermissionsResult(requestCode,permissions,grantResults);if(grantResults.firstOrNull()==PackageManager.PERMISSION_GRANTED){if(requestCode==8104)startVoiceCountdown()else if(requestCode==8105)startAutoCaptions()}else if(requestCode==8104||requestCode==8105)announce("Microphone permission is required for this audio feature.")}
