@@ -2168,6 +2168,7 @@ class EditorActivity : Activity() {
         content.addView(resultsScroll, LinearLayout.LayoutParams(-1, dp(360)))
         lateinit var dialog: AlertDialog
         lateinit var renderResults: () -> Unit
+        var visibleResultLimit = 60
         fun renderCategories() {
             categoryRow.removeAllViews()
             val options = listOf(TransitionCatalog.Category("all", "All")) + TransitionCatalog.categories
@@ -2193,7 +2194,7 @@ class EditorActivity : Activity() {
         renderResults = {
             results.removeAllViews()
             val matches = TransitionCatalog.search(search.text?.toString().orEmpty(), selectedCategory)
-            matches.take(60).forEach { definition ->
+            matches.take(visibleResultLimit).forEach { definition ->
                 results.addView(button(
                     (if (definition.name == currentName) "✓ " else "") + "◧ ⇢ ◨\n" + definition.name,
                     "Use ${definition.name} at $description"
@@ -2217,16 +2218,30 @@ class EditorActivity : Activity() {
                     setMargins(dp(3), dp(4), dp(3), dp(4))
                 })
             }
-            val status = if (matches.size > 60) "Showing 60 of ${matches.size} matches. Refine search." else "${matches.size} transitions found."
+            val status = if (matches.size > visibleResultLimit) "Showing $visibleResultLimit of ${matches.size} matches." else "${matches.size} transitions found."
             results.addView(label(status, 11, Color.LTGRAY), android.widget.GridLayout.LayoutParams().apply {
                 width = -1
                 height = dp(32)
                 columnSpec = android.widget.GridLayout.spec(0, 3)
             })
+            if (matches.size > visibleResultLimit) {
+                results.addView(button("Load more transitions", "Show more matching transitions") {
+                    visibleResultLimit = (visibleResultLimit + 60).coerceAtMost(matches.size)
+                    renderResults()
+                }, android.widget.GridLayout.LayoutParams().apply {
+                    width = -1
+                    height = dp(48)
+                    columnSpec = android.widget.GridLayout.spec(0, 3)
+                    setMargins(dp(3), dp(6), dp(3), dp(6))
+                })
+            }
         }
         search.addTextChangedListener(object : android.text.TextWatcher {
             override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) = Unit
-            override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) { renderResults() }
+            override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) {
+                visibleResultLimit = 60
+                renderResults()
+            }
             override fun afterTextChanged(s: android.text.Editable?) = Unit
         })
         renderCategories()
@@ -2586,6 +2601,23 @@ class EditorActivity : Activity() {
         val page = toolSettings.optInt("fx.effect_page", 0).coerceIn(0, 9)
         val visiblePresets = allPresets.drop(page * 15).take(15)
         panel.addView(label("${selectedCategory.title.uppercase()} · ${allPresets.size} EFFECTS · PAGE ${page + 1}/10", 11, Color.WHITE))
+        val pageControls = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+        }
+        pageControls.addView(button("Previous effects", "Show previous effects page") {
+            toolSettings.put("fx.effect_page", (page - 1).coerceAtLeast(0))
+            saveDraft()
+            openTool("FX")
+        }.apply { isEnabled = page > 0; alpha = if (page > 0) 1f else 0.35f },
+            LinearLayout.LayoutParams(0, dp(44), 1f))
+        pageControls.addView(button("Next effects", "Show next effects page") {
+            toolSettings.put("fx.effect_page", (page + 1).coerceAtMost(9))
+            saveDraft()
+            openTool("FX")
+        }.apply { isEnabled = page < 9; alpha = if (page < 9) 1f else 0.35f },
+            LinearLayout.LayoutParams(0, dp(44), 1f))
+        panel.addView(pageControls, lp(-1, dp(48)))
         addPresetGallery(
             panel,
             visiblePresets.map { it.name to selectedCategory.title },
