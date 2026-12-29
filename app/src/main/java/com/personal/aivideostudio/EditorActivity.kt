@@ -2163,7 +2163,7 @@ class EditorActivity : Activity() {
         val categoryRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
         categoryScroll.addView(categoryRow)
         content.addView(categoryScroll, lp(-1, dp(48)))
-        val results = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        val results = android.widget.GridLayout(this).apply { columnCount = 3; useDefaultMargins = false }
         val resultsScroll = ScrollView(this).apply { addView(results) }
         content.addView(resultsScroll, LinearLayout.LayoutParams(-1, dp(360)))
         lateinit var dialog: AlertDialog
@@ -2195,23 +2195,34 @@ class EditorActivity : Activity() {
             val matches = TransitionCatalog.search(search.text?.toString().orEmpty(), selectedCategory)
             matches.take(60).forEach { definition ->
                 results.addView(button(
-                    if (definition.name == currentName) "✓  ◧ ⇢ ◨  ${definition.name}" else "◧ ⇢ ◨  ${definition.name}",
+                    (if (definition.name == currentName) "✓ " else "") + "◧ ⇢ ◨\n" + definition.name,
                     "Use ${definition.name} at $description"
                 ) {
                     dialog.dismiss()
                     setAutoTransitionForBoundary(boundaryKey, description, definition.name)
                 }.apply {
-                    gravity = Gravity.CENTER_VERTICAL or Gravity.START
+                    gravity = Gravity.CENTER
+                    textSize = 11f
+                    maxLines = 3
                     setTextColor(Color.WHITE)
                     background = GradientDrawable().apply {
-                        cornerRadius = dp(8).toFloat()
-                        setColor(if (definition.name == currentName) 0xff176b48.toInt() else 0xff202020.toInt())
-                        setStroke(dp(1), if (definition.name == currentName) 0xff55d69a.toInt() else 0xff383838.toInt())
+                        cornerRadius = dp(12).toFloat()
+                        setColor(if (definition.name == currentName) 0xff343b3d.toInt() else 0xff252525.toInt())
+                        setStroke(dp(if (definition.name == currentName) 2 else 1), if (definition.name == currentName) 0xff20c5d5.toInt() else 0xff484848.toInt())
                     }
-                }, LinearLayout.LayoutParams(-1, dp(46)).apply { setMargins(0, dp(2), 0, dp(2)) })
+                }, android.widget.GridLayout.LayoutParams().apply {
+                    width = 0
+                    height = dp(104)
+                    columnSpec = android.widget.GridLayout.spec(android.widget.GridLayout.UNDEFINED, 1f)
+                    setMargins(dp(3), dp(4), dp(3), dp(4))
+                })
             }
             val status = if (matches.size > 60) "Showing 60 of ${matches.size} matches. Refine search." else "${matches.size} transitions found."
-            results.addView(label(status, 11, Color.LTGRAY), lp(-1, dp(32)))
+            results.addView(label(status, 11, Color.LTGRAY), android.widget.GridLayout.LayoutParams().apply {
+                width = -1
+                height = dp(32)
+                columnSpec = android.widget.GridLayout.spec(0, 3)
+            })
         }
         search.addTextChangedListener(object : android.text.TextWatcher {
             override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) = Unit
