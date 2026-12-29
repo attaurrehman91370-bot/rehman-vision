@@ -1,25 +1,21 @@
 package com.personal.aivideostudio
 
 import androidx.media3.common.util.UnstableApi
-import androidx.media3.transformer.Transformer
-import java.lang.ref.WeakReference
 
+/**
+ * Holds the active export engine independently of EditorActivity.
+ *
+ * The foreground service and notification actions must keep the Transformer and
+ * cancellation guard strongly reachable if Android destroys the editor Activity
+ * while an export is running. Every terminal export path clears these references.
+ */
 @UnstableApi
 internal object ExportCoordinator {
-    @Volatile private var transformerRef: WeakReference<Transformer>? = null
-    @Volatile private var cancellationGuardRef: WeakReference<ExportCancellationGuard>? = null
+    @Volatile
+    var transformer: Transformer? = null
 
-    var transformer: Transformer?
-        get() = transformerRef?.get()
-        set(value) {
-            transformerRef = value?.let(::WeakReference)
-        }
-
-    var cancellationGuard: ExportCancellationGuard?
-        get() = cancellationGuardRef?.get()
-        set(value) {
-            cancellationGuardRef = value?.let(::WeakReference)
-        }
+    @Volatile
+    var cancellationGuard: ExportCancellationGuard? = null
 
     fun cancelCurrentExport() {
         cancellationGuard?.cancel()
