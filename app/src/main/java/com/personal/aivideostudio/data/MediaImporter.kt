@@ -109,7 +109,7 @@ class MediaImporter(
             val width = retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_VIDEO_WIDTH)?.toIntOrNull() ?: 0
             val height = retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_VIDEO_HEIGHT)?.toIntOrNull() ?: 0
             fun frameAt(timeUs: Long): Bitmap? {
-                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O_MR1 && width > 0 && height > 0) {
+                if (width > 0 && height > 0) {
                     val scale = minOf(1f, MAX_VIDEO_FRAME_EDGE.toFloat() / maxOf(width, height))
                     val targetWidth = (width * scale).toInt().coerceAtLeast(1)
                     val targetHeight = (height * scale).toInt().coerceAtLeast(1)
