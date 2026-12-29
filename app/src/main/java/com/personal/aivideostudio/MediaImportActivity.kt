@@ -438,9 +438,7 @@ class MediaImportActivity : ComponentActivity() {
     private fun loadThumbnail(item: ImportMediaItem): Bitmap? = runCatching {
         val width = if (boosterEnabled) dp(112) else dp(160)
         val height = if (boosterEnabled) dp(84) else dp(120)
-        if (Build.VERSION.SDK_INT >= 29) {
-            contentResolver.loadThumbnail(item.uri, android.util.Size(width, height), null)
-        } else if (item.isVideo) {
+        if (item.isVideo) {
             MediaMetadataRetriever().let { retriever ->
                 try {
                     retriever.setDataSource(this, item.uri)
