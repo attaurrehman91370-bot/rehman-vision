@@ -892,9 +892,10 @@ class EditorActivity : Activity() {
                     includeFontPadding = false
                     setPadding(dp(5), dp(4), dp(5), dp(4))
                 }
-                addView(item, LinearLayout.LayoutParams(dp(148), dp(92)).apply {
-                    marginStart = dp(4)
-                    marginEnd = dp(4)
+                // Four equally sized tools fit on screen; remaining tools stay horizontally scrollable.
+                addView(item, LinearLayout.LayoutParams(0, dp(92), 1f).apply {
+                    marginStart = dp(2)
+                    marginEnd = dp(2)
                 })
             }
         })
