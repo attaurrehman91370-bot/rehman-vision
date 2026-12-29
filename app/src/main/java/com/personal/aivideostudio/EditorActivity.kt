@@ -1579,7 +1579,7 @@ class EditorActivity : Activity() {
             }
         }
         runCatching {
-            activeDenoiseTransformer = Transformer.Builder(this)
+            activeDenoiseTransformer = Transformer.Builder(applicationContext)
                 .setAudioMimeType(MimeTypes.AUDIO_AAC)
                 .addListener(listener)
                 .build()
@@ -5091,12 +5091,12 @@ class EditorActivity : Activity() {
             if (!supportsH264ExportSize(evenWidth, evenHeight)) {
                 throw IllegalStateException("This device does not report an H.264 encoder that supports ${evenWidth}×${evenHeight} at 30 FPS. Choose a lower resolution.")
             }
-            val encoderFactory = DefaultEncoderFactory.Builder(this)
+            val encoderFactory = DefaultEncoderFactory.Builder(applicationContext)
                 .setRequestedVideoEncoderSettings(VideoEncoderSettings.Builder().setBitrate(targetBitrate).build())
                 .setRequestedAudioEncoderSettings(AudioEncoderSettings.Builder().setBitrate(192_000).build())
                 .setEnableFallback(true)
                 .build()
-            activeTransformer = Transformer.Builder(this)
+            activeTransformer = Transformer.Builder(applicationContext)
                 .setVideoMimeType(MimeTypes.VIDEO_H264)
                 .setAudioMimeType(MimeTypes.AUDIO_AAC)
                 .setEncoderFactory(encoderFactory)
