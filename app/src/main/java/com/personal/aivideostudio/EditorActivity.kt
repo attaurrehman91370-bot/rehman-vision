@@ -748,11 +748,9 @@ class EditorActivity : Activity() {
                         val cellWidth = (activeCell?.width ?: 1).coerceAtLeast(1)
                         val cellOffset = (timelineX - (activeCell?.left ?: 0))
                             .coerceIn(0, cellWidth).toFloat() / cellWidth.toFloat()
-                        val precedingDurationMs = (0 until activeCellIndex)
-                            .sumOf { clipDurationMs(it).coerceAtLeast(1L) }
-                        val targetMs = (precedingDurationMs + activeClipDurationMs * cellOffset)
-                            .toLong().coerceIn(0L, (previewMediaUris.indices
-                                .sumOf { clipDurationMs(it).coerceAtLeast(1L) } - 1L).coerceAtLeast(0L))
+                        val clipTimelineStart = previewClipTimelineStarts().getOrElse(activeCellIndex) { 0L }
+                        val targetMs = (clipTimelineStart + activeClipDurationMs * cellOffset)
+                            .toLong().coerceIn(0L, (previewProjectDurationMs() - 1L).coerceAtLeast(0L))
                         pendingTimelineSeekMs = targetMs
                         playbackHandler.removeCallbacks(timelineSeekRunnable)
                         playbackHandler.postDelayed(timelineSeekRunnable, 90L)
@@ -5525,19 +5523,14 @@ class EditorActivity : Activity() {
         splitPreviewAudioPlayer?.pause()
         playButton?.text = "▶"
         playButton?.contentDescription = "Play preview"
-        val total = previewMediaUris.indices.sumOf { clipDurationMs(it) }.coerceAtLeast(1L)
-        val target = requestedTimeMs.coerceIn(0L, total)
-        var offset = 0L
-        var targetIndex = previewMediaUris.lastIndex
-        for (index in previewMediaUris.indices) {
-            val duration = clipDurationMs(index).coerceAtLeast(1L)
-            if (target < offset + duration || index == previewMediaUris.lastIndex) {
-                targetIndex = index
-                break
-            }
-            offset += duration
-        }
-        val localTimeline = (target - offset).coerceAtLeast(0L)
+        val timelineStarts = previewClipTimelineStarts()
+        val total = previewProjectDurationMs().coerceAtLeast(1L)
+        val target = requestedTimeMs.coerceIn(0L, (total - 1L).coerceAtLeast(0L))
+        val targetIndex = timelineStarts.indices.lastOrNull { index ->
+            timelineStarts[index] <= target
+        } ?: 0
+        val offset = timelineStarts.getOrElse(targetIndex) { 0L }
+        val localTimeline = (target - offset).coerceIn(0L, (clipDurationMs(targetIndex) - 1L).coerceAtLeast(0L))
         val clipChanged = targetIndex != currentPreviewIndex
         currentPreviewIndex = targetIndex
         currentClipTimelineStartMs = offset
@@ -5851,6 +5844,37 @@ class EditorActivity : Activity() {
         return outputDuration
     }
 
+    /**
+     * Returns clip start positions on the composed preview timeline. Applied
+     * transition overlaps shorten the timeline, so raw duration sums cannot
+     * be used for seeking or clip selection after Auto Transition is applied.
+     */
+    private fun previewClipTimelineStarts(): List<Long> {
+        if (previewMediaUris.isEmpty()) return emptyList()
+        val starts = ArrayList<Long>(previewMediaUris.size)
+        var cursor = 0L
+        for (index in previewMediaUris.indices) {
+            starts.add(cursor)
+            val duration = clipDurationMs(index).coerceAtLeast(1L)
+            if (index < previewMediaUris.lastIndex) {
+                val nextDuration = clipDurationMs(index + 1).coerceAtLeast(1L)
+                val key = TransitionBoundarySettings.clipKey(index)
+                val transition = toolSettings.optJSONObject("edit.auto_transitions")?.optJSONObject(key)
+                val overlap = if (transition != null && !previewOverlapFallbacks.usesSequentialFallback(key)) {
+                    minOf(transitionBoundaryDurationMs(key, transition), duration / 2L, nextDuration / 2L)
+                } else 0L
+                cursor += (duration - overlap.coerceAtLeast(0L)).coerceAtLeast(1L)
+            }
+        }
+        return starts
+    }
+
+    private fun previewProjectDurationMs(): Long {
+        if (previewMediaUris.isEmpty()) return 0L
+        val starts = previewClipTimelineStarts()
+        return (starts.lastOrNull() ?: 0L) + clipDurationMs(previewMediaUris.lastIndex).coerceAtLeast(1L)
+    }
+
     private fun movePreviewClip(index: Int, direction: Int) {
         val destination = (index + direction).coerceIn(0, previewMediaUris.lastIndex)
         if (destination == index) {
@@ -5894,7 +5918,7 @@ class EditorActivity : Activity() {
         voicePlayer?.pause()
         splitPreviewAudioPlayer?.pause()
         currentPreviewIndex = index
-        currentClipTimelineStartMs = (0 until index).sumOf { clipDurationMs(it) }
+        currentClipTimelineStartMs = previewClipTimelineStarts().getOrElse(index) { 0L }
         playhead = currentClipTimelineStartMs
         val selectedTrim = clipTrimFor(index)
         trimStartMs = selectedTrim.startMs
