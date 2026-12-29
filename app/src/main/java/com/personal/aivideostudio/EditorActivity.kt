@@ -179,7 +179,7 @@ class EditorActivity : Activity() {
     private var canvasContainer: FrameLayout? = null
     private var videoView: VideoView? = null
     private var exoPlayer: ExoPlayer? = null
-    private var exoPlayerView: PlayerView? = null
+    private var exoPlayerView: TextureView? = null
     private var exoPreviewListener: Player.Listener? = null
     private val previewPlayerLifecycle by lazy(LazyThreadSafetyMode.NONE) {
         PreviewPlayerLifecycle(
@@ -3254,7 +3254,6 @@ class EditorActivity : Activity() {
         if (player != null && listener != null) runCatching { player.removeListener(listener) }
         exoPreviewListener = null
         exoPlayerView?.let { view ->
-            runCatching { view.player = null }
             runCatching { (view.parent as? ViewGroup)?.removeView(view) }
         }
         exoPlayerView = null
@@ -6079,18 +6078,13 @@ class EditorActivity : Activity() {
         if (type.startsWith("video/")) {
             releaseClipAudioEffects()
             val player = ensureExoPreviewPlayer()
-            val playerView = exoPlayerView ?: PlayerView(this).apply {
-                useController = false
-                resizeMode = AspectRatioFrameLayout.RESIZE_MODE_FIT
-                setShutterBackgroundColor(Color.BLACK)
-                // TextureView participates in View transforms and RenderEffect.
-                // SurfaceView bypasses these, making Auto Motion and GPU preview
-                // effects appear unapplied even while their settings are active.
-                setVideoTextureView(TextureView(this@EditorActivity))
+            val playerView = exoPlayerView ?: TextureView(this).apply {
+                // A TextureView participates in View transforms and RenderEffect.
+                // ExoPlayer renders directly into this view instead of a SurfaceView.
                 contentDescription = "Video clip ${index + 1} of ${previewMediaUris.size}"
             }.also { exoPlayerView = it }
             (playerView.parent as? ViewGroup)?.removeView(playerView)
-            playerView.player = player
+            player.setVideoTextureView(playerView)
             player.stop()
             player.clearMediaItems()
             exoPreviewListener?.let { player.removeListener(it) }
