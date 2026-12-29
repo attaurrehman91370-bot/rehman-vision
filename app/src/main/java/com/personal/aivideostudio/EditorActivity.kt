@@ -5515,7 +5515,7 @@ class EditorActivity : Activity() {
                     mappedSamples,
                     AutoKeyframePlanner.BaseTransform(base.zoom, base.x, base.y, base.rotation, base.opacity)
                 )
-                if (plan?.frames.isNullOrEmpty()) error("No usable visual samples were found.")
+                if (plan.frames.isEmpty()) error("No usable visual samples were found.")
             } catch (error: Throwable) {
                 failure = error
             }
@@ -6367,7 +6367,7 @@ class EditorActivity : Activity() {
 
     /** Places the incoming transition surface above the outgoing preview surface. */
     private fun configureTransitionOverlaySurface(view: VideoView) {
-        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q) return
+        
         fun configure(child: View) {
             if (child is SurfaceView) {
                 child.setZOrderMediaOverlay(true)
