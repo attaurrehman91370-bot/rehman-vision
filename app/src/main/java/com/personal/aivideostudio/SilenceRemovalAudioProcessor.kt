@@ -76,6 +76,7 @@ internal class SilenceRemovalAudioProcessor(
         output.flip()
     }
 
+    @Deprecated("Deprecated Media3 lifecycle callback; required for processor state reset.")
     override fun onFlush() {
         limiter?.reset()
     }
