@@ -768,19 +768,26 @@ class MainActivity : ComponentActivity() {
         val progress = AlertDialog.Builder(this).setTitle("Importing media").setMessage("Preparing selected items...").setCancelable(false).create()
         progress.show()
         ioExecutor.execute {
+            var importFailure: Exception? = null
             val project: Project? = try {
+                require(uris.isNotEmpty()) { "No media was selected." }
                 val created = importer.import(uris)
                 store.add(created)
                 created
             } catch (e: Exception) {
+                importFailure = e
+                CrashDiagnostics.recordNonFatal(this, "media-import", e)
                 null
             }
             runOnUiThread {
                 progress.dismiss()
                 if (isFinishing || isDestroyed) return@runOnUiThread
                 if (project == null) {
-                    Toast.makeText(this, R.string.import_failed, Toast.LENGTH_LONG).show()
-                    AccessibilityHelper.announce(root, getString(R.string.import_failed))
+                    val detail = importFailure?.message?.take(120)
+                    val message = if (detail.isNullOrBlank()) getString(R.string.import_failed)
+                        else getString(R.string.import_failed) + "\n" + detail
+                    Toast.makeText(this, message, Toast.LENGTH_LONG).show()
+                    AccessibilityHelper.announce(root, message)
                 } else {
                     openProject = project
                     tab = Tab.PROJECTS
