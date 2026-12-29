@@ -40,7 +40,7 @@ data class Project(
                 editedAt = o.optLong("editedAt", 0L),
                 mediaUris = uris,
                 thumbnailPath = if (o.isNull("thumbnailPath")) null else o.getString("thumbnailPath"),
-                editorStateJson = if (o.isNull("editorStateJson") || !o.has("editorStateJson")) null else o.optString("editorStateJson", null)
+                editorStateJson = if (o.isNull("editorStateJson")) null else o.getString("editorStateJson")
             )
         }
     }
