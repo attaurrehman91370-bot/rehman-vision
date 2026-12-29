@@ -615,7 +615,25 @@ class MainActivity : ComponentActivity() {
                 openInEditor(project)
             }
         }
-        val bitmap = project.thumbnailPath?.let { BitmapFactory.decodeFile(it) }
+        val bitmap = project.thumbnailPath?.let { path ->
+            runCatching {
+                val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+                BitmapFactory.decodeFile(path, bounds)
+                if (bounds.outWidth <= 0 || bounds.outHeight <= 0) {
+                    null
+                } else {
+                    val decodeOptions = BitmapFactory.Options().apply {
+                        inSampleSize = BitmapDecodeSizing.inSampleSize(
+                            bounds.outWidth,
+                            bounds.outHeight,
+                            maxOf(itemWidth, thumbHeight).coerceAtLeast(1)
+                        )
+                        inPreferredConfig = Bitmap.Config.RGB_565
+                    }
+                    BitmapFactory.decodeFile(path, decodeOptions)
+                }
+            }.getOrNull()
+        }
         if (bitmap != null) {
             val image = ImageView(this).apply {
                 setImageBitmap(bitmap)
