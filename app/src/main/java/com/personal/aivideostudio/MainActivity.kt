@@ -519,10 +519,11 @@ class MainActivity : ComponentActivity() {
                         .setTitle("Delete all recent projects?")
                         .setMessage("This will permanently delete all selected recent project records.")
                         .setPositiveButton(R.string.delete_all) { _, _ ->
-                            store.deleteAll()
+                            val deletedCount = selectedRecentIds.size
+                            store.deleteMany(selectedRecentIds.toList())
                             selectedRecentIds.clear()
                             render()
-                            AccessibilityHelper.announce(root, "All recent projects deleted")
+                            AccessibilityHelper.announce(root, "$deletedCount selected projects deleted")
                         }
                         .setNegativeButton(R.string.cancel, null)
                         .show()
