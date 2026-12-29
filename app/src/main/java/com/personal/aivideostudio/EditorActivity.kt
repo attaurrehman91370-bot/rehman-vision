@@ -2917,6 +2917,9 @@ class EditorActivity : Activity() {
                 saveSnapshot()
                 toolSettings.put("edit.auto_motion_segments", generated)
                 saveDraft()
+                // Apply the generated motion to the paused preview immediately, not
+                // only on the next playback tick or after another manual seek.
+                applyInterpolatedTransform()
                 val summary = categoryCounts.entries.sortedByDescending { it.value }.joinToString { (name, count) -> "$name: $count" }
                 announce((if (categoryId == "auto") "Smart Auto Motion" else categoryId) + " applied to " + processedScenes + " scenes across " + processedClips + " clips. " + summary)
                 fxMode = "Auto Motion"; openTool("FX")
@@ -5512,6 +5515,7 @@ class EditorActivity : Activity() {
     }
     private fun seekToProjectTime(requestedTimeMs: Long, finalize: Boolean = true) {
         if (previewMediaUris.isEmpty()) return
+        pendingTimelineSeekMs = -1L
         previewPlaying = false
         playbackHandler.removeCallbacks(playbackTicker)
         pauseVideoPreview()
@@ -6405,6 +6409,10 @@ class EditorActivity : Activity() {
                 currentPreviewIndex = 0
                 currentClipTimelineStartMs = 0L
                 playhead = 0L
+                timeLabel?.text = clock(0L)
+                timelineScrubber?.progress = 0
+                applyInterpolatedTransform()
+                applyFadeEffect()
             }
             previewPlaying = true
             if (replayFromStart) {
