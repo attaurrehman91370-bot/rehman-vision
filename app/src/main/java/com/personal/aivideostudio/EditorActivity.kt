@@ -6409,7 +6409,14 @@ class EditorActivity : Activity() {
             playbackHandler.removeCallbacks(playbackTicker)
         } else {
             val totalDuration = previewMediaUris.indices.sumOf { clipDurationMs(it) }
-            val replayFromStart = totalDuration > 0L && playhead >= totalDuration
+            // Transition overlaps shorten the composed timeline. At the final clip,
+            // compare against its actual timeline end instead of the raw sum of clips.
+            val currentClipEnd = currentClipTimelineStartMs +
+                clipDurationMs(currentPreviewIndex).coerceAtLeast(0L)
+            val reachedFinalClipEnd = currentPreviewIndex == previewMediaUris.lastIndex &&
+                playhead >= currentClipEnd
+            val replayFromStart = totalDuration > 0L &&
+                (playhead >= totalDuration || reachedFinalClipEnd)
             if (replayFromStart) {
                 currentPreviewIndex = 0
                 currentClipTimelineStartMs = 0L
