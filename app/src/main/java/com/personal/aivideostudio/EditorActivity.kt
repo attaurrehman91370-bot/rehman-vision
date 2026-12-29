@@ -70,6 +70,7 @@ import androidx.media3.common.audio.AudioProcessor
 import androidx.media3.common.audio.BaseAudioProcessor
 import androidx.media3.common.audio.SonicAudioProcessor
 import androidx.media3.common.util.UnstableApi
+import androidx.media3.common.util.Size
 import androidx.media3.effect.BitmapOverlay
 import androidx.media3.effect.AlphaScale
 import androidx.media3.effect.Contrast
@@ -4663,7 +4664,8 @@ class EditorActivity : Activity() {
             transitionVideoSources,
             transitionPlan,
             transitionTailFrameUri,
-            splitAudioTailMs
+            splitAudioTailMs,
+            outputSize = Size(evenWidth, evenHeight)
         )
         val sequences = transitionVideoLanes.sequences.toMutableList()
         var skippedContinuousSilenceRemoval = false
