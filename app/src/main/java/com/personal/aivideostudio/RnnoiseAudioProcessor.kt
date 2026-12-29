@@ -48,6 +48,7 @@ class RnnoiseAudioProcessor : BaseAudioProcessor() {
         output.flip()
     }
 
+    @Deprecated("Deprecated Media3 lifecycle callback; required for processor state reset.")
     override fun onFlush() {
         chunker?.reset()
         // RNNoise carries temporal state. Recreate it at each new stream flush.
