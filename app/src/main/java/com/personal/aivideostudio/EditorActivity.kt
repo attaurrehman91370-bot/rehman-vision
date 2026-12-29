@@ -2497,6 +2497,68 @@ class EditorActivity : Activity() {
         }.start()
     }
 
+    private fun addPresetGallery(
+        panel: LinearLayout,
+        entries: List<Pair<String, String>>,
+        selectedName: String,
+        searchHint: String,
+        onSelect: (String) -> Unit
+    ) {
+        val search = EditText(this).apply {
+            hint = searchHint
+            setSingleLine(true)
+            textSize = 14f
+            setTextColor(Color.WHITE)
+            setHintTextColor(Color.LTGRAY)
+            setPadding(dp(14), 0, dp(14), 0)
+            background = GradientDrawable().apply {
+                cornerRadius = dp(12).toFloat()
+                setColor(0xff343434.toInt())
+            }
+            contentDescription = searchHint
+        }
+        panel.addView(search, lp(-1, dp(54)))
+        val grid = android.widget.GridLayout(this).apply {
+            columnCount = 3
+            useDefaultMargins = false
+            alignmentMode = android.widget.GridLayout.ALIGN_MARGINS
+        }
+        val scroll = ScrollView(this).apply { isFillViewport = false; addView(grid) }
+        panel.addView(scroll, lp(-1, dp(300)))
+        fun render(query: String) {
+            grid.removeAllViews()
+            val filtered = entries.filter { it.first.contains(query, true) || it.second.contains(query, true) }
+            filtered.forEach { (name, category) ->
+                val chosen = name == selectedName
+                val tile = button((if (chosen) "✓ " else "") + "✧\n" + name,
+                    "Select $name, category $category") { onSelect(name) }.apply {
+                    textSize = 12f
+                    maxLines = 3
+                    gravity = Gravity.CENTER
+                    setPadding(dp(4), dp(5), dp(4), dp(5))
+                    background = GradientDrawable().apply {
+                        cornerRadius = dp(12).toFloat()
+                        setColor(if (chosen) 0xff343b3d.toInt() else 0xff252525.toInt())
+                        setStroke(dp(if (chosen) 2 else 1), if (chosen) 0xff20c5d5.toInt() else 0xff484848.toInt())
+                    }
+                }
+                grid.addView(tile, android.widget.GridLayout.LayoutParams().apply {
+                    width = 0
+                    height = dp(104)
+                    columnSpec = android.widget.GridLayout.spec(android.widget.GridLayout.UNDEFINED, 1f)
+                    setMargins(dp(3), dp(4), dp(3), dp(4))
+                })
+            }
+            if (filtered.isEmpty()) grid.addView(label("No matching items", 12, Color.LTGRAY))
+        }
+        render("")
+        search.addTextChangedListener(object : android.text.TextWatcher {
+            override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) = Unit
+            override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) { render(s?.toString().orEmpty()) }
+            override fun afterTextChanged(s: android.text.Editable?) = Unit
+        })
+    }
+
     private fun addVideoEffectsControls(panel: LinearLayout) {
         val categoryId = toolSettings.optString("fx.effect_category", "cinematic")
         val selectedCategory = VcsEffectCatalog.categories.firstOrNull { it.id == categoryId }
@@ -2513,19 +2575,18 @@ class EditorActivity : Activity() {
         val page = toolSettings.optInt("fx.effect_page", 0).coerceIn(0, 9)
         val visiblePresets = allPresets.drop(page * 15).take(15)
         panel.addView(label("${selectedCategory.title.uppercase()} · ${allPresets.size} EFFECTS · PAGE ${page + 1}/10", 11, Color.WHITE))
-        visiblePresets.forEach { preset ->
-            val selected = toolSettings.optString("fx.effect_id", "") == preset.id
-            val pending = previewEffectId == preset.id
-            panel.addView(button(
-                (if (selected) "✓ APPLIED · " else if (pending) "✓ PREVIEW · " else "") + preset.name,
-                "Select ${preset.name} for preview"
-            ) {
-                previewEffectId = preset.id
-                toolSettings.put("fx.effect_category", selectedCategory.id)
-                updatePreviewOverlays()
-                announce("Previewing ${preset.name}. Project settings are unchanged.")
-                openTool("FX")
-            }, lp(-1, dp(42)))
+        addPresetGallery(
+            panel,
+            visiblePresets.map { it.name to selectedCategory.title },
+            previewEffectId?.let { VcsEffectCatalog.find(it)?.name } ?: VcsEffectCatalog.find(toolSettings.optString("fx.effect_id", ""))?.name.orEmpty(),
+            "Search video effects"
+        ) { name ->
+            val preset = visiblePresets.firstOrNull { it.name == name } ?: return@addPresetGallery
+            previewEffectId = preset.id
+            toolSettings.put("fx.effect_category", selectedCategory.id)
+            updatePreviewOverlays()
+            announce("Previewing ${preset.name}. Project settings are unchanged.")
+            openTool("FX")
         }
         panel.addView(button("Preview Selected Effect", "Preview selected effect without applying it") {
             val id = previewEffectId ?: toolSettings.optString("fx.effect_id", "")
@@ -2991,13 +3052,11 @@ class EditorActivity : Activity() {
             toolSettings.put("filter.category", selected); openTool(route)
         }
         val category = toolSettings.optString("filter.category", "All")
-        VcsPresetCatalog.filters.filter { category == "All" || it.category == category }.forEach { preset ->
-            panel.addView(button(if (pendingFilterName == preset.name) "✓ SELECTED · " + preset.name + " · " + preset.category else preset.name + " · " + preset.category,
-                "Select filter " + preset.name + ", category " + preset.category) {
-                pendingFilterName = preset.name
-                announce(preset.name + " selected. Preview before applying.")
-                openTool(route)
-            }, lp(-1, dp(46)))
+        val visibleFilters = VcsPresetCatalog.filters.filter { category == "All" || it.category == category }
+        addPresetGallery(panel, visibleFilters.map { it.name to it.category }, pendingFilterName, "Search filters") { name ->
+            pendingFilterName = name
+            announce(name + " selected. Preview before applying.")
+            openTool(route)
         }
         panel.addView(button("Apply Original / Clear Filter", "Remove the applied filter from $scopeLabel") {
             saveSnapshot()
@@ -3041,13 +3100,11 @@ class EditorActivity : Activity() {
         categoryButtons(panel, kinds, animationKind) { selected -> animationKind = selected; openTool("Animation") }
         val categories = listOf("All", "Documentary", "Islamic", "Nature")
         categoryButtons(panel, categories, animationCategory) { selected -> animationCategory = selected; openTool("Animation") }
-        VcsPresetCatalog.animations.filter { it.kind == animationKind && (animationCategory == "All" || it.category == animationCategory) }.forEach { preset ->
-            panel.addView(button(if (pendingAnimationName == preset.name) "✓ SELECTED · " + preset.name else preset.name + " · " + preset.category,
-                "Select " + preset.kind + " animation " + preset.name + ", " + preset.category) {
-                pendingAnimationName = preset.name
-                announce(preset.name + " selected. Preview before applying.")
-                openTool("Animation")
-            }, lp(-1, dp(46)))
+        val visibleAnimations = VcsPresetCatalog.animations.filter { it.kind == animationKind && (animationCategory == "All" || it.category == animationCategory) }
+        addPresetGallery(panel, visibleAnimations.map { it.name to it.category }, pendingAnimationName, "Search animations") { name ->
+            pendingAnimationName = name
+            announce(name + " selected. Preview before applying.")
+            openTool("Animation")
         }
         panel.addView(button("Preview Animation", "Preview " + pendingAnimationName + " without applying") {
             previewAnimationName = pendingAnimationName
