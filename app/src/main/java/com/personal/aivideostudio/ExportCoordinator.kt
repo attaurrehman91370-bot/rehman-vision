@@ -1,5 +1,6 @@
 package com.personal.aivideostudio
 
+import java.lang.ref.WeakReference
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.transformer.Transformer
 
@@ -13,7 +14,13 @@ import androidx.media3.transformer.Transformer
 @UnstableApi
 internal object ExportCoordinator {
     @Volatile
-    var transformer: Transformer? = null
+    private var transformerReference: WeakReference<Transformer>? = null
+
+    var transformer: Transformer?
+        get() = transformerReference?.get()
+        set(value) {
+            transformerReference = value?.let(::WeakReference)
+        }
 
     @Volatile
     var cancellationGuard: ExportCancellationGuard? = null
