@@ -50,7 +50,8 @@ internal object TransitionVideoCompositionFactory {
         segments: List<SourceSegment>,
         plan: TransitionTimelinePlanner.Plan,
         tailFrameUri: Uri? = null,
-        tailDurationMs: Long = 0L
+        tailDurationMs: Long = 0L,
+        outputSize: Size? = null
     ): VideoLanes {
         require(segments.isNotEmpty()) { "At least one segment is required." }
         require(segments.size == plan.clipTimelineStartsMs.size) {
@@ -126,7 +127,11 @@ internal object TransitionVideoCompositionFactory {
         }
         return VideoLanes(
             sequences,
-            TransitionVideoCompositorSettings(plan.transitions, plan.overlaySegments.isNotEmpty())
+            TransitionVideoCompositorSettings(
+                plan.transitions,
+                plan.overlaySegments.isNotEmpty(),
+                outputSize
+            )
         )
     }
 
@@ -235,10 +240,18 @@ internal object TransitionCompositorMath {
 @androidx.media3.common.util.UnstableApi
 internal class TransitionVideoCompositorSettings(
     private val windows: List<TransitionTimelinePlanner.TransitionWindow>,
-    private val hasTransitionOverlay: Boolean
+    private val hasTransitionOverlay: Boolean,
+    private val requestedOutputSize: Size? = null
 ) : VideoCompositorSettings {
     override fun getOutputSize(inputSizes: MutableList<Size>): Size {
         require(inputSizes.isNotEmpty()) { "The compositor needs at least one video input." }
+        val requested = requestedOutputSize
+        if (requested != null) {
+            require(requested.width > 0 && requested.height > 0) {
+                "The requested compositor output size must be positive."
+            }
+            return requested
+        }
         return inputSizes.first()
     }
 
