@@ -42,6 +42,28 @@ class ProjectStoreTest {
     )
 
     @Test
+    fun deleteManyRemovesOnlySelectedProjects() {
+        val store = ProjectStore(file)
+        store.add(sample("keep", "Keep"))
+        store.add(sample("delete-a", "Delete A"))
+        store.add(sample("delete-b", "Delete B"))
+
+        store.deleteMany(listOf("delete-a", "delete-b"))
+
+        assertEquals(listOf("Keep"), ProjectStore(file).all().map { it.title })
+    }
+
+    @Test
+    fun deleteManyWithEmptySelectionDoesNothing() {
+        val store = ProjectStore(file)
+        store.add(sample("keep", "Keep"))
+
+        store.deleteMany(emptyList())
+
+        assertEquals(listOf("Keep"), ProjectStore(file).all().map { it.title })
+    }
+
+    @Test
     fun projectsSurviveRestartAndSupportRenameDuplicateDelete() {
         val first = ProjectStore(file)
         first.add(sample("a", "Alpha"))
