@@ -442,23 +442,9 @@ class MediaImportActivity : ComponentActivity() {
             MediaMetadataRetriever().let { retriever ->
                 try {
                     retriever.setDataSource(this, item.uri)
-                    if (Build.VERSION.SDK_INT >= 27) {
-                        retriever.getScaledFrameAtTime(
+                    retriever.getScaledFrameAtTime(
                             0L, MediaMetadataRetriever.OPTION_CLOSEST_SYNC, width, height
                         )
-                    } else {
-                        val source = retriever.getFrameAtTime(0L, MediaMetadataRetriever.OPTION_CLOSEST_SYNC)
-                            ?: return@let null
-                        val scale = minOf(1f, maxOf(width, height).toFloat() / maxOf(source.width, source.height))
-                        val scaled = Bitmap.createScaledBitmap(
-                            source,
-                            (source.width * scale).toInt().coerceAtLeast(1),
-                            (source.height * scale).toInt().coerceAtLeast(1),
-                            true
-                        )
-                        if (scaled !== source) source.recycle()
-                        scaled
-                    }
                 } finally {
                     retriever.release()
                 }
