@@ -116,6 +116,7 @@ import android.view.MotionEvent
 import android.view.ScaleGestureDetector
 import android.view.ViewGroup
 import android.view.SurfaceView
+import android.view.TextureView
 import android.widget.Button
 import android.widget.FrameLayout
 import android.widget.HorizontalScrollView
@@ -5983,6 +5984,10 @@ class EditorActivity : Activity() {
                 useController = false
                 resizeMode = AspectRatioFrameLayout.RESIZE_MODE_FIT
                 setShutterBackgroundColor(Color.BLACK)
+                // TextureView participates in View transforms and RenderEffect.
+                // SurfaceView bypasses these, making Auto Motion and GPU preview
+                // effects appear unapplied even while their settings are active.
+                setVideoTextureView(TextureView(this@EditorActivity))
                 contentDescription = "Video clip ${index + 1} of ${previewMediaUris.size}"
             }.also { exoPlayerView = it }
             (playerView.parent as? ViewGroup)?.removeView(playerView)
