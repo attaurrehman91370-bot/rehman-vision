@@ -5222,6 +5222,74 @@ class EditorActivity : Activity() {
         }
     }
 
+    private fun publishExport(file: File) {
+        if (!file.exists() || file.length() == 0L) {
+            file.delete()
+            ExportCoordinator.cancellationGuard = null
+            ExportService.finish(applicationContext)
+            Toast.makeText(this, "Export output file is missing.", Toast.LENGTH_LONG).show()
+            return
+        }
+        var pendingMediaStoreUri: Uri? = null
+        var legacySavedFile: File? = null
+        runCatching {
+            val outputUri: Uri
+            if (android.os.Build.VERSION.SDK_INT >= 29) {
+                val values = ContentValues().apply {
+                    put(MediaStore.Video.Media.DISPLAY_NAME, file.name)
+                    put(MediaStore.Video.Media.MIME_TYPE, "video/mp4")
+                    put(MediaStore.Video.Media.RELATIVE_PATH, Environment.DIRECTORY_MOVIES + "/VisionCraftStudio")
+                    put(MediaStore.Video.Media.IS_PENDING, 1)
+                }
+                outputUri = contentResolver.insert(MediaStore.Video.Media.EXTERNAL_CONTENT_URI, values)
+                    ?: throw IllegalStateException("Could not create Movies output entry")
+                pendingMediaStoreUri = outputUri
+                contentResolver.openOutputStream(outputUri)?.use { target -> file.inputStream().use { it.copyTo(target) } }
+                    ?: throw IllegalStateException("Could not write exported video")
+                values.clear()
+                values.put(MediaStore.Video.Media.IS_PENDING, 0)
+                if (contentResolver.update(outputUri, values, null, null) <= 0) {
+                    throw IllegalStateException("Could not finalize the Movies output entry")
+                }
+                pendingMediaStoreUri = null
+                file.delete()
+            } else {
+                val folder = getExternalFilesDir(Environment.DIRECTORY_MOVIES) ?: filesDir
+                val saved = File(folder, file.name)
+                legacySavedFile = saved
+                file.copyTo(saved, overwrite = true)
+                file.delete()
+                outputUri = FileProvider.getUriForFile(this, "$packageName.fileprovider", saved)
+            }
+            // Stop the foreground progress service as soon as the verified file is saved.
+            ExportService.complete(applicationContext)
+            Toast.makeText(applicationContext, "Video saved to Movies/VisionCraftStudio.", Toast.LENGTH_LONG).show()
+            if (!isFinishing && !isDestroyed) {
+                announce("Export complete. Video saved.")
+                AlertDialog.Builder(this)
+                    .setTitle("Export complete")
+                    .setMessage("Your video is saved in Movies/VisionCraftStudio.")
+                    .setPositiveButton("Share") { _, _ ->
+                        startActivity(Intent.createChooser(Intent(Intent.ACTION_SEND).apply {
+                            type = "video/mp4"
+                            putExtra(Intent.EXTRA_STREAM, outputUri)
+                            addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                        }, "Share exported video"))
+                    }
+                    .setNegativeButton("Done", null)
+                    .show()
+            }
+        }.onFailure {
+            pendingMediaStoreUri?.let { uri -> runCatching { contentResolver.delete(uri, null, null) } }
+            legacySavedFile?.delete()
+            file.delete()
+            ExportCoordinator.cancellationGuard = null
+            ExportService.finish(applicationContext)
+            Toast.makeText(this, "Export completed but saving failed: " + (it.message ?: "Unknown error"), Toast.LENGTH_LONG).show()
+        }
+    }
+
+
     override fun onRequestPermissionsResult(requestCode:Int,permissions:Array<out String>,grantResults:IntArray){super.onRequestPermissionsResult(requestCode,permissions,grantResults);if(grantResults.firstOrNull()==PackageManager.PERMISSION_GRANTED){if(requestCode==8104)startVoiceCountdown()else if(requestCode==8105)startAutoCaptions()}else if(requestCode==8104||requestCode==8105)announce("Microphone permission is required for this audio feature.")}
 
     override fun onActivityResult(requestCode:Int,resultCode:Int,data:Intent?) {
