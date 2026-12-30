@@ -322,7 +322,7 @@ class MediaImportActivity : ComponentActivity() {
     private fun refreshGrid() {
         if (!::adapter.isInitialized) return
         adapter.notifyDataSetChanged()
-        countLabel.text = getString(R.string.selected_count, selected.size)
+        countLabel.text = resources.getQuantityString(R.plurals.selected_count, selected.size, selected.size)
         val visible = visibleItems()
         val visibleSelected = visible.count { selected.containsKey(it.uri.toString()) }
         selectAllButton.text = when { visible.isEmpty() || visibleSelected == 0 -> "◯"; visibleSelected == visible.size -> "✓"; else -> "◐" }
