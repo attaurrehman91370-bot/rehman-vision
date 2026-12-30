@@ -5,7 +5,7 @@ import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.media.MediaMetadataRetriever
 import android.net.Uri
-import android.os.Build
+import androidx.core.graphics.scale
 import com.google.android.gms.tasks.Tasks
 import com.google.mlkit.vision.common.InputImage
 import com.google.mlkit.vision.segmentation.Segmenter
@@ -109,27 +109,13 @@ internal object AutoKeyframeAnalyzer {
         height: Int
     ): Bitmap? {
         val timeUs = timeMs.coerceAtLeast(0L) * 1_000L
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O_MR1) {
-            val ratio = minOf(1f, MAX_EDGE.toFloat() / maxOf(width, height))
-            return retriever.getScaledFrameAtTime(
-                timeUs, MediaMetadataRetriever.OPTION_CLOSEST,
-                (width * ratio).toInt().coerceAtLeast(1),
-                (height * ratio).toInt().coerceAtLeast(1)
-            )
-        }
-        val source = retriever.getFrameAtTime(timeUs, MediaMetadataRetriever.OPTION_CLOSEST) ?: return null
-        val ratio = minOf(1f, MAX_EDGE.toFloat() / maxOf(source.width, source.height))
-        if (ratio >= 1f) return source
-        return try {
-            Bitmap.createScaledBitmap(
-                source,
-                (source.width * ratio).toInt().coerceAtLeast(1),
-                (source.height * ratio).toInt().coerceAtLeast(1),
-                true
-            )
-        } finally {
-            source.recycle()
-        }
+        val ratio = minOf(1f, MAX_EDGE.toFloat() / maxOf(width, height))
+        return retriever.getScaledFrameAtTime(
+            timeUs,
+            MediaMetadataRetriever.OPTION_CLOSEST,
+            (width * ratio).toInt().coerceAtLeast(1),
+            (height * ratio).toInt().coerceAtLeast(1)
+        )
     }
 
     private fun inspectFrame(
