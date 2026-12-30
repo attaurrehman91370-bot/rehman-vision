@@ -398,7 +398,7 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun applyInsets() {
-        val navShown = bottomNav.visibility == View.VISIBLE
+        val navShown = bottomNav.isVisible
         content.setPadding(insetLeft, insetTop, insetRight, if (navShown) 0 else insetBottom)
         bottomNav.setPadding(insetLeft, 0, insetRight, insetBottom)
     }
