@@ -3,6 +3,7 @@ package com.personal.aivideostudio
 import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
+import androidx.core.graphics.get
 import android.media.MediaMetadataRetriever
 import android.net.Uri
 import com.google.android.gms.tasks.Tasks
@@ -177,7 +178,7 @@ internal object AutoKeyframeAnalyzer {
         for (gy in 0 until LUMA_GRID) for (gx in 0 until LUMA_GRID) {
             val x = ((gx + 0.5f) * bitmap.width / LUMA_GRID).toInt().coerceIn(0, bitmap.width - 1)
             val y = ((gy + 0.5f) * bitmap.height / LUMA_GRID).toInt().coerceIn(0, bitmap.height - 1)
-            val color = bitmap.getPixel(x, y)
+            val color = bitmap[x, y]
             brightness += (0.2126 * android.graphics.Color.red(color) +
                 0.7152 * android.graphics.Color.green(color) +
                 0.0722 * android.graphics.Color.blue(color)) / 255.0
@@ -210,7 +211,7 @@ internal object AutoKeyframeAnalyzer {
             for (gy in 0 until MOTION_GRID) for (gx in 0 until MOTION_GRID) {
                 val x = ((gx + 0.5f) * bitmap.width / MOTION_GRID).toInt().coerceIn(0, bitmap.width - 1)
                 val y = ((gy + 0.5f) * bitmap.height / MOTION_GRID).toInt().coerceIn(0, bitmap.height - 1)
-                val color = bitmap.getPixel(x, y)
+                val color = bitmap[x, y]
                 current[gy * MOTION_GRID + gx] =
                     (0.2126f * android.graphics.Color.red(color) +
                         0.7152f * android.graphics.Color.green(color) +
