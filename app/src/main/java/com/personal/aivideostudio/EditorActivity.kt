@@ -3644,7 +3644,41 @@ class EditorActivity : Activity() {
                 val scale = minOf(1f, 1280f / maxOf(width, height).toFloat())
                 val targetWidth = (width * scale).toInt().coerceAtLeast(1)
                 val targetHeight = (height * scale).toInt().coerceAtLeast(1)
-                retriever.getScaledFrameAtTime(timeUs, MediaMetadataRetriever.OPTION_CLOSEST_SYNC, targetWidth, targetHeight)
+                retriever.getScaledFrameAtTime(
+                    timeUs, MediaMetadataRetriever.OPTION_CLOSEST_SYNC, targetWidth, targetHeight
+                )
+            } finally {
+                retriever.release()
+            } ?: run {
+                announce("Could not capture this frame.")
+                return
+            }
+            val file = projectMediaFile("freeze-frame", "jpg")
+            outputFile = file
+            try {
+                FileOutputStream(file).use { stream ->
+                    if (!bitmap.compress(Bitmap.CompressFormat.JPEG, 94, stream)) {
+                        throw IllegalStateException("Could not write the captured frame.")
+                    }
+                }
+            } finally {
+                bitmap.recycle()
+            }
+            saveSnapshot()
+            val frozen = FileProvider.getUriForFile(this, "${packageName}.fileprovider", file)
+            val updated = previewMediaUris.toMutableList()
+            updated.add(currentPreviewIndex + 1, frozen)
+            previewMediaUris = updated
+            previewClipIds.add(currentPreviewIndex + 1, ClipInstanceIdentity.newId())
+            savedMediaOrder = updated.map { it.toString() }
+            currentPreviewIndex++
+            saveDraft()
+            render()
+            announce("Freeze frame inserted as a still clip.")
+        }.onFailure {
+            outputFile?.delete()
+            announce("Freeze frame failed: " + (it.message ?: "unknown error"))
+        }
     }
     private fun extractSelectedAudio(){
         val uri=previewMediaUris.getOrNull(currentPreviewIndex)?:return
