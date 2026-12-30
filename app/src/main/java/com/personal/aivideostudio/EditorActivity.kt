@@ -3975,19 +3975,19 @@ class EditorActivity : Activity() {
         if(fxPreset=="Shake"&&canvasContainer!=null){shakeAnimator=ObjectAnimator.ofFloat(canvasContainer,View.TRANSLATION_X,-dp(4).toFloat(),dp(4).toFloat()).apply{duration=90;repeatMode=android.animation.ValueAnimator.REVERSE;repeatCount=android.animation.ValueAnimator.INFINITE;start()}}
         if(Build.VERSION.SDK_INT>=31){val activeClipRaw=previewMediaUris.getOrNull(currentPreviewIndex)?.toString();val clipEffectId=activeClipRaw?.let{toolSettings.optString("fx.effect.clip."+it.hashCode(),"")}.orEmpty();val activeEffectId=VcsEffectRenderer.effectivePresetId(toolSettings.optString("fx.effect_id",""),clipEffectId,previewEffectId);val activeEffect=VcsEffectCatalog.find(activeEffectId);val bgBlur=when(toolSettings.optString("ratio.canvas_background","")){"Blur Low"->3f;"Blur Medium"->7f;"Blur High"->12f;"Smart Extend"->18f;else->0f};val effectBlur=if(activeEffect?.family==VcsEffectCatalog.Family.SOFT_BLUR)1.5f+activeEffect.intensity.coerceIn(0.12f,0.95f)*18f else 0f;val radius=maxOf(bgBlur,if(fxPreset=="Blur")7f else 0f,effectBlur);val clipFilterName=previewMediaUris.getOrNull(currentPreviewIndex)?.toString()?.let{toolSettings.optString("filter.clip."+it.hashCode(),"")}.orEmpty();val filterName=previewFilterName?:if(filterScope=="clip"&&clipFilterName.isNotBlank())clipFilterName else toolSettings.optString("filter.filter",filterPreset);val filter=VcsPresetCatalog.filters.firstOrNull{it.name==filterName};val effectContrast=if(activeEffect?.family==VcsEffectCatalog.Family.CONTRAST)1f+activeEffect.intensity.coerceIn(0.12f,0.95f)*0.85f else if(activeEffect?.family==VcsEffectCatalog.Family.COLOR_GRADE)1f+activeEffect.intensity.coerceIn(0.12f,0.95f)*0.45f else 1f;val contrastFactor=(contrast.coerceIn(0,200)/100f)*(filter?.contrast?:1f)*effectContrast;val filterSaturation=1f+(filter?.saturation?:0f)/100f;val effectSaturation=when(activeEffect?.family){VcsEffectCatalog.Family.MONOCHROME->0f;VcsEffectCatalog.Family.COLOR_GRADE->(1f+(activeEffect.secondary.coerceIn(-0.7f,0.7f)*0.55f+activeEffect.intensity*0.18f)).coerceIn(0f,2f);else->1f};val effectiveSaturation=(saturation.coerceIn(0,200)/100f*filterSaturation*effectSaturation).coerceIn(0f,2f);val effectLightness=if(activeEffect?.family==VcsEffectCatalog.Family.COLOR_GRADE)activeEffect.secondary.coerceIn(-0.7f,0.7f)*14f else 0f;val effectiveLightness=(brightness+(filter?.lightness?:0f)+effectLightness).coerceIn(-100f,100f);val offset=(1f-contrastFactor)*128f+effectiveLightness*2.55f;val colorMatrix=android.graphics.ColorMatrix().apply{setSaturation(effectiveSaturation);postConcat(android.graphics.ColorMatrix(floatArrayOf(contrastFactor,0f,0f,0f,offset,0f,contrastFactor,0f,0f,offset,0f,0f,contrastFactor,0f,offset,0f,0f,0f,1f,0f)));val tintAlpha=((filter?.tintAlpha?:0).coerceIn(0,255))/255f;if(tintAlpha>0f){val tint=filter?.tintRgb?:Color.BLACK;postConcat(android.graphics.ColorMatrix(floatArrayOf(1f-tintAlpha,0f,0f,0f,Color.red(tint)*tintAlpha,0f,1f-tintAlpha,0f,0f,Color.green(tint)*tintAlpha,0f,0f,1f-tintAlpha,0f,Color.blue(tint)*tintAlpha,0f,0f,0f,1f,0f)))} };val colorEffect=RenderEffect.createColorFilterEffect(android.graphics.ColorMatrixColorFilter(colorMatrix));val blurEffect=if(radius>0f)RenderEffect.createBlurEffect(radius,radius,Shader.TileMode.CLAMP)else null;canvasContainer?.setRenderEffect(if(blurEffect!=null)RenderEffect.createChainEffect(colorEffect,blurEffect)else colorEffect)}
         overlayUri?.let { raw ->
-            val overlayType=resolvedMediaMimeType(Uri.parse(raw))?: ""
+            val overlayType=resolvedMediaMimeType(raw.toUri())?: ""
             if(overlayType.startsWith("video/")){
                 val pip=VideoView(this).apply{
                     alpha=toolSettings.optInt("overlay.opacity",100).coerceIn(0,100)/100f
                     setOnPreparedListener{player->player.isLooping=false;player.setVolume(0f,0f);if(previewPlaying)start()else pause()}
                     contentDescription="Picture in picture video overlay"
-                    setVideoURI(Uri.parse(raw))
+                    setVideoURI(raw.toUri())
                 }
                 overlayVideoView=pip;(canvasContainer?:preview).addView(pip,FrameLayout.LayoutParams(dp(140),dp(140),Gravity.TOP or Gravity.END))
             }else{
             val removeBg = toolSettings.optBoolean("overlay.remove_background", false)
             val bitmap = if (removeBg && backgroundRemovalUri == raw) backgroundRemovedBitmap else
-                runCatching { decodeBitmapBounded(Uri.parse(raw), 1024) }.getOrNull()
+                runCatching { decodeBitmapBounded(raw.toUri(), 1024) }.getOrNull()
             if (removeBg && backgroundRemovedBitmap == null) ensureBackgroundRemoved(raw)
             if(bitmap!=null) (canvasContainer ?: preview).addView(ImageView(this).apply {
                 setImageBitmap(applyOverlayMask(if(!removeBg && toolSettings.optBoolean("overlay.chroma_key",false))applyGreenScreenKey(bitmap) else bitmap))
@@ -4264,7 +4264,7 @@ class EditorActivity : Activity() {
         }
         pausePreviewForHeavyProcessing()
         val backgroundUri = overlayUri
-        if (backgroundUri != null && toolSettings.optBoolean("overlay.remove_background", false) && resolvedMediaMimeType(Uri.parse(backgroundUri))?.startsWith("image/") == true && (backgroundRemovalUri != backgroundUri || backgroundRemovedBitmap == null)) {
+        if (backgroundUri != null && toolSettings.optBoolean("overlay.remove_background", false) && resolvedMediaMimeType(backgroundUri.toUri())?.startsWith("image/") == true && (backgroundRemovalUri != backgroundUri || backgroundRemovedBitmap == null)) {
             pendingExportAfterBackgroundRemoval = true
             ensureBackgroundRemoved(backgroundUri)
             announce("Export will start after AI background removal finishes")
@@ -4272,10 +4272,10 @@ class EditorActivity : Activity() {
         }
         val uris = if (previewMediaUris.isNotEmpty()) previewMediaUris.map { it.toString() } else intent.getStringArrayListExtra(EXTRA_MEDIA_URIS).orEmpty()
         val mediaSources = uris.filter { raw ->
-            val type = resolvedMediaMimeType(Uri.parse(raw)) ?: ""
+            val type = resolvedMediaMimeType(raw.toUri()) ?: ""
             type.startsWith("video/") || type.startsWith("image/")
         }
-        val sourceVideo = mediaSources.firstOrNull { resolvedMediaMimeType(Uri.parse(it))?.startsWith("video/") == true }
+        val sourceVideo = mediaSources.firstOrNull { resolvedMediaMimeType(it.toUri())?.startsWith("video/") == true }
         if (mediaSources.isEmpty()) {
             Toast.makeText(this, "Select at least one video or image before exporting.", Toast.LENGTH_LONG).show()
             announce("No exportable media selected.")
@@ -4326,7 +4326,7 @@ class EditorActivity : Activity() {
         }
         overlayUri?.let { raw ->
             val bitmap = if (toolSettings.optBoolean("overlay.remove_background", false) && backgroundRemovalUri == raw) backgroundRemovedBitmap else runCatching {
-                contentResolver.openInputStream(Uri.parse(raw))?.use {
+                contentResolver.openInputStream(raw.toUri())?.use {
                     android.graphics.BitmapFactory.decodeStream(it, null, android.graphics.BitmapFactory.Options().apply { inSampleSize = 2 })
                 }
             }.getOrNull()
@@ -4344,7 +4344,7 @@ class EditorActivity : Activity() {
                 val layout=StaticLayout.Builder.obtain(textOverlay,0,textOverlay.length,paint,960).setAlignment(when(toolSettings.optString("text.alignment","Center")){"Start"->Layout.Alignment.ALIGN_NORMAL;"End"->Layout.Alignment.ALIGN_OPPOSITE;else->Layout.Alignment.ALIGN_CENTER}).setTextDirection(if(toolSettings.optString("text.direction","RTL")=="RTL")TextDirectionHeuristics.RTL else TextDirectionHeuristics.LTR).setLineSpacing(0f,toolSettings.optInt("text.line_spacing",100)/100f).setIncludePad(true).build()
                 save();val left=(width-layout.width)/2f;val top=height-layout.height-dp(140).toFloat();val bgAlpha=toolSettings.optInt("text.background_opacity",0);if(bgAlpha>0){val boxPaint=Paint(Paint.ANTI_ALIAS_FLAG).apply{color=Color.argb((bgAlpha*2.55f).toInt(),0,0,0)};drawRoundRect(left-18f,top-8f,left+layout.width+18f,top+layout.height+8f,toolSettings.optInt("text.corner_radius",0).toFloat().coerceAtLeast(0f),toolSettings.optInt("text.corner_radius",0).toFloat().coerceAtLeast(0f),boxPaint)};translate(left,top);val outlineWidth=toolSettings.optInt("text.outline",0).coerceIn(0,20)*2.2f;if(outlineWidth>0f){paint.style=Paint.Style.STROKE;paint.strokeWidth=outlineWidth;paint.strokeJoin=Paint.Join.ROUND;paint.color=Color.BLACK;layout.draw(this)};paint.style=Paint.Style.FILL;paint.color=when(toolSettings.optString("text.text_color","White")){"Yellow"->Color.YELLOW;"Cyan"->Color.CYAN;"Green"->Color.GREEN;"Red"->Color.RED;else->Color.WHITE};layout.draw(this);restore()
             }
-            val textTotalDurationMs = mediaSources.sumOf { raw -> mediaDurationMs(Uri.parse(raw)).coerceAtLeast(1L) }
+            val textTotalDurationMs = mediaSources.sumOf { raw -> mediaDurationMs(raw.toUri()).coerceAtLeast(1L) }
             val textAnimationDurationMs = toolSettings.optInt("text.animation_duration", 500).coerceIn(100, 5000).toLong()
             val textAnimationIn = toolSettings.optString("text.animation_in", "None")
             val textAnimationOut = toolSettings.optString("text.animation_out", "None")
@@ -4410,7 +4410,7 @@ class EditorActivity : Activity() {
             runCatching {
                 MediaMetadataRetriever().let { retriever ->
                     try {
-                        retriever.setDataSource(this, Uri.parse(raw))
+                        retriever.setDataSource(this, raw.toUri())
                         retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_DURATION)?.toLongOrNull() ?: 0L
                     } finally { retriever.release() }
                 }
@@ -4439,7 +4439,7 @@ class EditorActivity : Activity() {
          var videoTotalDurationMs = 0L
         var sequenceOffsetMs = 0L
         mediaSources.forEachIndexed { mediaIndex, raw ->
-            val uri = Uri.parse(raw)
+            val uri = raw.toUri()
             val isVideo = resolvedMediaMimeType(uri)?.startsWith("video/") == true
             val duration = if (isVideo) {
                 if (raw == sourceVideo) firstVideoDuration else mediaDurationMs(uri)
@@ -4843,7 +4843,7 @@ class EditorActivity : Activity() {
             announce("Silence Remover was skipped on continuous split-video audio to preserve audio and video synchronization.")
         }
         overlayUri?.let { raw ->
-            val overlay = Uri.parse(raw)
+            val overlay = raw.toUri()
             if (resolvedMediaMimeType(overlay)?.startsWith("video/") == true) {
                 val overlayDuration = mediaDurationMs(overlay).coerceAtLeast(1L)
                 val overlayEnd = minOf(overlayDuration, videoTotalDurationMs.coerceAtLeast(1L))
@@ -4862,7 +4862,7 @@ class EditorActivity : Activity() {
             }
         }
         fun buildAudioSequence(rawUri: String, looping: Boolean, startOffsetMs: Long): EditedMediaItemSequence {
-            val sourceDurationMs = mediaDurationMs(Uri.parse(rawUri)).toLong().coerceAtLeast(1L)
+            val sourceDurationMs = mediaDurationMs(rawUri.toUri()).toLong().coerceAtLeast(1L)
             val trackDurationMs = IndependentAudioDurationPolicy.trackDurationMs(
                 sourceDurationMs,
                 looping,
@@ -4897,7 +4897,7 @@ class EditorActivity : Activity() {
                 }
             } else if (duckMusic) listOf(0L to trackDurationMs) else emptyList()
             fun buildSegment(startMs: Long, endMs: Long, timelineOffsetMs: Long): EditedMediaItem {
-                val media = MediaItem.Builder().setUri(Uri.parse(rawUri)).setClippingConfiguration(
+                val media = MediaItem.Builder().setUri(rawUri.toUri()).setClippingConfiguration(
                     MediaItem.ClippingConfiguration.Builder().setStartPositionMs(startMs).setEndPositionMs(endMs).build()
                 ).build()
                 val processors = mutableListOf<AudioProcessor>()
@@ -6034,7 +6034,7 @@ class EditorActivity : Activity() {
 
     private fun attachMediaPreview(): Boolean {
         val incomingMedia = intent.getStringArrayListExtra(EXTRA_MEDIA_URIS).orEmpty()
-            .map { Uri.parse(it) }
+            .map { it.toUri() }
             .filter { uri ->
                 val type = resolvedMediaMimeType(uri) ?: ""
                 type.startsWith("video/") || type.startsWith("image/")
@@ -6848,7 +6848,7 @@ class EditorActivity : Activity() {
         redoButton?.apply { isEnabled=redo.isNotEmpty(); alpha=if(isEnabled)1f else 0.38f; contentDescription=if(isEnabled)"Redo edit" else "Redo unavailable. No edits to redo" }
     }
     private fun saveSnapshot(){undo.addLast(state());if(undo.size>40)undo.removeFirst();redo.clear();updateHistoryButtons()}
-    private fun restore(s:State){previewMediaUris=s.mediaUris.map { Uri.parse(it) };previewClipIds.clear();previewClipIds.addAll(ClipInstanceIdentity.restoreIds(s.mediaUris,s.clipIds,s.mediaUris));savedMediaOrder=previewMediaUris.map{it.toString()};currentPreviewIndex=s.selectedClipIndex.coerceIn(0,(previewMediaUris.size-1).coerceAtLeast(0));scale=s.zoom;xPos=s.x;yPos=s.y;rotation=s.rotation;opacity=s.opacity;playhead=s.time;selectedEasing=s.easing;frames.clear();frames.addAll(s.frames);invalidateKeyframePreviewCache();trimStartMs=s.trimStart;trimEndMs=s.trimEnd;playbackSpeed=s.speed;audioVolume=s.volume;audioMuted=s.muted;audioUri=s.audio;voiceUri=s.voice;audioStartMs=s.audioStartMs;voiceStartMs=s.voiceStartMs;exportResolution=s.resolution;voiceVolume=s.voiceVol;audioUri?.let { prepareAudioTrack(Uri.parse(it), false) } ?: run { audioPlayer?.release();audioPlayer=null };voiceUri?.let { prepareAudioTrack(Uri.parse(it), true) } ?: run { voicePlayer?.release();voicePlayer=null };overlayUri=s.overlay;textOverlay=s.text;textSizeSp=s.textSize;aspectRatio=s.ratio;filterPreset=s.filter;fxPreset=s.fx;brightness=s.brightness;contrast=s.contrast;saturation=s.saturation;splitMarkers.clear();splitMarkers.addAll(s.splits);clipTrims.clear();clipTrims.putAll(s.clipTrims);clipSplits.clear();s.clipSplits.forEach { (key, value) -> clipSplits[key] = value.toMutableList() };toolSettings.keys().asSequence().toList().forEach { toolSettings.remove(it) };runCatching { val restored=JSONObject(s.settingsJson);restored.keys().forEach { key -> toolSettings.put(key,restored.get(key)) } };if(previewMediaUris.isNotEmpty()){currentClipTimelineStartMs=(0 until currentPreviewIndex).sumOf{clipDurationMs(it)};displayPreviewMedia(currentPreviewIndex,false)};saveDraft();render()}
+    private fun restore(s:State){previewMediaUris=s.mediaUris.map { it.toUri() };previewClipIds.clear();previewClipIds.addAll(ClipInstanceIdentity.restoreIds(s.mediaUris,s.clipIds,s.mediaUris));savedMediaOrder=previewMediaUris.map{it.toString()};currentPreviewIndex=s.selectedClipIndex.coerceIn(0,(previewMediaUris.size-1).coerceAtLeast(0));scale=s.zoom;xPos=s.x;yPos=s.y;rotation=s.rotation;opacity=s.opacity;playhead=s.time;selectedEasing=s.easing;frames.clear();frames.addAll(s.frames);invalidateKeyframePreviewCache();trimStartMs=s.trimStart;trimEndMs=s.trimEnd;playbackSpeed=s.speed;audioVolume=s.volume;audioMuted=s.muted;audioUri=s.audio;voiceUri=s.voice;audioStartMs=s.audioStartMs;voiceStartMs=s.voiceStartMs;exportResolution=s.resolution;voiceVolume=s.voiceVol;audioUri?.let { prepareAudioTrack(it.toUri(), false) } ?: run { audioPlayer?.release();audioPlayer=null };voiceUri?.let { prepareAudioTrack(it.toUri(), true) } ?: run { voicePlayer?.release();voicePlayer=null };overlayUri=s.overlay;textOverlay=s.text;textSizeSp=s.textSize;aspectRatio=s.ratio;filterPreset=s.filter;fxPreset=s.fx;brightness=s.brightness;contrast=s.contrast;saturation=s.saturation;splitMarkers.clear();splitMarkers.addAll(s.splits);clipTrims.clear();clipTrims.putAll(s.clipTrims);clipSplits.clear();s.clipSplits.forEach { (key, value) -> clipSplits[key] = value.toMutableList() };toolSettings.keys().asSequence().toList().forEach { toolSettings.remove(it) };runCatching { val restored=JSONObject(s.settingsJson);restored.keys().forEach { key -> toolSettings.put(key,restored.get(key)) } };if(previewMediaUris.isNotEmpty()){currentClipTimelineStartMs=(0 until currentPreviewIndex).sumOf{clipDurationMs(it)};displayPreviewMedia(currentPreviewIndex,false)};saveDraft();render()}
     private fun undoEdit(){if(undo.isNotEmpty()){redo.addLast(state());restore(undo.removeLast())};updateHistoryButtons()}
     private fun redoEdit(){if(redo.isNotEmpty()){undo.addLast(state());restore(redo.removeLast())};updateHistoryButtons()}
     private fun projectJson():JSONObject{
@@ -6881,8 +6881,8 @@ class EditorActivity : Activity() {
         runCatching { val a=JSONArray(p.getString("mediaOrder","[]") ?: "[]"); savedMediaOrder=(0 until a.length()).map { a.getString(it) } };runCatching { val a=JSONArray(p.getString("clipInstanceIds","[]") ?: "[]");previewClipIds.clear();for(i in 0 until a.length())previewClipIds.add(a.getString(i)) }
         runCatching { val o=JSONObject(p.getString("clipSplits","{}") ?: "{}"); val keys=o.keys(); while(keys.hasNext()){val key=keys.next();val a=o.getJSONArray(key);clipSplits[key]=MutableList(a.length()){a.getLong(it)}} };runCatching { val o=JSONObject(p.getString("toolSettings","{}") ?: "{}");o.keys().forEach { key -> toolSettings.put(key,o.get(key)) } }
         runCatching { restoreProjectJson(JSONObject(p.getString("projectJson","{}") ?: "{}")) }
-        audioUri?.let { prepareAudioTrack(Uri.parse(it), false) }
-        voiceUri?.let { prepareAudioTrack(Uri.parse(it), true) }
+        audioUri?.let { prepareAudioTrack(it.toUri(), false) }
+        voiceUri?.let { prepareAudioTrack(it.toUri(), true) }
         if (frames.isEmpty()) runCatching{val a=JSONArray(p.getString("keyframes","[]"));for(i in 0 until a.length()){val o=a.getJSONObject(i);frames.add(Frame(o.getLong("timeMs"),o.getInt("scale"),o.getInt("posX"),o.getInt("posY"),o.getInt("rotation"),o.getInt("opacity"),o.optString("easing","Linear"),o.optString("clipId",""),o.optString("origin","manual")))};invalidateKeyframePreviewCache()}
     }
     private fun restoreProjectJson(project: JSONObject) {
@@ -6894,7 +6894,7 @@ class EditorActivity : Activity() {
         trimStartMs = project.optInt("trimStartMs", trimStartMs); trimEndMs = project.optInt("trimEndMs", trimEndMs)
         currentPreviewIndex = project.optInt("selectedClipIndex", currentPreviewIndex).coerceAtLeast(0)
         project.optJSONArray("mediaOrder")?.let { order ->
-            val uris = (0 until order.length()).mapNotNull { runCatching { Uri.parse(order.getString(it)) }.getOrNull() }
+            val uris = (0 until order.length()).mapNotNull { runCatching { order.getString(it).toUri() }.getOrNull() }
             if (uris.isNotEmpty()) { previewMediaUris = uris; savedMediaOrder = uris.map { it.toString() }; val storedIds=project.optJSONArray("clipInstanceIds")?.let { ids -> (0 until ids.length()).map { ids.optString(it) } }.orEmpty();previewClipIds.clear();previewClipIds.addAll(ClipInstanceIdentity.restoreIds(uris.map { it.toString() },storedIds,uris.map { it.toString() }));currentPreviewIndex = currentPreviewIndex.coerceAtMost(uris.lastIndex) }
         }
         splitMarkers.clear()
@@ -6958,7 +6958,7 @@ class EditorActivity : Activity() {
         val prefs = getSharedPreferences("vcs_settings", MODE_PRIVATE)
         val slot = prefs.getInt("theme.active_slot", -1)
         val raw = if (prefs.getString("theme.mode", "Dark") == "Custom" && slot in 0..4) prefs.getString("theme.slot.$slot", null) else null
-        val bitmap = raw?.let { value -> runCatching { decodeBitmapBounded(Uri.parse(value), 1024) }.getOrNull() }
+        val bitmap = raw?.let { value -> runCatching { decodeBitmapBounded(value.toUri(), 1024) }.getOrNull() }
         return if (bitmap != null) android.graphics.drawable.BitmapDrawable(resources, bitmap).also { it.alpha = 150 } else android.graphics.drawable.ColorDrawable(bg)
     }
 
