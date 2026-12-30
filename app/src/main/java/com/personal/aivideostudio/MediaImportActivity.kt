@@ -32,6 +32,7 @@ import android.widget.LinearLayout
 import android.widget.TextView
 import androidx.activity.ComponentActivity
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.core.graphics.drawable.toDrawable
 import androidx.core.content.ContextCompat
 import com.personal.aivideostudio.ui.AccessibilityHelper
 import java.util.Locale
@@ -188,7 +189,7 @@ class MediaImportActivity : ComponentActivity() {
             horizontalSpacing = dp(6)
             verticalSpacing = dp(8)
             stretchMode = GridView.STRETCH_COLUMN_WIDTH
-            selector = android.graphics.drawable.ColorDrawable(Color.TRANSPARENT)
+            selector = Color.TRANSPARENT.toDrawable()
             isVerticalScrollBarEnabled = false
         }
         adapter = MediaAdapter()
@@ -371,7 +372,7 @@ class MediaImportActivity : ComponentActivity() {
                 val key = item.uri.toString()
                 tag = key
                 val cached = thumbnailCache.get(key)
-                setImageDrawable(android.graphics.drawable.ColorDrawable(0xff151518.toInt()))
+                setImageDrawable(0xff151518.toInt().toDrawable())
                 if (cached != null) {
                     setImageBitmap(cached)
                 } else if (pendingThumbnailKeys.add(key)) {
