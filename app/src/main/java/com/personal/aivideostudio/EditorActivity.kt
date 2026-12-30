@@ -333,7 +333,7 @@ class EditorActivity : Activity() {
             firstVideoIndexCache.invalidate()
         }
     private fun firstVideoClipIndex(): Int = firstVideoIndexCache.find(previewMediaUris) {
-        (resolvedMediaMimeType(it) ?: "").startsWith("video/")
+        (resolvedMediaMimeType(it)).startsWith("video/")
     }
     private val previewClipIds = mutableListOf<String>()
     private fun clipStateKey(index: Int): String = ClipInstanceIdentity.key(previewClipIds.getOrNull(index).orEmpty().ifBlank { "missing-$index" })
@@ -1003,7 +1003,7 @@ class EditorActivity : Activity() {
                 }
                 val selectedVideo=previewMediaUris.getOrNull(currentPreviewIndex)
                 addOriginalVideoAudioTools(panel, selectedVideo)
-                if (selectedVideo != null && (resolvedMediaMimeType(selectedVideo) ?: "").startsWith("video/")) {
+                if (selectedVideo != null && (resolvedMediaMimeType(selectedVideo)).startsWith("video/")) {
                     val extractAudioButton = button("Extract Audio", "Extract the complete original audio into a separate timeline layer") {
                         if (hasAudioTrack(selectedVideo)) extractSelectedAudio() else announce("Selected video has no audio track.")
                     }.apply { isEnabled = hasAudioTrack(selectedVideo); alpha = if (hasAudioTrack(selectedVideo)) 1f else 0.45f }
@@ -1033,7 +1033,7 @@ class EditorActivity : Activity() {
                 if (savedTrim != null) { trimStartMs = savedTrim.startMs; trimEndMs = savedTrim.endMs }
                 else {
                     val uri = selectedUri?.let { it.toUri() }
-                    val isImage = uri != null && (resolvedMediaMimeType(uri) ?: "").startsWith("image/")
+                    val isImage = uri != null && (resolvedMediaMimeType(uri)).startsWith("image/")
                     if (isImage) { trimStartMs = 0; trimEndMs = duration }
                     else {
                         val firstVideoIndex = firstVideoClipIndex()
@@ -1076,7 +1076,7 @@ class EditorActivity : Activity() {
                     val audioKey=rawAudio?.let{"audio:"+it}
                     val audioSplits=audioKey?.let{clipSplits.getOrPut(it){mutableListOf()}}?:mutableListOf()
                     val localPosition=(playhead-audioStart).coerceAtLeast(0L)
-                    val audioDuration=rawAudio?.let{mediaDurationMs(it.toUri()).toLong()}?:0L
+                    val audioDuration=rawAudio?.let{mediaDurationMs(it.toUri())}?:0L
                     panel.addView(label((if(audioTargetTrack=="SFX/Voiceover")"SFX / Voiceover" else "Music")+" · Playhead: "+clock(playhead),12,Color.WHITE))
                     if(rawAudio.isNullOrBlank()) panel.addView(label("Import an audio clip first.",12,Color.LTGRAY))
                     else {
@@ -1093,8 +1093,8 @@ class EditorActivity : Activity() {
                 } else {
                     val selectedUri=previewMediaUris.getOrNull(currentPreviewIndex)
                     val raw=selectedUri?.toString()
-                    val isVideo=selectedUri!=null&&(resolvedMediaMimeType(selectedUri)?:"").startsWith("video/")
-                    val duration=selectedUri?.let{mediaDurationMs(it).toLong()}?:0L
+                    val isVideo=selectedUri!=null&&(resolvedMediaMimeType(selectedUri)).startsWith("video/")
+                    val duration=selectedUri?.let{mediaDurationMs(it)}?:0L
                     val trim=if(selectedUri!=null)clipTrimFor(currentPreviewIndex,duration)else ClipTrim(0,0)
                     val localPosition=if(selectedUri!=null)currentPreviewSourceStartMs+((playhead-currentClipTimelineStartMs).coerceAtLeast(0L)*playbackSpeed.coerceIn(0.2f,8f)).toLong()else 0L
                     val points=if(selectedUri!=null)clipSplits[clipStateKey(currentPreviewIndex)].orEmpty().filter{p->p>trim.startMs&&p<trim.endMs}.distinct().sorted()else emptyList()
@@ -1121,7 +1121,7 @@ class EditorActivity : Activity() {
                                 }
                             }
                         },lp(-1,dp(44)))
-                        panel.addView(button("Split All Video Clips","Split every video at the same relative position"){splitVideoClipBatch(previewMediaUris.indices.filter{(resolvedMediaMimeType(previewMediaUris[it])?:"").startsWith("video/")},currentPreviewIndex)},lp(-1,dp(44)))
+                        panel.addView(button("Split All Video Clips","Split every video at the same relative position"){splitVideoClipBatch(previewMediaUris.indices.filter{(resolvedMediaMimeType(previewMediaUris[it])).startsWith("video/")},currentPreviewIndex)},lp(-1,dp(44)))
                         panel.addView(button("Batch Split · Choose Clips","Choose video clips to split"){showBatchSplitDialog(currentPreviewIndex)},lp(-1,dp(44)))
                         panel.addView(button("Split and Delete Left Part","Keep only the portion right of playhead"){trimSelectedSide(currentPreviewIndex,localPosition,true)},lp(-1,dp(44)))
                         panel.addView(button("Split and Delete Right Part","Keep only the portion left of playhead"){trimSelectedSide(currentPreviewIndex,localPosition,false)},lp(-1,dp(44)))
@@ -1278,7 +1278,7 @@ class EditorActivity : Activity() {
                 val selectedAudioUri = if (selectedVoice) voiceUri else audioUri
                 val selectedVideo = previewMediaUris.getOrNull(currentPreviewIndex)
                 addOriginalVideoAudioTools(this, selectedVideo)
-                if (selectedVideo != null && (resolvedMediaMimeType(selectedVideo) ?: "").startsWith("video/")) {
+                if (selectedVideo != null && (resolvedMediaMimeType(selectedVideo)).startsWith("video/")) {
                     addView(button("Extract Audio from Video", "Extract full original video audio into a separate timeline layer") {
                         if (hasAudioTrack(selectedVideo)) extractSelectedAudio() else announce("Selected video has no audio track.")
                     }, lp(-1, dp(46))).apply { isEnabled = hasAudioTrack(selectedVideo); alpha = if (hasAudioTrack(selectedVideo)) 1f else 0.45f }
@@ -1295,7 +1295,7 @@ class EditorActivity : Activity() {
                                     when(tool){
                                         "Volume" -> openTool(if (selectedAudioUri.isNullOrBlank()) "Clip Audio" else "Audio Volume")
                                         "Fade In","Fade Out" -> openTool(if (selectedAudioUri.isNullOrBlank()) "Clip Audio" else "Audio Fade")
-                                        "Normalize" -> normalizeAudioTracks(listOf(selectedAudioUri ?: selectedVideo.toString()),if (selectedAudioUri.isNullOrBlank()) "Selected video audio" else "Selected audio")
+                                        "Normalize" -> normalizeAudioTracks(listOf(selectedAudioUri),if (selectedAudioUri.isNullOrBlank()) "Selected video audio" else "Selected audio")
                                         "Enhance Volume","Noise Reduction","Silence Remover" -> openTool(if (selectedAudioUri.isNullOrBlank()) "Clip Audio" else "Audio")
                                         "Sound Effects" -> openTool("Audio")
                                         "Split" -> { splitTargetAudio = !selectedAudioUri.isNullOrBlank(); openTool("Split") }
@@ -1390,8 +1390,8 @@ class EditorActivity : Activity() {
     private fun videoAudioKey(tool: String, rawUri: String) = "video.audio." + tool + "." + rawUri.hashCode()
 
     private fun addOriginalVideoAudioTools(parent: LinearLayout, selectedVideo: Uri?) {
-        val isVideo = selectedVideo != null && (resolvedMediaMimeType(selectedVideo) ?: "").startsWith("video/")
-        val hasAudio = isVideo && hasAudioTrack(selectedVideo!!)
+        val isVideo = selectedVideo != null && (resolvedMediaMimeType(selectedVideo)).startsWith("video/")
+        val hasAudio = isVideo && hasAudioTrack(selectedVideo)
         parent.addView(label("ORIGINAL VIDEO AUDIO TOOLS",10,Color.LTGRAY),lp(-1,dp(24)))
         val row = LinearLayout(this).apply { orientation=LinearLayout.HORIZONTAL }
         listOf("Audio Volume","Enhance Audio","Audio Normalizer","Remove Noise","Silence Remover").forEach { action ->
@@ -1686,14 +1686,14 @@ class EditorActivity : Activity() {
         val musicFade=fadeFactor(audioStartMs,musicDuration)
         val musicGain=if(audioMuted)0f else (audioVolume*audioNormalizationGain(audioUri)*musicFade*(if(duck)0.28f else 1f)).coerceIn(0f,1f)
         audioPlayer?.setVolume(musicGain,musicGain)
-        val voiceDuration=voiceUri?.let { minOf(mediaDurationMs(it.toUri()).toLong(),(projectDuration-voiceStartMs).coerceAtLeast(1L)) } ?: 1L
+        val voiceDuration=voiceUri?.let { minOf(mediaDurationMs(it.toUri()),(projectDuration-voiceStartMs).coerceAtLeast(1L)) } ?: 1L
         val voiceFade=fadeFactor(voiceStartMs,voiceDuration)
         val voiceGain=if(audioMuted)0f else (voiceVolume*audioNormalizationGain(voiceUri)*voiceFade).coerceIn(0f,1f)
         voicePlayer?.setVolume(voiceGain,voiceGain)
         val selected=previewMediaUris.getOrNull(currentPreviewIndex)
         val player=videoPlayer
         val exo = exoPlayer
-        if (exo != null && exo.currentMediaItem != null && selected != null && (resolvedMediaMimeType(selected) ?: "").startsWith("video/")) {
+        if (exo != null && exo.currentMediaItem != null && selected != null && (resolvedMediaMimeType(selected)).startsWith("video/")) {
             val continuous = splitPreviewAudioPlayer?.takeIf { SplitPreviewAudioPolicy.canReuseSourcePlayer(splitPreviewAudioUri, splitPreviewAudioClipIndex, selected.toString(), currentPreviewIndex) }
             val sourcePos = currentVideoPositionMs() ?: currentPreviewSourceStartMs
             val trim = clipTrimFor(currentPreviewIndex)
@@ -1701,7 +1701,7 @@ class EditorActivity : Activity() {
             val gain = if (audioMuted || continuous != null) 0f else (toolSettings.optInt("audio.clip_volume", 100) / 100f * audioNormalizationGain(selected.toString()) * fade).coerceIn(0f, 1f)
             exo.volume = gain
         }
-        if(selected!=null && player!=null && (resolvedMediaMimeType(selected)?: "").startsWith("video/") && hasAudioTrack(selected)){
+        if(selected!=null && player!=null && (resolvedMediaMimeType(selected)).startsWith("video/") && hasAudioTrack(selected)){
             val continuousPlayer = splitPreviewAudioPlayer?.takeIf {
                 SplitPreviewAudioPolicy.canReuseSourcePlayer(
                     splitPreviewAudioUri, splitPreviewAudioClipIndex, selected.toString(), currentPreviewIndex
@@ -1855,7 +1855,7 @@ class EditorActivity : Activity() {
         releaseClipAudioEffects()
         if(session<=0)return
         val selected=previewMediaUris.getOrNull(currentPreviewIndex) ?: return
-        if(!(resolvedMediaMimeType(selected)?: "").startsWith("video/") || !hasAudioTrack(selected))return
+        if(!(resolvedMediaMimeType(selected)).startsWith("video/") || !hasAudioTrack(selected))return
         runCatching{
             val eq=Equalizer(0,session)
             val range=eq.bandLevelRange
@@ -1947,7 +1947,7 @@ class EditorActivity : Activity() {
         val key = uri.toString()
         mediaAspectRatioCache.get(key)?.let { return it }
         val ratio = runCatching {
-            if ((resolvedMediaMimeType(uri) ?: "").startsWith("video/")) {
+            if ((resolvedMediaMimeType(uri)).startsWith("video/")) {
                 MediaMetadataRetriever().let { retriever ->
                     try {
                         retriever.setDataSource(this, uri)
@@ -2126,9 +2126,9 @@ class EditorActivity : Activity() {
         }
         previewMediaUris.forEachIndexed { mediaIndex, uri ->
             val raw = uri.toString()
-            val isVideo = (resolvedMediaMimeType(uri) ?: "").startsWith("video/")
+            val isVideo = (resolvedMediaMimeType(uri)).startsWith("video/")
             if (isVideo) {
-                val duration = mediaDurationMs(uri).toLong().coerceAtLeast(1L)
+                val duration = mediaDurationMs(uri).coerceAtLeast(1L)
                 val trim = clipTrimFor(mediaIndex, duration)
                 clipSplits[clipStateKey(mediaIndex)].orEmpty().filter { it > trim.startMs && it < trim.endMs }.distinct().sorted().forEach { splitMs ->
                     val key = segmentTransitionKey(mediaIndex, splitMs)
@@ -2291,7 +2291,7 @@ class EditorActivity : Activity() {
             return contentResolver.openInputStream(uri)?.use { BitmapFactory.decodeStream(it, null, options) }
         }
         if (!type.startsWith("video/")) return null
-        val duration = mediaDurationMs(uri).toLong().coerceAtLeast(1L)
+        val duration = mediaDurationMs(uri).coerceAtLeast(1L)
         val trim = (clipIndex ?: previewMediaUris.indexOf(uri)).takeIf { it in previewMediaUris.indices }?.let { clipTrims[clipStateKey(it)] }
         val startMs = (trim?.startMs?.toLong() ?: 0L).coerceAtLeast(0L)
         val endMs = (trim?.endMs?.toLong()?.takeIf { it > startMs } ?: duration).coerceAtMost(duration)
@@ -2392,12 +2392,12 @@ class EditorActivity : Activity() {
                 tasks.add(BoundaryTask(index.toString(), "Clip ${index + 1} to ${index + 2}", uri, mediaSnapshot[index + 1], index, index + 1, null, null, true, false))
             }
             val raw = uri.toString()
-            if ((resolvedMediaMimeType(uri) ?: "").startsWith("video/")) {
-                val duration = mediaDurationMs(uri).toLong().coerceAtLeast(1L)
+            if ((resolvedMediaMimeType(uri)).startsWith("video/")) {
+                val duration = mediaDurationMs(uri).coerceAtLeast(1L)
                 val trim = clipTrimFor(index, duration)
                 clipSplits[clipStateKey(index)].orEmpty().filter { it > trim.startMs && it < trim.endMs }.distinct().sorted().forEach { splitMs ->
                     val key = segmentTransitionKey(index, splitMs)
-                    val splitTimeMs = splitMs.toLong()
+                    val splitTimeMs = splitMs
                     tasks.add(BoundaryTask(key, "Clip ${index + 1} split at ${clock(splitMs)}", uri, uri, index, index,
                         (splitTimeMs - 120L).coerceAtLeast(trim.startMs.toLong()), (splitTimeMs + 120L).coerceAtMost(trim.endMs.toLong() - 1L), false, false))
                 }
@@ -2931,10 +2931,10 @@ class EditorActivity : Activity() {
                 mediaSnapshot.forEachIndexed { mediaIndex, uri ->
                     if (!editorAsyncGuard.isCurrent(asyncToken)) return@Thread
                     val raw = uri.toString()
-                    val isVideo = (resolvedMediaMimeType(uri) ?: "").startsWith("video/")
-                    val duration = mediaDurationMs(uri).toLong().let { if (isVideo) it.coerceAtLeast(1L) else it.coerceAtLeast(1000L) }
+                    val isVideo = (resolvedMediaMimeType(uri)).startsWith("video/")
+                    val duration = mediaDurationMs(uri).let { if (isVideo) it.coerceAtLeast(1L) else it.coerceAtLeast(1000L) }
                     val trim = clipTrims[clipStateKey(mediaIndex)]
-                    val isFirstVideo = mediaIndex == mediaSnapshot.indexOfFirst { (resolvedMediaMimeType(it) ?: "").startsWith("video/") }
+                    val isFirstVideo = mediaIndex == mediaSnapshot.indexOfFirst { (resolvedMediaMimeType(it)).startsWith("video/") }
                     val startMs = (trim?.startMs?.toLong() ?: if (isFirstVideo) trimStartMs.toLong() else 0L).coerceAtLeast(0L)
                     val selectedEnd = trim?.endMs?.toLong()?.takeIf { it > startMs }
                         ?: if (isFirstVideo) trimEndMs.toLong().takeIf { it > startMs } ?: duration else duration
@@ -3447,7 +3447,7 @@ class EditorActivity : Activity() {
                 if (uri == null) {
                     panel.addView(label("Select a timeline clip first.",12,Color.LTGRAY))
                 } else {
-                    val isImage = (resolvedMediaMimeType(uri) ?: "").startsWith("image/")
+                    val isImage = (resolvedMediaMimeType(uri)).startsWith("image/")
                     val currentDuration = if (isImage) mediaDurationMs(uri) else clipDurationMs(currentPreviewIndex)
                     panel.addView(label("Selected clip ${currentPreviewIndex + 1} · Current duration: " + clock(currentDuration),12,Color.LTGRAY))
                     panel.addView(button("− 1 Second","Decrease selected clip duration by one second"){changeSelectedClipDuration(-1000L)},lp(-1,dp(48)))
@@ -3536,7 +3536,7 @@ class EditorActivity : Activity() {
     private fun changeSelectedClipDuration(deltaMs: Long) {
         val uri = previewMediaUris.getOrNull(currentPreviewIndex) ?: return
         val raw = uri.toString()
-        val isImage = (resolvedMediaMimeType(uri) ?: "").startsWith("image/")
+        val isImage = (resolvedMediaMimeType(uri)).startsWith("image/")
         saveSnapshot()
         if (isImage) {
             val key = "edit.clip_duration." + raw.hashCode()
@@ -3561,7 +3561,7 @@ class EditorActivity : Activity() {
         val uri = previewMediaUris.getOrNull(currentPreviewIndex) ?: return
         saveSnapshot()
         val raw = uri.toString()
-        if ((resolvedMediaMimeType(uri) ?: "").startsWith("image/")) {
+        if ((resolvedMediaMimeType(uri)).startsWith("image/")) {
             toolSettings.remove("edit.clip_duration." + raw.hashCode())
         } else {
             clipTrims.remove(clipStateKey(currentPreviewIndex))
@@ -3614,7 +3614,7 @@ class EditorActivity : Activity() {
     }
 
     private fun showBatchSplitDialog(referenceIndex:Int){
-        val indices=previewMediaUris.indices.filter{(resolvedMediaMimeType(previewMediaUris[it])?:"").startsWith("video/")}
+        val indices=previewMediaUris.indices.filter{(resolvedMediaMimeType(previewMediaUris[it])).startsWith("video/")}
         if(indices.isEmpty()){announce("No video clips are available.");return}
         val labels=indices.map{"Video clip "+(it+1)}.toTypedArray();val checked=BooleanArray(indices.size){true}
         AlertDialog.Builder(this).setTitle("Choose clips for batch split").setMultiChoiceItems(labels,checked){_,which,value->checked[which]=value}
@@ -3693,13 +3693,13 @@ class EditorActivity : Activity() {
         var extractor:MediaExtractor?=null;var muxer:MediaMuxer?=null
         runCatching{
             extractor=MediaExtractor().apply{setDataSource(this@EditorActivity,uri,null)}
-            val ex=extractor?:throw IllegalStateException("Could not read selected clip")
+            val ex=extractor
             val index=(0 until ex.trackCount).firstOrNull{ex.getTrackFormat(it).getString(MediaFormat.KEY_MIME)?.startsWith("audio/")==true}?:throw IllegalStateException("Selected clip has no audio track")
             ex.selectTrack(index);muxer=MediaMuxer(file.absolutePath,MediaMuxer.OutputFormat.MUXER_OUTPUT_MPEG_4)
-            val track=muxer!!.addTrack(ex.getTrackFormat(index));muxer!!.start()
+            val track=muxer.addTrack(ex.getTrackFormat(index));muxer.start()
             val buffer=ByteBuffer.allocate(1024*1024);val info=MediaCodec.BufferInfo()
-            while(true){buffer.clear();val size=ex.readSampleData(buffer,0);if(size<0)break;val sampleFlags=ex.sampleFlags;if(sampleFlags and MediaExtractor.SAMPLE_FLAG_ENCRYPTED!=0)throw IllegalStateException("Encrypted audio samples cannot be extracted");info.offset=0;info.size=size;info.presentationTimeUs=ex.sampleTime;info.flags=0;if(sampleFlags and MediaExtractor.SAMPLE_FLAG_SYNC!=0)info.flags=info.flags or MediaCodec.BUFFER_FLAG_KEY_FRAME;if(sampleFlags and MediaExtractor.SAMPLE_FLAG_PARTIAL_FRAME!=0)info.flags=info.flags or MediaCodec.BUFFER_FLAG_PARTIAL_FRAME;muxer!!.writeSampleData(track,buffer,info);ex.advance()}
-            muxer!!.stop()
+            while(true){buffer.clear();val size=ex.readSampleData(buffer,0);if(size<0)break;val sampleFlags=ex.sampleFlags;if(sampleFlags and MediaExtractor.SAMPLE_FLAG_ENCRYPTED!=0)throw IllegalStateException("Encrypted audio samples cannot be extracted");info.offset=0;info.size=size;info.presentationTimeUs=ex.sampleTime;info.flags=0;if(sampleFlags and MediaExtractor.SAMPLE_FLAG_SYNC!=0)info.flags=info.flags or MediaCodec.BUFFER_FLAG_KEY_FRAME;if(sampleFlags and MediaExtractor.SAMPLE_FLAG_PARTIAL_FRAME!=0)info.flags=info.flags or MediaCodec.BUFFER_FLAG_PARTIAL_FRAME;muxer.writeSampleData(track,buffer,info);ex.advance()}
+            muxer.stop()
              val extractedUri=FileProvider.getUriForFile(this,"${packageName}.fileprovider",file).toString()
              saveSnapshot()
              when {
@@ -4379,8 +4379,8 @@ class EditorActivity : Activity() {
                             "Pop" -> scale *= 0.2f + 0.8f * progress
                         }
                     }
-                    if (textAnimationLoop == "Pulse") scale *= 1f + kotlin.math.sin(timeMs / 180f).toFloat() * 0.045f
-                    if (textAnimationLoop == "Fade") alpha *= 0.75f + 0.25f * kotlin.math.sin(timeMs / 240f).toFloat().coerceIn(0f, 1f)
+                    if (textAnimationLoop == "Pulse") scale *= 1f + kotlin.math.sin(timeMs / 180f) * 0.045f
+                    if (textAnimationLoop == "Fade") alpha *= 0.75f + 0.25f * kotlin.math.sin(timeMs / 240f).coerceIn(0f, 1f)
                     return StaticOverlaySettings.Builder().setAlphaScale(alpha.coerceIn(0f, 1f)).setScale(scale, scale).setOverlayFrameAnchor(anchorX, anchorY).build()
                 }
             })
@@ -4868,7 +4868,7 @@ class EditorActivity : Activity() {
             }
         }
         fun buildAudioSequence(rawUri: String, looping: Boolean, startOffsetMs: Long): EditedMediaItemSequence {
-            val sourceDurationMs = mediaDurationMs(rawUri.toUri()).toLong().coerceAtLeast(1L)
+            val sourceDurationMs = mediaDurationMs(rawUri.toUri()).coerceAtLeast(1L)
             val trackDurationMs = IndependentAudioDurationPolicy.trackDurationMs(
                 sourceDurationMs,
                 looping,
@@ -5318,9 +5318,9 @@ class EditorActivity : Activity() {
                 prepareAudioTrack(uri, true)
                 saveDraft();audioTargetTrack="SFX/Voiceover";openTool("Audio")
             }
-            REQUEST_OVERLAY -> { val type=resolvedMediaMimeType(uri)?: "";if(type.startsWith("image/")||type.startsWith("video/")){saveSnapshot();overlayUri=uri.toString();saveDraft();updatePreviewOverlays();openTool("Overlay")}else announce("Choose an image or video for the overlay.") }
-            REQUEST_REPLACE -> { val type=resolvedMediaMimeType(uri)?: "";if((type.startsWith("image/")||type.startsWith("video/"))&&previewMediaUris.isNotEmpty()){saveSnapshot();val items=previewMediaUris.toMutableList();items[currentPreviewIndex]=uri;previewMediaUris=items;clipTrims.remove(clipStateKey(currentPreviewIndex));clipSplits.remove(clipStateKey(currentPreviewIndex));val duration=mediaDurationMs(uri).coerceIn(1L,Int.MAX_VALUE.toLong()).toInt();clipTrims[clipStateKey(currentPreviewIndex)]=ClipTrim(0,duration);savedMediaOrder=items.map{it.toString()};saveDraft();render();announce("Selected clip replaced.")}else announce("Choose a video or image to replace this clip.") }
-            REQUEST_CANVAS -> { if((resolvedMediaMimeType(uri)?: "").startsWith("image/")){saveSnapshot();toolSettings.put("ratio.custom_background",uri.toString());saveDraft();updatePreviewOverlays();openTool("Ratio")}else announce("Choose an image for the canvas background.") }
+            REQUEST_OVERLAY -> { val type=resolvedMediaMimeType(uri);if(type.startsWith("image/")||type.startsWith("video/")){saveSnapshot();overlayUri=uri.toString();saveDraft();updatePreviewOverlays();openTool("Overlay")}else announce("Choose an image or video for the overlay.") }
+            REQUEST_REPLACE -> { val type=resolvedMediaMimeType(uri);if((type.startsWith("image/")||type.startsWith("video/"))&&previewMediaUris.isNotEmpty()){saveSnapshot();val items=previewMediaUris.toMutableList();items[currentPreviewIndex]=uri;previewMediaUris=items;clipTrims.remove(clipStateKey(currentPreviewIndex));clipSplits.remove(clipStateKey(currentPreviewIndex));val duration=mediaDurationMs(uri).coerceIn(1L,Int.MAX_VALUE.toLong()).toInt();clipTrims[clipStateKey(currentPreviewIndex)]=ClipTrim(0,duration);savedMediaOrder=items.map{it.toString()};saveDraft();render();announce("Selected clip replaced.")}else announce("Choose a video or image to replace this clip.") }
+            REQUEST_CANVAS -> { if((resolvedMediaMimeType(uri)).startsWith("image/")){saveSnapshot();toolSettings.put("ratio.custom_background",uri.toString());saveDraft();updatePreviewOverlays();openTool("Ratio")}else announce("Choose an image for the canvas background.") }
         }
     }
 
@@ -5646,7 +5646,7 @@ class EditorActivity : Activity() {
         val trim = clipTrimFor(targetIndex)
         trimStartMs = trim.startMs
         trimEndMs = trim.endMs
-        val targetIsVideo = (resolvedMediaMimeType(previewMediaUris[targetIndex]) ?: "").startsWith("video/")
+        val targetIsVideo = (resolvedMediaMimeType(previewMediaUris[targetIndex])).startsWith("video/")
         val sourceOffset = if (targetIsVideo) {
             TransitionSpeedTimeline.sourceOffsetMsForOutputMs(
                 trim.startMs.toLong(),
@@ -5770,7 +5770,7 @@ class EditorActivity : Activity() {
     }
 
     private fun mediaDurationMs(uri: Uri): Long {
-        if ((resolvedMediaMimeType(uri) ?: "").startsWith("image/")) {
+        if ((resolvedMediaMimeType(uri)).startsWith("image/")) {
             val key = "edit.clip_duration." + uri.toString().hashCode()
             return toolSettings.optLong(key, imagePreviewDurationMs).coerceIn(1000L, 60000L)
         }
@@ -5811,7 +5811,7 @@ class EditorActivity : Activity() {
         if (index !in previewMediaUris.indices) return
         val uri = previewMediaUris[index]
         val trim = clipTrimFor(index)
-        val isVideo = (resolvedMediaMimeType(uri) ?: "").startsWith("video/")
+        val isVideo = (resolvedMediaMimeType(uri)).startsWith("video/")
         val oldPosition = currentVideoPositionMs()
             ?: pendingPreviewSeekMs
         val sourcePosition = if (isVideo) {
@@ -5854,7 +5854,7 @@ class EditorActivity : Activity() {
         if (previewMediaUris.isEmpty()) return
         val index = currentPreviewIndex.coerceIn(0, previewMediaUris.lastIndex)
         val uri = previewMediaUris[index]
-        val isVideo = (resolvedMediaMimeType(uri) ?: "").startsWith("video/")
+        val isVideo = (resolvedMediaMimeType(uri)).startsWith("video/")
         val curve = toolSettings.optString("speed.speed_curve", "None")
         val oldClipStart = currentClipTimelineStartMs
         val oldLocalOutput = (playhead - oldClipStart).coerceAtLeast(0L)
@@ -6129,7 +6129,7 @@ class EditorActivity : Activity() {
                     if (playbackState == Player.STATE_READY && !readyHandled) {
                         readyHandled = true
                         val mediaDuration = player.duration.takeIf { it > 0L && it != C.TIME_UNSET }
-                            ?: mediaDurationMs(uri).toLong().coerceAtLeast(1L)
+                            ?: mediaDurationMs(uri).coerceAtLeast(1L)
                         val trim = clipTrimFor(index, mediaDuration)
                         val deferredSeek = pendingPreviewSeekMs
                         pendingPreviewSeekMs = null
@@ -6170,7 +6170,7 @@ class EditorActivity : Activity() {
                     playbackHandler.removeCallbacks(playbackTicker)
                     playButton?.text = "▶"
                     playButton?.contentDescription = "Play preview"
-                    announce("Video preview could not be decoded. " + (error.errorCodeName ?: "Playback error"))
+                    announce("Video preview could not be decoded. " + (error.errorCodeName))
                 }
             }
             exoPreviewListener = listener
@@ -6193,7 +6193,7 @@ class EditorActivity : Activity() {
             target.addView(imagePreviewView, FrameLayout.LayoutParams(-1, -1))
             configureMediaGestureTarget(imagePreviewView!!)
             currentPreviewSourceStartMs = 0L
-            currentPreviewSourceEndMs = mediaDurationMs(uri).toLong()
+            currentPreviewSourceEndMs = mediaDurationMs(uri)
             pendingPreviewSeekMs = null
             pendingPreviewSourceStartMs = null
             imagePreviewBaseTime = playhead
@@ -6269,13 +6269,13 @@ class EditorActivity : Activity() {
         if (previewOverlapVideoView != null || previewOverlapImageView != null || previewOverlapNextIndex >= 0) return
         val currentUri = previewMediaUris[currentPreviewIndex]
         val currentRaw = currentUri.toString()
-        val nextSplit = if ((resolvedMediaMimeType(currentUri) ?: "").startsWith("video/")) {
+        val nextSplit = if ((resolvedMediaMimeType(currentUri)).startsWith("video/")) {
             clipSplits[clipStateKey(currentPreviewIndex)].orEmpty().filter {
-                it.toLong() > sourcePositionMs && it.toLong() < currentPreviewSourceEndMs
+                it > sourcePositionMs && it < currentPreviewSourceEndMs
             }.minOrNull()
         } else null
         if (nextSplit != null) {
-            val splitSourceMs = nextSplit.toLong()
+            val splitSourceMs = nextSplit
             val splitBoundaryKey = segmentTransitionKey(currentPreviewIndex, splitSourceMs)
             if (previewOverlapFallbacks.usesSequentialFallback(splitBoundaryKey)) return
             val transition = toolSettings.optJSONObject("edit.auto_transitions")
@@ -6774,7 +6774,7 @@ class EditorActivity : Activity() {
                 autoReframeDialog = null
                 if (isFinishing || isDestroyed) return@runOnUiThread
                 if (failure != null) {
-                    val error = failure ?: return@runOnUiThread
+                    val error = failure
                     if (error is InterruptedException || error is java.util.concurrent.CancellationException) announce("Auto Reframe analysis cancelled.")
                     else {
                         AlertDialog.Builder(this).setTitle("Auto Reframe failed").setMessage(error.message ?: "Person detection could not finish.").setPositiveButton("OK", null).show()
