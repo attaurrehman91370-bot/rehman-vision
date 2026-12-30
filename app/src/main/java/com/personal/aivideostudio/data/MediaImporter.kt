@@ -8,6 +8,7 @@ import android.graphics.Canvas
 import android.graphics.Paint
 import android.graphics.Rect
 import androidx.core.graphics.scale
+import androidx.core.graphics.createBitmap
 import android.media.MediaMetadataRetriever
 import android.net.Uri
 import android.os.Build
@@ -76,7 +77,7 @@ class MediaImporter(
         val source = (if (isVideo) videoFrame(uri) else decodeImage(uri)) ?: return null
         var output: Bitmap? = null
         return try {
-            val thumbnail = Bitmap.createBitmap(THUMB_W, THUMB_H, Bitmap.Config.ARGB_8888)
+            val thumbnail = createBitmap(THUMB_W, THUMB_H, Bitmap.Config.ARGB_8888)
             output = thumbnail
             val targetRatio = THUMB_W.toFloat() / THUMB_H.toFloat()
             val w = source.width
