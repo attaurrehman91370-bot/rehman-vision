@@ -127,6 +127,7 @@ import android.widget.TextView
 import android.widget.ImageView
 import android.widget.VideoView
 import android.net.Uri
+import androidx.core.net.toUri
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.ViewCompat
@@ -767,7 +768,7 @@ class EditorActivity : Activity() {
                 val rawAudio = if (i == 4) audioUri else voiceUri
                 val trackStart = if (i == 4) audioStartMs else voiceStartMs
                 if (!rawAudio.isNullOrBlank()) {
-                    val sourceDuration = mediaDurationMs(Uri.parse(rawAudio)).coerceAtLeast(1L)
+                    val sourceDuration = mediaDurationMs(rawAudio.toUri()).coerceAtLeast(1L)
                     val audioSplitPoints = clipSplits["audio:" + rawAudio].orEmpty().filter { it > 0L && it < sourceDuration }.distinct().sorted()
                     val boundaries = (listOf(0L) + audioSplitPoints + listOf(sourceDuration)).distinct().sorted()
                     val segmentRow = LinearLayout(this@EditorActivity).apply { gravity = Gravity.CENTER_VERTICAL }
@@ -1021,11 +1022,11 @@ class EditorActivity : Activity() {
             }
             "Trim" -> {
                 val selectedUri = previewMediaUris.getOrNull(currentPreviewIndex)?.toString()
-                val duration = (selectedUri?.let { mediaDurationMs(Uri.parse(it)) } ?: firstVideoDurationMs().toLong()).coerceIn(1L, Int.MAX_VALUE.toLong()).toInt()
+                val duration = (selectedUri?.let { mediaDurationMs(it.toUri()) } ?: firstVideoDurationMs().toLong()).coerceIn(1L, Int.MAX_VALUE.toLong()).toInt()
                 val savedTrim = if (currentPreviewIndex in previewMediaUris.indices) clipTrims[clipStateKey(currentPreviewIndex)] else null
                 if (savedTrim != null) { trimStartMs = savedTrim.startMs; trimEndMs = savedTrim.endMs }
                 else {
-                    val uri = selectedUri?.let { Uri.parse(it) }
+                    val uri = selectedUri?.let { it.toUri() }
                     val isImage = uri != null && (resolvedMediaMimeType(uri) ?: "").startsWith("image/")
                     if (isImage) { trimStartMs = 0; trimEndMs = duration }
                     else {
@@ -1069,7 +1070,7 @@ class EditorActivity : Activity() {
                     val audioKey=rawAudio?.let{"audio:"+it}
                     val audioSplits=audioKey?.let{clipSplits.getOrPut(it){mutableListOf()}}?:mutableListOf()
                     val localPosition=(playhead-audioStart).coerceAtLeast(0L)
-                    val audioDuration=rawAudio?.let{mediaDurationMs(Uri.parse(it)).toLong()}?:0L
+                    val audioDuration=rawAudio?.let{mediaDurationMs(it.toUri()).toLong()}?:0L
                     panel.addView(label((if(audioTargetTrack=="SFX/Voiceover")"SFX / Voiceover" else "Music")+" · Playhead: "+clock(playhead),12,Color.WHITE))
                     if(rawAudio.isNullOrBlank()) panel.addView(label("Import an audio clip first.",12,Color.LTGRAY))
                     else {
@@ -1206,8 +1207,8 @@ class EditorActivity : Activity() {
                 if (originalForSelected.isNotBlank()) {
                     panel.addView(button("Restore Original Audio", "Restore the untouched source audio file") {
                         saveSnapshot()
-                        if (isVoice) { voiceUri = originalForSelected; prepareAudioTrack(Uri.parse(originalForSelected), true) }
-                        else { audioUri = originalForSelected; prepareAudioTrack(Uri.parse(originalForSelected), false) }
+                        if (isVoice) { voiceUri = originalForSelected; prepareAudioTrack(originalForSelected.toUri(), true) }
+                        else { audioUri = originalForSelected; prepareAudioTrack(originalForSelected.toUri(), false) }
                         saveDraft()
                         openTool("Audio")
                         announce("Original audio restored.")
@@ -1458,7 +1459,7 @@ class EditorActivity : Activity() {
             var failure: String? = null
             for ((index, raw) in unique.withIndex()) {
                 try {
-                    val analysis = AudioNormalizer.analyze(this, Uri.parse(raw)) { local ->
+                    val analysis = AudioNormalizer.analyze(this, raw.toUri()) { local ->
                         val overall = (((index + local / 100f) / unique.size) * 100f).toInt().coerceIn(0, 100)
                         runOnUiThread {
                             normalizationDialog?.let { dialog ->
@@ -1543,7 +1544,7 @@ class EditorActivity : Activity() {
             SonicAudioProcessor().apply { setOutputSampleRateHz(48_000) },
             RnnoiseAudioProcessor()
         )
-        val item = EditedMediaItem.Builder(MediaItem.fromUri(Uri.parse(rawUri)))
+        val item = EditedMediaItem.Builder(MediaItem.fromUri(rawUri.toUri()))
             .setRemoveVideo(true)
             .setEffects(Effects(processors, emptyList()))
             .build()
@@ -1605,10 +1606,10 @@ class EditorActivity : Activity() {
         toolSettings.put("audio.denoised." + processedUri.hashCode(), true)
         if (isVoice) {
             voiceUri = processedUri
-            prepareAudioTrack(Uri.parse(processedUri), true)
+            prepareAudioTrack(processedUri.toUri(), true)
         } else {
             audioUri = processedUri
-            prepareAudioTrack(Uri.parse(processedUri), false)
+            prepareAudioTrack(processedUri.toUri(), false)
         }
         saveDraft()
         applyTrackVolumes()
@@ -1679,7 +1680,7 @@ class EditorActivity : Activity() {
         val musicFade=fadeFactor(audioStartMs,musicDuration)
         val musicGain=if(audioMuted)0f else (audioVolume*audioNormalizationGain(audioUri)*musicFade*(if(duck)0.28f else 1f)).coerceIn(0f,1f)
         audioPlayer?.setVolume(musicGain,musicGain)
-        val voiceDuration=voiceUri?.let { minOf(mediaDurationMs(Uri.parse(it)).toLong(),(projectDuration-voiceStartMs).coerceAtLeast(1L)) } ?: 1L
+        val voiceDuration=voiceUri?.let { minOf(mediaDurationMs(it.toUri()).toLong(),(projectDuration-voiceStartMs).coerceAtLeast(1L)) } ?: 1L
         val voiceFade=fadeFactor(voiceStartMs,voiceDuration)
         val voiceGain=if(audioMuted)0f else (voiceVolume*audioNormalizationGain(voiceUri)*voiceFade).coerceIn(0f,1f)
         voicePlayer?.setVolume(voiceGain,voiceGain)
@@ -1984,7 +1985,7 @@ class EditorActivity : Activity() {
         if (backgroundName == "Custom Image") {
             val raw = toolSettings.optString("ratio.custom_background", "")
             val custom = raw.takeIf { it.isNotBlank() }?.let { value ->
-                runCatching { decodeBitmapBounded(Uri.parse(value), 2048) }.getOrNull()
+                runCatching { decodeBitmapBounded(value.toUri(), 2048) }.getOrNull()
             }
             if (custom != null) {
                 val scale = maxOf(outputWidth.toFloat() / custom.width, outputHeight.toFloat() / custom.height)
@@ -2025,7 +2026,7 @@ class EditorActivity : Activity() {
             "Purple"->target.setBackgroundColor(0xff4c1d95.toInt())
             "Gray"->target.setBackgroundColor(0xff52525b.toInt())
             "Green"->target.setBackgroundColor(0xff14532d.toInt())
-            "Custom Image"->{val raw=toolSettings.optString("ratio.custom_background","");if(raw.isNotBlank()){val bitmap=runCatching{decodeBitmapBounded(Uri.parse(raw),1280)}.getOrNull();if(bitmap!=null)target.background=android.graphics.drawable.BitmapDrawable(resources,bitmap)}}
+            "Custom Image"->{val raw=toolSettings.optString("ratio.custom_background","");if(raw.isNotBlank()){val bitmap=runCatching{decodeBitmapBounded(raw.toUri(),1280)}.getOrNull();if(bitmap!=null)target.background=android.graphics.drawable.BitmapDrawable(resources,bitmap)}}
             else->target.setBackgroundColor(Color.BLACK)
         }
     }
@@ -3696,8 +3697,8 @@ class EditorActivity : Activity() {
              val extractedUri=FileProvider.getUriForFile(this,"${packageName}.fileprovider",file).toString()
              saveSnapshot()
              when {
-                 voiceUri.isNullOrBlank() -> { audioTargetTrack="SFX/Voiceover";voiceStartMs=playhead;voiceUri=extractedUri;prepareAudioTrack(Uri.parse(extractedUri),true) }
-                 audioUri.isNullOrBlank() -> { audioTargetTrack="Music";audioStartMs=playhead;audioUri=extractedUri;prepareAudioTrack(Uri.parse(extractedUri),false) }
+                 voiceUri.isNullOrBlank() -> { audioTargetTrack="SFX/Voiceover";voiceStartMs=playhead;voiceUri=extractedUri;prepareAudioTrack(extractedUri.toUri(),true) }
+                 audioUri.isNullOrBlank() -> { audioTargetTrack="Music";audioStartMs=playhead;audioUri=extractedUri;prepareAudioTrack(extractedUri.toUri(),false) }
                  else -> throw IllegalStateException("Both Music and SFX/Voiceover tracks already contain audio. Remove or move one track before extracting another layer.")
              }
              saveDraft()
@@ -3760,7 +3761,7 @@ class EditorActivity : Activity() {
             } else {
                 stopSfxPreview(); saveSnapshot(); audioTargetTrack = "SFX/Voiceover"; voiceStartMs = playhead
                 voiceUri = FileProvider.getUriForFile(this, packageName + ".fileprovider", file).toString()
-                prepareAudioTrack(Uri.parse(voiceUri), true); saveDraft()
+                prepareAudioTrack(voiceUri.toUri(), true); saveDraft()
                 announce(name + " added to SFX and Voiceover track."); openTool("Audio")
             }
         }.onFailure { announce("Could not generate sound effect: " + (it.message ?: "unknown error")) }
@@ -3775,7 +3776,7 @@ class EditorActivity : Activity() {
     }
     private fun stopVoiceRecording(refreshSheet:Boolean=true){
         val file=voiceRecordingFile;runCatching{voiceRecorder?.stop()}.onFailure{announce("Recording was too short or could not be saved.")};runCatching{voiceRecorder?.release()};voiceRecorder=null;isVoiceRecording=false;recordingMeterTask?.let{recordingHandler.removeCallbacks(it)}
-        if(file!=null&&file.exists()&&file.length()>1024)runCatching{voiceStartMs=voiceRecordingStartMs;voiceUri=FileProvider.getUriForFile(this,"${packageName}.fileprovider",file).toString();prepareAudioTrack(Uri.parse(voiceUri),true);saveDraft();announce("Voiceover saved to SFX and Voiceover track.")}.onFailure{announce("Voiceover could not be added to timeline.")}else announce("No usable recording was created.")
+        if(file!=null&&file.exists()&&file.length()>1024)runCatching{voiceStartMs=voiceRecordingStartMs;voiceUri=FileProvider.getUriForFile(this,"${packageName}.fileprovider",file).toString();prepareAudioTrack(voiceUri.toUri(),true);saveDraft();announce("Voiceover saved to SFX and Voiceover track.")}.onFailure{announce("Voiceover could not be added to timeline.")}else announce("No usable recording was created.")
         if(refreshSheet)openTool("Audio")
     }
     private fun startAutoCaptions(){
@@ -3803,12 +3804,12 @@ class EditorActivity : Activity() {
     }
     private fun firstVideoDurationMs(): Int {
         val raw = intent.getStringArrayListExtra(EXTRA_MEDIA_URIS).orEmpty()
-            .firstOrNull { resolvedMediaMimeType(Uri.parse(it))?.startsWith("video/") == true }
+            .firstOrNull { resolvedMediaMimeType(it.toUri())?.startsWith("video/") == true }
             ?: return 5000
         return runCatching {
             MediaMetadataRetriever().let { retriever ->
                 try {
-                    retriever.setDataSource(this, Uri.parse(raw))
+                    retriever.setDataSource(this, raw.toUri())
                     (retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_DURATION)?.toLongOrNull() ?: 5000L)
                         .coerceIn(1L, Int.MAX_VALUE.toLong()).toInt()
                 } finally { retriever.release() }
@@ -3903,7 +3904,7 @@ class EditorActivity : Activity() {
         backgroundRemovalInProgress = true
         announce("AI background removal started")
         val source = runCatching {
-            decodeBitmapBounded(Uri.parse(rawUri), 1024)
+            decodeBitmapBounded(rawUri.toUri(), 1024)
         }.getOrNull()
         if (source == null) {
             backgroundRemovalInProgress = false
