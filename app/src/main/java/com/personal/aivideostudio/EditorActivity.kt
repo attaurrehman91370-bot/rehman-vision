@@ -2281,7 +2281,7 @@ class EditorActivity : Activity() {
     private fun transitionFrame(uri: Uri, atEnd: Boolean, atTimeMs: Long? = null, clipIndex: Int? = null): Bitmap? {
         val raw = uri.toString()
         val maxEdge = ProjectScalePolicy.transitionFrameMaxEdge(previewMediaUris.size)
-        val type = resolvedMediaMimeType(uri) ?: ""
+        val type = resolvedMediaMimeType(uri)
         if (type.startsWith("image/")) {
             val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
             contentResolver.openInputStream(uri)?.use { BitmapFactory.decodeStream(it, null, bounds) }
@@ -2433,7 +2433,7 @@ class EditorActivity : Activity() {
                 while (iterator.hasNext()) {
                     val key = iterator.next()
                     val entry = previous.optJSONObject(key)
-                    if (TransitionBoundarySettings.isManualOverride(entry?.optString("source"))) generated.put(key, JSONObject(entry.toString()))
+                    entry?.let { if (TransitionBoundarySettings.isManualOverride(it.optString("source"))) generated.put(key, JSONObject(it.toString())) }
                 }
                 val progressBatchSize = ProjectScalePolicy.analysisBatchSize(tasks.size)
                 tasks.forEachIndexed { taskIndex, task ->
@@ -2495,9 +2495,9 @@ class EditorActivity : Activity() {
                     while (latestIterator.hasNext()) {
                         val key = latestIterator.next()
                         val entry = latestTransitions.optJSONObject(key)
-                        if (TransitionBoundarySettings.isManualOverride(entry?.optString("source"))) {
-                            generated.put(key, JSONObject(entry.toString()))
-                        }
+                        entry?.let { if (TransitionBoundarySettings.isManualOverride(it.optString("source"))) {
+                            generated.put(key, JSONObject(it.toString()))
+                        } }
                     }
                     val latestDefaultDuration = toolSettings.optLong("edit.auto_transition_duration", durationMs.toLong())
                     tasks.forEach { task ->
@@ -3512,7 +3512,7 @@ class EditorActivity : Activity() {
             "Audio Enhance"->{panel.addView(toggleControl("Enhance Volume","audio.enhancer"),lp(-1,dp(46)));panel.addView(toggleControl("Noise Reduction","audio.noise_reduction"),lp(-1,dp(46)));panel.addView(toggleControl("AI Noise Removal","audio.noise_removal"),lp(-1,dp(46)));panel.addView(numericStepper("Bass Boost","audio.bass_boost",0,0,100,"%",listOf(1,5,10)))}
             "Clip Audio"->{
                 val selectedVideo=previewMediaUris.getOrNull(currentPreviewIndex)
-                if(selectedVideo==null || resolvedMediaMimeType(selectedVideo)?.startsWith("video/")!=true || !hasAudioTrack(selectedVideo)){
+                if(selectedVideo==null || resolvedMediaMimeType(selectedVideo).startsWith("video/")!=true || !hasAudioTrack(selectedVideo)){
                     panel.addView(label("No original video audio track. Controls are disabled.",12,Color.LTGRAY))
                     listOf("Audio Volume","Enhance Audio","Audio Normalizer","Remove Noise","Silence Remover").forEach { title ->
                         panel.addView(button(title, "$title unavailable without original video audio") {}.apply { isEnabled=false; alpha=0.45f },lp(-1,dp(46)))
@@ -3811,7 +3811,7 @@ class EditorActivity : Activity() {
     }
     private fun firstVideoDurationMs(): Int {
         val raw = intent.getStringArrayListExtra(EXTRA_MEDIA_URIS).orEmpty()
-            .firstOrNull { resolvedMediaMimeType(it.toUri())?.startsWith("video/") == true }
+            .firstOrNull { resolvedMediaMimeType(it.toUri()).startsWith("video/") == true }
             ?: return 5000
         return runCatching {
             MediaMetadataRetriever().let { retriever ->
@@ -4270,7 +4270,7 @@ class EditorActivity : Activity() {
         }
         pausePreviewForHeavyProcessing()
         val backgroundUri = overlayUri
-        if (backgroundUri != null && toolSettings.optBoolean("overlay.remove_background", false) && resolvedMediaMimeType(backgroundUri.toUri())?.startsWith("image/") == true && (backgroundRemovalUri != backgroundUri || backgroundRemovedBitmap == null)) {
+        if (backgroundUri != null && toolSettings.optBoolean("overlay.remove_background", false) && resolvedMediaMimeType(backgroundUri.toUri()).startsWith("image/") == true && (backgroundRemovalUri != backgroundUri || backgroundRemovedBitmap == null)) {
             pendingExportAfterBackgroundRemoval = true
             ensureBackgroundRemoved(backgroundUri)
             announce("Export will start after AI background removal finishes")
@@ -4278,7 +4278,7 @@ class EditorActivity : Activity() {
         }
         val uris = if (previewMediaUris.isNotEmpty()) previewMediaUris.map { it.toString() } else intent.getStringArrayListExtra(EXTRA_MEDIA_URIS).orEmpty()
         val mediaSources = uris.filter { raw ->
-            val type = resolvedMediaMimeType(raw.toUri()) ?: ""
+            val type = resolvedMediaMimeType(raw.toUri())
             type.startsWith("video/") || type.startsWith("image/")
         }
         val sourceVideo = mediaSources.firstOrNull { resolvedMediaMimeType(it.toUri())?.startsWith("video/") == true }
@@ -4446,7 +4446,7 @@ class EditorActivity : Activity() {
         var sequenceOffsetMs = 0L
         mediaSources.forEachIndexed { mediaIndex, raw ->
             val uri = raw.toUri()
-            val isVideo = resolvedMediaMimeType(uri)?.startsWith("video/") == true
+            val isVideo = resolvedMediaMimeType(uri).startsWith("video/") == true
             val duration = if (isVideo) {
                 if (raw == sourceVideo) firstVideoDuration else mediaDurationMs(uri)
             } else 5000L
@@ -4850,7 +4850,7 @@ class EditorActivity : Activity() {
         }
         overlayUri?.let { raw ->
             val overlay = raw.toUri()
-            if (resolvedMediaMimeType(overlay)?.startsWith("video/") == true) {
+            if (resolvedMediaMimeType(overlay).startsWith("video/") == true) {
                 val overlayDuration = mediaDurationMs(overlay).coerceAtLeast(1L)
                 val overlayEnd = minOf(overlayDuration, videoTotalDurationMs.coerceAtLeast(1L))
                 val overlayMedia = MediaItem.Builder().setUri(overlay).setClippingConfiguration(
@@ -4943,7 +4943,7 @@ class EditorActivity : Activity() {
                     val segmentStart = cycleBoundaries[index]
                     val segmentEnd = cycleBoundaries[index+1]
                     val item = buildSegment(segmentStart,segmentEnd,cycleOffsetMs+segmentStart)
-                    if (builder == null) builder = EditedMediaItemSequence.Builder(item) else builder!!.addItem(item)
+                    if (builder == null) builder = EditedMediaItemSequence.Builder(item) else builder.addItem(item)
                 }
                 cycleOffsetMs += cycleLength
                 remainingTrackMs -= cycleLength
@@ -5394,8 +5394,8 @@ class EditorActivity : Activity() {
         return row
     }
     private fun updateStepperRowDescriptions(row:LinearLayout,title:String,step:String) {
-        (row.getChildAt(0) as? View)?.contentDescription="Decrease "+title+" minus "+step
-        (row.getChildAt(2) as? View)?.contentDescription="Increase "+title+" plus "+step
+        row.getChildAt(0).contentDescription="Decrease "+title+" minus "+step
+        row.getChildAt(2).contentDescription="Increase "+title+" plus "+step
     }
 
     private fun refreshSheet(){ sheet=null; openSheet() }
@@ -6042,7 +6042,7 @@ class EditorActivity : Activity() {
         val incomingMedia = intent.getStringArrayListExtra(EXTRA_MEDIA_URIS).orEmpty()
             .map { it.toUri() }
             .filter { uri ->
-                val type = resolvedMediaMimeType(uri) ?: ""
+                val type = resolvedMediaMimeType(uri)
                 type.startsWith("video/") || type.startsWith("image/")
             }
         if (incomingMedia.isEmpty()) return false
