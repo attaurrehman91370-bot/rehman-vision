@@ -483,7 +483,7 @@ class EditorActivity : Activity() {
         loadDraft()
         root = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            background = android.graphics.drawable.ColorDrawable(Color.BLACK)
+            background = Color.BLACK.toDrawable()
             setPadding(dp(8), dp(6), dp(8), dp(6))
         }
         setContentView(root)
@@ -4028,7 +4028,7 @@ class EditorActivity : Activity() {
         val tint = if (activeFilter != null && tintAlpha > 0) Color.argb(tintAlpha, Color.red(activeFilter.tintRgb), Color.green(activeFilter.tintRgb), Color.blue(activeFilter.tintRgb)) else Color.TRANSPARENT
         (canvasContainer ?: preview).addView(View(this).apply { setBackgroundColor(tint);alpha=if(fxPreset=="Warm Glow") .12f else 1f;isClickable=false;contentDescription=if(previewFilterName!=null)"Filter preview: "+activeFilterName else "Applied filter overlay" },FrameLayout.LayoutParams(-1,-1))
         if(fxPreset=="Light Leak")(canvasContainer?:preview).addView(View(this).apply{background=GradientDrawable(GradientDrawable.Orientation.TL_BR,intArrayOf(0x88ffb347.toInt(),0x00ff6b00,0x00000000));isClickable=false},FrameLayout.LayoutParams(-1,-1))
-        if(fxPreset=="Grain"){val noise=Bitmap.createBitmap(96,160,Bitmap.Config.ARGB_8888);val pixels=IntArray(96*160){val n=Random.nextInt(80,220);Color.argb(40,n,n,n)};noise.setPixels(pixels,0,96,0,0,96,160);(canvasContainer?:preview).addView(ImageView(this).apply{setImageBitmap(noise);alpha=.25f;scaleType=ImageView.ScaleType.FIT_XY;contentDescription="Film grain effect"},FrameLayout.LayoutParams(-1,-1))}
+        if(fxPreset=="Grain"){val noise=createBitmap(96,160,Bitmap.Config.ARGB_8888);val pixels=IntArray(96*160){val n=Random.nextInt(80,220);Color.argb(40,n,n,n)};noise.setPixels(pixels,0,96,0,0,96,160);(canvasContainer?:preview).addView(ImageView(this).apply{setImageBitmap(noise);alpha=.25f;scaleType=ImageView.ScaleType.FIT_XY;contentDescription="Film grain effect"},FrameLayout.LayoutParams(-1,-1))}
         if(fxPreset=="Glitch"){for(i in 0..3)(canvasContainer?:preview).addView(View(this).apply{setBackgroundColor(if(i%2==0)0x22ff0000 else 0x2200ffff);isClickable=false},FrameLayout.LayoutParams(-1,dp(3),Gravity.TOP or Gravity.START).apply{topMargin=dp(i*28+18)})}
         if (fxPreset == "Flash") {
             flashOverlay = View(this).apply { setBackgroundColor(Color.WHITE); alpha = 0f; isClickable = false }
@@ -6965,7 +6965,7 @@ class EditorActivity : Activity() {
         val slot = prefs.getInt("theme.active_slot", -1)
         val raw = if (prefs.getString("theme.mode", "Dark") == "Custom" && slot in 0..4) prefs.getString("theme.slot.$slot", null) else null
         val bitmap = raw?.let { value -> runCatching { decodeBitmapBounded(value.toUri(), 1024) }.getOrNull() }
-        return if (bitmap != null) bitmap.toDrawable(resources).also { it.alpha = 150 } else android.graphics.drawable.ColorDrawable(bg)
+        return if (bitmap != null) bitmap.toDrawable(resources).also { it.alpha = 150 } else bg.toDrawable()
     }
 
     private fun button(text:String,desc:String,click:()->Unit)=Button(this).apply{
