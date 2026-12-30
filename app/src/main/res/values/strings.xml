@@ -45,13 +45,13 @@
 
     <!-- Placeholder screens -->
     <string name="editor_title">Editor</string>
-    <string name="editor_placeholder">Editor placeholder. %1$d media items imported.</string>
+    <plurals name="editor_placeholder"><item quantity="one">Editor placeholder. %1$d media item imported.</item><item quantity="other">Editor placeholder. %1$d media items imported.</item></plurals>
     <string name="settings_title">Settings</string>
     <string name="settings_placeholder">Settings placeholder</string>
     <string name="back_to_home">Back to Home</string>
     <string name="home_title">Vision Craft Studio</string>
     <string name="delete_all">Delete All</string>
-    <string name="selected_count">%1$d selected</string>
+    <plurals name="selected_count"><item quantity="one">%1$d selected</item><item quantity="other">%1$d selected</item></plurals>
     <string name="import_count">Import %1$d</string>
     <string name="value_with_unit">%1$d%2$s</string>
     <string name="value_description">%1$s %2$d%3$s</string>
