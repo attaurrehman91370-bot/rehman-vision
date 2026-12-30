@@ -5,7 +5,7 @@ import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.media.MediaMetadataRetriever
 import android.net.Uri
-import android.os.Build
+import androidx.core.graphics.scale
 import com.google.android.gms.tasks.Tasks
 import com.google.mlkit.vision.common.InputImage
 import com.google.mlkit.vision.segmentation.Segmenter
@@ -139,32 +139,13 @@ internal object AutoReframeAnalyzer {
         height: Int
     ): Bitmap? {
         val timeUs = timeMs * 1_000L
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O_MR1) {
-            val scale = minOf(1f, MAX_ANALYSIS_EDGE.toFloat() / maxOf(width, height))
-            val targetWidth = (width * scale).toInt().coerceAtLeast(1)
-            val targetHeight = (height * scale).toInt().coerceAtLeast(1)
-            return retriever.getScaledFrameAtTime(
-                timeUs,
-                MediaMetadataRetriever.OPTION_CLOSEST,
-                targetWidth,
-                targetHeight
-            )
-        }
-        // API 26 has no scaled-frame API. Downsample immediately so ML Kit never retains
-        // a full-resolution frame; the source decode is released before inference begins.
-        val source = retriever.getFrameAtTime(timeUs, MediaMetadataRetriever.OPTION_CLOSEST) ?: return null
-        val scale = minOf(1f, MAX_ANALYSIS_EDGE.toFloat() / maxOf(source.width, source.height))
-        if (scale >= 1f) return source
-        return try {
-            Bitmap.createScaledBitmap(
-                source,
-                (source.width * scale).toInt().coerceAtLeast(1),
-                (source.height * scale).toInt().coerceAtLeast(1),
-                true
-            )
-        } finally {
-            source.recycle()
-        }
+        val scale = minOf(1f, MAX_ANALYSIS_EDGE.toFloat() / maxOf(width, height))
+        return retriever.getScaledFrameAtTime(
+            timeUs,
+            MediaMetadataRetriever.OPTION_CLOSEST,
+            (width * scale).toInt().coerceAtLeast(1),
+            (height * scale).toInt().coerceAtLeast(1)
+        )
     }
 
     private fun detectCenter(
