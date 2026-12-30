@@ -3760,8 +3760,9 @@ class EditorActivity : Activity() {
                 announce("Playing " + name + " preview. Nothing has been added to the project.")
             } else {
                 stopSfxPreview(); saveSnapshot(); audioTargetTrack = "SFX/Voiceover"; voiceStartMs = playhead
-                voiceUri = FileProvider.getUriForFile(this, packageName + ".fileprovider", file).toString()
-                prepareAudioTrack(voiceUri.toUri(), true); saveDraft()
+                val generatedSfxUri = FileProvider.getUriForFile(this, packageName + ".fileprovider", file)
+                voiceUri = generatedSfxUri.toString()
+                prepareAudioTrack(generatedSfxUri, true); saveDraft()
                 announce(name + " added to SFX and Voiceover track."); openTool("Audio")
             }
         }.onFailure { announce("Could not generate sound effect: " + (it.message ?: "unknown error")) }
@@ -3776,7 +3777,7 @@ class EditorActivity : Activity() {
     }
     private fun stopVoiceRecording(refreshSheet:Boolean=true){
         val file=voiceRecordingFile;runCatching{voiceRecorder?.stop()}.onFailure{announce("Recording was too short or could not be saved.")};runCatching{voiceRecorder?.release()};voiceRecorder=null;isVoiceRecording=false;recordingMeterTask?.let{recordingHandler.removeCallbacks(it)}
-        if(file!=null&&file.exists()&&file.length()>1024)runCatching{voiceStartMs=voiceRecordingStartMs;voiceUri=FileProvider.getUriForFile(this,"${packageName}.fileprovider",file).toString();prepareAudioTrack(voiceUri.toUri(),true);saveDraft();announce("Voiceover saved to SFX and Voiceover track.")}.onFailure{announce("Voiceover could not be added to timeline.")}else announce("No usable recording was created.")
+        if(file!=null&&file.exists()&&file.length()>1024)runCatching{voiceStartMs=voiceRecordingStartMs;val recordedVoiceUri=FileProvider.getUriForFile(this,"${packageName}.fileprovider",file);voiceUri=recordedVoiceUri.toString();prepareAudioTrack(recordedVoiceUri,true);saveDraft();announce("Voiceover saved to SFX and Voiceover track.")}.onFailure{announce("Voiceover could not be added to timeline.")}else announce("No usable recording was created.")
         if(refreshSheet)openTool("Audio")
     }
     private fun startAutoCaptions(){
