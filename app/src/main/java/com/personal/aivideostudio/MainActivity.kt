@@ -385,7 +385,7 @@ class MainActivity : ComponentActivity() {
                 content.addView(
                     buildPlaceholder(
                         project?.title ?: getString(R.string.editor_title),
-                        getString(R.string.editor_placeholder, project?.mediaUris?.size ?: 0)
+                        resources.getQuantityString(R.plurals.editor_placeholder, project?.mediaUris?.size ?: 0, project?.mediaUris?.size ?: 0)
                     ),
                     FrameLayout.LayoutParams(MATCH, MATCH)
                 )
