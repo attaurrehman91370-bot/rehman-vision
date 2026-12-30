@@ -36,7 +36,6 @@ internal object VcsEffectRenderer {
                     .build())
                 add(Contrast((amount * 0.45f).coerceIn(0.05f, 0.45f)))
             }
-            else -> emptyList()
         }
     }
 }
