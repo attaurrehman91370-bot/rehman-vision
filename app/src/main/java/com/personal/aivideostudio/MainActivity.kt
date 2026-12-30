@@ -40,6 +40,8 @@ import androidx.activity.ComponentActivity
 import androidx.activity.OnBackPressedCallback
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.core.net.toUri
+import androidx.core.graphics.drawable.toDrawable
 import androidx.core.app.NotificationCompat
 import androidx.core.content.FileProvider
 import androidx.core.app.NotificationManagerCompat
@@ -135,7 +137,7 @@ class MainActivity : ComponentActivity() {
 
     private val importMedia = registerForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
         if (result.resultCode == RESULT_OK) {
-            val uris = result.data?.getStringArrayListExtra(MediaImportActivity.EXTRA_SELECTED_URIS).orEmpty().mapNotNull { runCatching { Uri.parse(it) }.getOrNull() }
+            val uris = result.data?.getStringArrayListExtra(MediaImportActivity.EXTRA_SELECTED_URIS).orEmpty().mapNotNull { runCatching { it.toUri() }.getOrNull() }
             if (uris.isNotEmpty()) createProject(uris)
         }
     }
@@ -323,10 +325,10 @@ class MainActivity : ComponentActivity() {
         if (!packageManager.canRequestPackageInstalls()) {
             if (!settingsPrefs.getBoolean("update.install_permission_requested", false)) {
                 settingsPrefs.edit().putBoolean("update.install_permission_requested", true).apply()
-                startActivity(Intent(android.provider.Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES, Uri.parse("package:$packageName")))
+                startActivity(Intent(android.provider.Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES, "package:$packageName".toUri()))
             } else {
                 AlertDialog.Builder(this).setTitle("Install permission required").setMessage("Enable Allow from this source in Android Settings, then return to the app to continue the update.").setPositiveButton("Open Settings") { _, _ ->
-                    startActivity(Intent(android.provider.Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES, Uri.parse("package:$packageName")))
+                    startActivity(Intent(android.provider.Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES, "package:$packageName".toUri()))
                 }.setNegativeButton(R.string.cancel, null).show()
             }
             return
@@ -340,7 +342,7 @@ class MainActivity : ComponentActivity() {
         AccessibilityHelper.announce(root, "Project backup created before update")
         runCatching {
             val intent = Intent(Intent.ACTION_VIEW).apply {
-                setDataAndType(Uri.parse(raw), "application/vnd.android.package-archive")
+                setDataAndType(raw.toUri(), "application/vnd.android.package-archive")
                 addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
             }
             startActivity(intent)
@@ -1012,7 +1014,7 @@ class MainActivity : ComponentActivity() {
         val uri = if (settingsPrefs.getString("theme.mode", "Dark") == "Custom" && slot in 0..4) {
             settingsPrefs.getString("theme.slot.$slot", null)
         } else null
-        if (uri.isNullOrBlank()) return android.graphics.drawable.ColorDrawable(themeBackgroundColor())
+        if (uri.isNullOrBlank()) return themeBackgroundColor().toDrawable()
 
         val bitmap = if (cachedThemeBitmapUri == uri && cachedThemeBitmap != null) {
             cachedThemeBitmap
@@ -1020,7 +1022,7 @@ class MainActivity : ComponentActivity() {
             cachedThemeBitmap = null
             cachedThemeBitmapUri = null
             runCatching {
-                val parsed = Uri.parse(uri)
+                val parsed = uri.toUri()
                 val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
                 contentResolver.openInputStream(parsed)?.use { BitmapFactory.decodeStream(it, null, bounds) }
                 if (bounds.outWidth <= 0 || bounds.outHeight <= 0) return@runCatching null
@@ -1037,9 +1039,9 @@ class MainActivity : ComponentActivity() {
             }
         }
         return if (bitmap != null) LayerDrawable(arrayOf(
-            android.graphics.drawable.ColorDrawable(Color.BLACK),
-            BitmapDrawable(resources, bitmap).also { it.alpha = 128 }
-        )) else android.graphics.drawable.ColorDrawable(themeBackgroundColor())
+            Color.BLACK.toDrawable(),
+            bitmap.toDrawable(resources).also { it.alpha = 128 }
+        )) else themeBackgroundColor().toDrawable()
     }
 
     private fun themeTextColor(): Int = if (settingsPrefs.getString("theme.mode", "Dark") == "Light") Color.BLACK else Color.WHITE
@@ -1094,7 +1096,7 @@ class MainActivity : ComponentActivity() {
                     } else if (AppVersionComparator.isNewer(tag, BuildConfig.VERSION_NAME)) {
                         if (settingsPrefs.getBoolean("notifications.updates", true)) notifyUpdateAvailable(tag)
                         AlertDialog.Builder(this).setTitle("Update available").setMessage("Version $tag is available.").setNegativeButton(R.string.cancel, null).setPositiveButton("Download") { _, _ ->
-                            val request = android.app.DownloadManager.Request(Uri.parse(url)).setTitle("Vision Craft Studio update").setDescription("Downloading update APK").setNotificationVisibility(android.app.DownloadManager.Request.VISIBILITY_VISIBLE_NOTIFY_COMPLETED).setDestinationInExternalFilesDir(this, android.os.Environment.DIRECTORY_DOWNLOADS, "VisionCraftStudio-update.apk")
+                            val request = android.app.DownloadManager.Request(url.toUri()).setTitle("Vision Craft Studio update").setDescription("Downloading update APK").setNotificationVisibility(android.app.DownloadManager.Request.VISIBILITY_VISIBLE_NOTIFY_COMPLETED).setDestinationInExternalFilesDir(this, android.os.Environment.DIRECTORY_DOWNLOADS, "VisionCraftStudio-update.apk")
                             val manager = getSystemService(android.app.DownloadManager::class.java)
                             val id = manager.enqueue(request)
                             settingsPrefs.edit().putLong("update.download_id", id).apply()
