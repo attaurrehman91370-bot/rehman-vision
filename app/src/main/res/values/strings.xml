@@ -45,7 +45,7 @@
 
     <!-- Placeholder screens -->
     <string name="editor_title">Editor</string>
-    <plurals name="editor_placeholder"><item quantity="one">Editor placeholder. %1$d media item imported.</item><item quantity="other">Editor placeholder. %1$d media items imported.</item></plurals>
+    <string name="editor_placeholder">Editor</string>
     <string name="settings_title">Settings</string>
     <string name="settings_placeholder">Settings placeholder</string>
     <string name="back_to_home">Back to Home</string>
