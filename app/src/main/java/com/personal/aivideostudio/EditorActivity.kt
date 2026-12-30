@@ -5176,8 +5176,18 @@ class EditorActivity : Activity() {
                 transitionBoundarySampleTimesMs
             ).map { TransitionTimelinePlanner.millisecondsToMicroseconds(it) }
             for (timeUs in sampleTimesUs) {
-                val frame = if (Build.VERSION.SDK_INT >= 27) {
-                    retriever.getScaledFrameAtTime(timeUs, MediaMetadataRetriever.OPTION_CLOSEST, 640, 640)
+                val frame = retriever.getScaledFrameAtTime(
+                    timeUs, MediaMetadataRetriever.OPTION_CLOSEST, 640, 640
+                ) ?: return "A representative rendered video frame could not be decoded at ${timeUs / 1_000L} ms."
+                frame.recycle()
+            }
+            null
+        } catch (failure: Exception) {
+            "The rendered MP4 could not be inspected: ${failure.message ?: failure.javaClass.simpleName}"
+        } finally {
+            runCatching { extractor.release() }
+            runCatching { retriever.release() }
+        }
     }
 
     override fun onRequestPermissionsResult(requestCode:Int,permissions:Array<out String>,grantResults:IntArray){super.onRequestPermissionsResult(requestCode,permissions,grantResults);if(grantResults.firstOrNull()==PackageManager.PERMISSION_GRANTED){if(requestCode==8104)startVoiceCountdown()else if(requestCode==8105)startAutoCaptions()}else if(requestCode==8104||requestCode==8105)announce("Microphone permission is required for this audio feature.")}
