@@ -1,4 +1,6 @@
 package com.personal.aivideostudio
+import androidx.core.content.edit
+import androidx.core.graphics.withSave
 import androidx.core.graphics.drawable.toDrawable
 import androidx.core.graphics.get
 
@@ -684,8 +686,8 @@ class EditorActivity : Activity() {
                             setBackgroundColor(if (clipIndex == currentPreviewIndex) 0xff176b48.toInt() else 0xff292930.toInt())
                         }
                         val clipCell = TextView(this@EditorActivity).apply {
-                            text = mediaLabel + if (clipIndex == currentPreviewIndex) " ✓" else ""
-                            text = text.toString() + "\n" + clock(clipDurationMs(clipIndex))
+                            text = getString(R.string.timeline_clip_label, mediaLabel, if (clipIndex == currentPreviewIndex) getString(R.string.selected_mark) else "")
+                            text = getString(R.string.timeline_clip_details, text.toString(), clock(clipDurationMs(clipIndex)))
                             textSize = 11f
                             gravity = Gravity.CENTER
                             setTextColor(Color.WHITE)
@@ -781,7 +783,7 @@ class EditorActivity : Activity() {
                         val segmentEnd = boundaries[segmentIndex + 1]
                         val selected = playhead >= trackStart + segmentStart && playhead < trackStart + segmentEnd
                         TextView(this@EditorActivity).apply {
-                            text = "Part ${segmentIndex + 1}" + if (selected) " ✓" else ""
+                            text = getString(R.string.audio_segment_label, segmentIndex + 1, if (selected) getString(R.string.selected_mark) else "")
                             textSize = 10f
                             gravity = Gravity.CENTER
                             setTextColor(Color.WHITE)
@@ -4346,7 +4348,7 @@ class EditorActivity : Activity() {
                 val face=if(toolSettings.optString("text.font","Noto Sans")=="Noto Nastaliq Urdu")runCatching{Typeface.createFromAsset(assets,"fonts/NotoNastaliqUrdu-Regular.ttf")}.getOrElse{Typeface.create("NotoNastaliqUrdu",Typeface.NORMAL)}else Typeface.create("sans-serif",Typeface.NORMAL)
                 val paint=TextPaint(Paint.ANTI_ALIAS_FLAG).apply{color=when(toolSettings.optString("text.text_color","White")){"Yellow"->Color.YELLOW;"Cyan"->Color.CYAN;"Green"->Color.GREEN;"Red"->Color.RED;else->Color.WHITE};textSize=textSizeSp.coerceIn(12,64)*2.2f;setLetterSpacing(toolSettings.optInt("text.letter_spacing",0)/100f);typeface=face;setShadowLayer(if(fxPreset=="Neon Glow")18f else maxOf(8f,toolSettings.optInt("text.glow",0).toFloat()),2f,2f,if(fxPreset=="Neon Glow"||toolSettings.optInt("text.glow",0)>0)Color.CYAN else Color.BLACK)}
                 val layout=StaticLayout.Builder.obtain(textOverlay,0,textOverlay.length,paint,960).setAlignment(when(toolSettings.optString("text.alignment","Center")){"Start"->Layout.Alignment.ALIGN_NORMAL;"End"->Layout.Alignment.ALIGN_OPPOSITE;else->Layout.Alignment.ALIGN_CENTER}).setTextDirection(if(toolSettings.optString("text.direction","RTL")=="RTL")TextDirectionHeuristics.RTL else TextDirectionHeuristics.LTR).setLineSpacing(0f,toolSettings.optInt("text.line_spacing",100)/100f).setIncludePad(true).build()
-                save();val left=(width-layout.width)/2f;val top=height-layout.height-dp(140).toFloat();val bgAlpha=toolSettings.optInt("text.background_opacity",0);if(bgAlpha>0){val boxPaint=Paint(Paint.ANTI_ALIAS_FLAG).apply{color=Color.argb((bgAlpha*2.55f).toInt(),0,0,0)};drawRoundRect(left-18f,top-8f,left+layout.width+18f,top+layout.height+8f,toolSettings.optInt("text.corner_radius",0).toFloat().coerceAtLeast(0f),toolSettings.optInt("text.corner_radius",0).toFloat().coerceAtLeast(0f),boxPaint)};translate(left,top);val outlineWidth=toolSettings.optInt("text.outline",0).coerceIn(0,20)*2.2f;if(outlineWidth>0f){paint.style=Paint.Style.STROKE;paint.strokeWidth=outlineWidth;paint.strokeJoin=Paint.Join.ROUND;paint.color=Color.BLACK;layout.draw(this)};paint.style=Paint.Style.FILL;paint.color=when(toolSettings.optString("text.text_color","White")){"Yellow"->Color.YELLOW;"Cyan"->Color.CYAN;"Green"->Color.GREEN;"Red"->Color.RED;else->Color.WHITE};layout.draw(this);restore()
+                withSave { val left=(width-layout.width)/2f;val top=height-layout.height-dp(140).toFloat();val bgAlpha=toolSettings.optInt("text.background_opacity",0);if(bgAlpha>0){val boxPaint=Paint(Paint.ANTI_ALIAS_FLAG).apply{color=Color.argb((bgAlpha*2.55f).toInt(),0,0,0)};drawRoundRect(left-18f,top-8f,left+layout.width+18f,top+layout.height+8f,toolSettings.optInt("text.corner_radius",0).toFloat().coerceAtLeast(0f),toolSettings.optInt("text.corner_radius",0).toFloat().coerceAtLeast(0f),boxPaint)};translate(left,top);val outlineWidth=toolSettings.optInt("text.outline",0).coerceIn(0,20)*2.2f;if(outlineWidth>0f){paint.style=Paint.Style.STROKE;paint.strokeWidth=outlineWidth;paint.strokeJoin=Paint.Join.ROUND;paint.color=Color.BLACK;layout.draw(this)};paint.style=Paint.Style.FILL;paint.color=when(toolSettings.optString("text.text_color","White")){"Yellow"->Color.YELLOW;"Cyan"->Color.CYAN;"Green"->Color.GREEN;"Red"->Color.RED;else->Color.WHITE};layout.draw(this) }
             }
             val textTotalDurationMs = mediaSources.sumOf { raw -> mediaDurationMs(raw.toUri()).coerceAtLeast(1L) }
             val textAnimationDurationMs = toolSettings.optInt("text.animation_duration", 500).coerceIn(100, 5000).toLong()
@@ -6864,7 +6866,7 @@ class EditorActivity : Activity() {
     private fun saveDraft(){
         val a=JSONArray()
         frames.forEach{a.put(JSONObject().put("timeMs",it.time).put("scale",it.zoom).put("posX",it.x).put("posY",it.y).put("rotation",it.rotation).put("opacity",it.opacity).put("easing",it.easing).put("clipId",it.clipId).put("origin",it.origin))}
-        draftPreferences().edit().putString("keyframes",a.toString()).putLong("playhead",playhead).putInt("scale",scale).putInt("x",xPos).putInt("y",yPos).putInt("rotation",rotation).putInt("opacity",opacity).putString("selectedEasing",selectedEasing).putInt("trimStartMs",trimStartMs).putInt("trimEndMs",trimEndMs).putFloat("playbackSpeed",playbackSpeed).putFloat("audioVolume",audioVolume).putBoolean("audioMuted",audioMuted).putString("audioUri",audioUri).putString("voiceUri",voiceUri).putString("exportResolution",exportResolution).putFloat("voiceVolume",voiceVolume).putLong("audioStartMs",audioStartMs).putLong("voiceStartMs",voiceStartMs).putString("overlayUri",overlayUri).putString("textOverlay",textOverlay).putInt("textSizeSp",textSizeSp).putString("aspectRatio",aspectRatio).putString("filterPreset",filterPreset).putString("fxPreset",fxPreset).putInt("brightness",brightness).putInt("contrast",contrast).putInt("saturation",saturation) .putString("splitMarkers",JSONArray(splitMarkers).toString()).putString("clipTrims",JSONObject().apply { clipTrims.forEach { (key, trim) -> put(key, JSONObject().put("start", trim.startMs).put("end", trim.endMs)) } }.toString()).putString("mediaOrder",JSONArray(previewMediaUris.map { it.toString() }).toString()).putString("clipInstanceIds",JSONArray(previewClipIds).toString()).putString("clipSplits",JSONObject().apply { clipSplits.forEach { (key, points) -> put(key, JSONArray(points)) } }.toString()).putString("toolSettings",toolSettings.toString()).putString("projectJson",projectJson().toString()).apply()
+        draftPreferences().edit { putString("keyframes",a.toString()).putLong("playhead",playhead).putInt("scale",scale).putInt("x",xPos).putInt("y",yPos).putInt("rotation",rotation).putInt("opacity",opacity).putString("selectedEasing",selectedEasing).putInt("trimStartMs",trimStartMs).putInt("trimEndMs",trimEndMs).putFloat("playbackSpeed",playbackSpeed).putFloat("audioVolume",audioVolume).putBoolean("audioMuted",audioMuted).putString("audioUri",audioUri).putString("voiceUri",voiceUri).putString("exportResolution",exportResolution).putFloat("voiceVolume",voiceVolume).putLong("audioStartMs",audioStartMs).putLong("voiceStartMs",voiceStartMs).putString("overlayUri",overlayUri).putString("textOverlay",textOverlay).putInt("textSizeSp",textSizeSp).putString("aspectRatio",aspectRatio).putString("filterPreset",filterPreset).putString("fxPreset",fxPreset).putInt("brightness",brightness).putInt("contrast",contrast).putInt("saturation",saturation) .putString("splitMarkers",JSONArray(splitMarkers).toString()).putString("clipTrims",JSONObject().apply { clipTrims.forEach { (key, trim) -> put(key, JSONObject().put("start", trim.startMs).put("end", trim.endMs)) } }.toString()).putString("mediaOrder",JSONArray(previewMediaUris.map { it.toString() }).toString()).putString("clipInstanceIds",JSONArray(previewClipIds).toString()).putString("clipSplits",JSONObject().apply { clipSplits.forEach { (key, points) -> put(key, JSONArray(points)) } }.toString()).putString("toolSettings",toolSettings.toString()) .putString("projectJson",projectJson().toString()) }
         val projectId = intent.getStringExtra(EXTRA_PROJECT_ID)
         if (!projectId.isNullOrBlank()) runCatching {
             ProjectStore(File(filesDir, "projects.json")).updateEditorState(projectId, projectJson().toString())
@@ -6876,7 +6878,7 @@ class EditorActivity : Activity() {
         val projectId = intent.getStringExtra(EXTRA_PROJECT_ID)
         if (!projectId.isNullOrBlank()) {
             val stored = runCatching { ProjectStore(File(filesDir, "projects.json")).get(projectId)?.editorStateJson }.getOrNull()
-            if (!stored.isNullOrBlank()) p.edit().putString("projectJson", stored).apply()
+            if (!stored.isNullOrBlank()) p.edit { putString("projectJson", stored) }
         }
         playhead=p.getLong("playhead",0);scale=p.getInt("scale",100);xPos=p.getInt("x",0);yPos=p.getInt("y",0);rotation=p.getInt("rotation",0);opacity=p.getInt("opacity",100);selectedEasing=p.getString("selectedEasing","Linear") ?: "Linear"
         trimStartMs=p.getInt("trimStartMs",0);trimEndMs=p.getInt("trimEndMs",0);playbackSpeed=p.getFloat("playbackSpeed",1f);audioVolume=p.getFloat("audioVolume",1f);audioMuted=p.getBoolean("audioMuted",false);audioUri=p.getString("audioUri",null);voiceUri=p.getString("voiceUri",null);exportResolution=p.getString("exportResolution","1080p") ?: "1080p";voiceVolume=p.getFloat("voiceVolume",1f);overlayUri=p.getString("overlayUri",null);textOverlay=p.getString("textOverlay","") ?: "";textSizeSp=p.getInt("textSizeSp",22);aspectRatio=p.getString("aspectRatio","9:16") ?: "9:16";filterPreset=p.getString("filterPreset","Original") ?: "Original";fxPreset=p.getString("fxPreset","None") ?: "None";brightness=p.getInt("brightness",0);contrast=p.getInt("contrast",100);saturation=p.getInt("saturation",100)
