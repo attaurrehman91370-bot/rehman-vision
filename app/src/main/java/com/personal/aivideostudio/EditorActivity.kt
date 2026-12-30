@@ -5131,11 +5131,9 @@ class EditorActivity : Activity() {
             val targetWidth = (width * scale).toInt().coerceAtLeast(1)
             val targetHeight = (height * scale).toInt().coerceAtLeast(1)
             val timeUs = ((source.sourceEndMs - 1L).coerceAtLeast(0L)) * 1_000L
-            val frame = retriever.getScaledFrameAtTime(timeUs, MediaMetadataRetriever.OPTION_CLOSEST, targetWidth, targetHeight)
-            } else {
-                retriever.getFrameAtTime(timeUs, MediaMetadataRetriever.OPTION_CLOSEST)
-            }
-            frame ?: throw IllegalStateException("Could not decode the final video frame for the audio tail.")
+            retriever.getScaledFrameAtTime(
+                timeUs, MediaMetadataRetriever.OPTION_CLOSEST, targetWidth, targetHeight
+            ) ?: throw IllegalStateException("Could not decode the final video frame for the audio tail.")
         } finally {
             retriever.release()
         }
