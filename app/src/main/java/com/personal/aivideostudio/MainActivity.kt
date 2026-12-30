@@ -1,4 +1,7 @@
 package com.personal.aivideostudio
+import androidx.core.view.isVisible
+
+import androidx.core.content.edit
 
 import android.app.AlertDialog
 import android.app.PendingIntent
@@ -92,7 +95,7 @@ class MainActivity : ComponentActivity() {
                     if (status == android.app.DownloadManager.STATUS_SUCCESSFUL) {
                         val uri = manager.getUriForDownloadedFile(id)
                         if (uri != null) {
-                            settingsPrefs.edit().putString("update.pending_uri", uri.toString()).apply()
+                            settingsPrefs.edit { putString("update.pending_uri", uri.toString()) }
                             installPendingUpdate()
                         }
                     } else if (status == android.app.DownloadManager.STATUS_FAILED) {
@@ -110,7 +113,7 @@ class MainActivity : ComponentActivity() {
     private val selectedRecentIds = linkedSetOf<String>()
     private val settingsPrefs by lazy { getSharedPreferences("vcs_settings", MODE_PRIVATE) }
     private val notificationPermissionLauncher = registerForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
-        settingsPrefs.edit().putBoolean("notifications.updates", granted).apply()
+        settingsPrefs.edit { putBoolean("notifications.updates", granted) }
         AccessibilityHelper.announce(root, if (granted) "Update notifications enabled" else "Notification permission not granted")
         render()
     }
@@ -119,7 +122,7 @@ class MainActivity : ComponentActivity() {
             runCatching { contentResolver.takePersistableUriPermission(uri, Intent.FLAG_GRANT_READ_URI_PERMISSION) }
             val slot = settingsPrefs.getInt("theme.pending_slot", -1)
             if (slot in 0..4) {
-                settingsPrefs.edit().putString("theme.slot.$slot", uri.toString()).putString("theme.mode", "Custom").putInt("theme.active_slot", slot).remove("theme.pending_slot").apply()
+                settingsPrefs.edit { putString("theme.slot.$slot", uri.toString()).putString("theme.mode", "Custom").putInt("theme.active_slot", slot).remove("theme.pending_slot") }
                 render()
                 AccessibilityHelper.announce(root, "Custom theme saved and applied")
             }
@@ -279,11 +282,11 @@ class MainActivity : ComponentActivity() {
                     when (cursor.getInt(cursor.getColumnIndexOrThrow(android.app.DownloadManager.COLUMN_STATUS))) {
                         android.app.DownloadManager.STATUS_SUCCESSFUL -> {
                             manager.getUriForDownloadedFile(id)?.let { uri ->
-                                settingsPrefs.edit().putString("update.pending_uri", uri.toString()).apply()
+                                settingsPrefs.edit { putString("update.pending_uri", uri.toString()) }
                             }
                         }
                         android.app.DownloadManager.STATUS_FAILED -> {
-                            settingsPrefs.edit().remove("update.download_id").apply()
+                            settingsPrefs.edit { remove("update.download_id") }
                             AlertDialog.Builder(this).setTitle("Update download failed").setMessage("The update could not be downloaded. Check your connection and try again.").setPositiveButton("OK", null).show()
                         }
                     }
@@ -324,7 +327,7 @@ class MainActivity : ComponentActivity() {
         val raw = settingsPrefs.getString("update.pending_uri", null) ?: return
         if (!packageManager.canRequestPackageInstalls()) {
             if (!settingsPrefs.getBoolean("update.install_permission_requested", false)) {
-                settingsPrefs.edit().putBoolean("update.install_permission_requested", true).apply()
+                settingsPrefs.edit { putBoolean("update.install_permission_requested", true) }
                 startActivity(Intent(android.provider.Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES, "package:$packageName".toUri()))
             } else {
                 AlertDialog.Builder(this).setTitle("Install permission required").setMessage("Enable Allow from this source in Android Settings, then return to the app to continue the update.").setPositiveButton("Open Settings") { _, _ ->
@@ -333,12 +336,12 @@ class MainActivity : ComponentActivity() {
             }
             return
         }
-        settingsPrefs.edit().putBoolean("update.install_permission_requested", false).apply()
+        settingsPrefs.edit { putBoolean("update.install_permission_requested", false) }
         val backup = runCatching { createPreUpdateBackup() }.getOrElse { error ->
             AlertDialog.Builder(this).setTitle("Update backup failed").setMessage(error.message ?: "The project backup could not be created. Update installation was stopped.").setPositiveButton("OK", null).show()
             return
         }
-        settingsPrefs.edit().putString("update.backup_path", backup.absolutePath).apply()
+        settingsPrefs.edit { putString("update.backup_path", backup.absolutePath) }
         AccessibilityHelper.announce(root, "Project backup created before update")
         runCatching {
             val intent = Intent(Intent.ACTION_VIEW).apply {
@@ -346,7 +349,7 @@ class MainActivity : ComponentActivity() {
                 addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
             }
             startActivity(intent)
-            settingsPrefs.edit().remove("update.pending_uri").apply()
+            settingsPrefs.edit { remove("update.pending_uri") }
         }.onFailure {
             AccessibilityHelper.announce(root, "Could not open the downloaded update: " + (it.message ?: "unknown error"))
         }
@@ -389,7 +392,7 @@ class MainActivity : ComponentActivity() {
             }
             Screen.SETTINGS -> content.addView(buildSettings(), FrameLayout.LayoutParams(MATCH, MATCH))
         }
-        bottomNav.visibility = if (screen == Screen.HOME) View.VISIBLE else View.GONE
+        bottomNav.isVisible = screen == Screen.HOME
         if (screen == Screen.HOME) updateNav()
         applyInsets()
     }
@@ -896,7 +899,7 @@ class MainActivity : ComponentActivity() {
         val themeRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
         listOf("Black", "Dark", "Light").forEach { mode ->
             themeRow.addView(settingsButton(mode, "Set $mode theme") {
-                settingsPrefs.edit().putString("theme.mode", mode).apply()
+                settingsPrefs.edit { putString("theme.mode", mode) }
                 render()
                 AccessibilityHelper.announce(root, "$mode theme applied")
             }, LinearLayout.LayoutParams(0, dp(48), 1f).apply { rightMargin = dp(6) })
@@ -905,14 +908,14 @@ class MainActivity : ComponentActivity() {
         val customSlots = (0..4).filter { !settingsPrefs.getString("theme.slot.$it", null).isNullOrBlank() }
         customSlots.forEach { slot ->
             page.addView(settingsButton("Custom Theme ${slot + 1}  ·  Change Theme", "Replace custom theme ${slot + 1}") {
-                settingsPrefs.edit().putInt("theme.pending_slot", slot).apply()
+                settingsPrefs.edit { putInt("theme.pending_slot", slot) }
                 themeImagePicker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
             }, LinearLayout.LayoutParams(MATCH, dp(48)).apply { topMargin = dp(6) })
         }
         if (customSlots.size < 5) {
             page.addView(settingsButton("Add Custom Theme", "Add a custom background theme. Maximum five themes.") {
                 val slot = (0..4).firstOrNull { settingsPrefs.getString("theme.slot.$it", null).isNullOrBlank() } ?: return@settingsButton
-                settingsPrefs.edit().putInt("theme.pending_slot", slot).apply()
+                settingsPrefs.edit { putInt("theme.pending_slot", slot) }
                 themeImagePicker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
             }, LinearLayout.LayoutParams(MATCH, dp(48)).apply { topMargin = dp(6) })
         }
@@ -921,7 +924,7 @@ class MainActivity : ComponentActivity() {
         page.addView(settingsButton("App Language: $language", "Change app language") {
             val options = arrayOf("English", "اردو")
             AlertDialog.Builder(this).setTitle("App Language").setSingleChoiceItems(options, if (language == "English") 0 else 1) { dialog, which ->
-                settingsPrefs.edit().putString("language", options[which]).apply()
+                settingsPrefs.edit { putString("language", options[which]) }
                 dialog.dismiss()
                 recreate()
                 AccessibilityHelper.announce(root, "Language set to " + options[which])
@@ -997,7 +1000,7 @@ class MainActivity : ComponentActivity() {
                 notificationPermissionLauncher.launch(android.Manifest.permission.POST_NOTIFICATIONS)
                 return@settingsButton
             }
-            settingsPrefs.edit().putBoolean(key, !settingsPrefs.getBoolean(key, default)).apply()
+            settingsPrefs.edit { putBoolean(key, !settingsPrefs.getBoolean(key, default)) }
             render()
             AccessibilityHelper.announce(root, "$title " + if (!enabled) "enabled" else "disabled")
         }.also { it.isSelected = enabled }
@@ -1099,7 +1102,7 @@ class MainActivity : ComponentActivity() {
                             val request = android.app.DownloadManager.Request(url.toUri()).setTitle("Vision Craft Studio update").setDescription("Downloading update APK").setNotificationVisibility(android.app.DownloadManager.Request.VISIBILITY_VISIBLE_NOTIFY_COMPLETED).setDestinationInExternalFilesDir(this, android.os.Environment.DIRECTORY_DOWNLOADS, "VisionCraftStudio-update.apk")
                             val manager = getSystemService(android.app.DownloadManager::class.java)
                             val id = manager.enqueue(request)
-                            settingsPrefs.edit().putLong("update.download_id", id).apply()
+                            settingsPrefs.edit { putLong("update.download_id", id) }
                             AccessibilityHelper.announce(root, "Update download started")
                         }.show()
                     } else {
