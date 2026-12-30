@@ -35,15 +35,19 @@
     <string name="announce_deleted">%1$s حذف ہو گیا</string>
     <string name="import_failed">منتخب میڈیا درآمد نہیں ہو سکا۔</string>
     <string name="editor_title">ایڈیٹر</string>
-    <string name="editor_placeholder">ایڈیٹر۔ %1$d میڈیا آئٹمز درآمد ہوئے۔</string>
+    <string name="editor_placeholder">ایڈیٹر</string>
     <string name="settings_title">ترتیبات</string>
     <string name="settings_placeholder">ترتیبات</string>
     <string name="back_to_home">ہوم پر واپس جائیں</string>
     <string name="home_title">ویژن کرافٹ اسٹوڈیو</string>
     <string name="delete_all">سب حذف کریں</string>
-    <string name="selected_count">%1$d منتخب</string>
+    <plurals name="selected_count"><item quantity="one">%1$d منتخب</item><item quantity="other">%1$d منتخب</item></plurals>
     <string name="import_count">درآمد کریں %1$d</string>
     <string name="value_with_unit">%1$d%2$s</string>
     <string name="value_description">%1$s %2$d%3$s</string>
     <string name="title_value">%1$s: %2$s</string>
+    <string name="selected_mark"> ✓</string>
+    <string name="timeline_clip_label">%1$s%2$s</string>
+    <string name="timeline_clip_details">%1$s\n%2$s</string>
+    <string name="audio_segment_label">حصہ %1$d%2$s</string>
 </resources>
