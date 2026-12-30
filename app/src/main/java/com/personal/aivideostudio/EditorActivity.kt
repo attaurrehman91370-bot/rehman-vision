@@ -1,4 +1,8 @@
 package com.personal.aivideostudio
+import androidx.core.graphics.drawable.toDrawable
+import androidx.core.graphics.get
+
+import androidx.core.graphics.createBitmap
 
 import android.app.Activity
 import android.animation.ObjectAnimator
@@ -1966,7 +1970,7 @@ class EditorActivity : Activity() {
         val backgroundName = toolSettings.optString("ratio.canvas_background", "Black")
         if (backgroundName.startsWith("Blur ") || backgroundName == "Smart Extend") return null
         val sourceRatio = mediaAspectRatio(uri, outputRatio)
-        val bitmap = Bitmap.createBitmap(outputWidth, outputHeight, Bitmap.Config.ARGB_8888)
+        val bitmap = createBitmap(outputWidth, outputHeight, Bitmap.Config.ARGB_8888)
         val canvas = Canvas(bitmap)
         val fill = when (backgroundName) {
             "White" -> Color.WHITE
@@ -2026,7 +2030,7 @@ class EditorActivity : Activity() {
             "Purple"->target.setBackgroundColor(0xff4c1d95.toInt())
             "Gray"->target.setBackgroundColor(0xff52525b.toInt())
             "Green"->target.setBackgroundColor(0xff14532d.toInt())
-            "Custom Image"->{val raw=toolSettings.optString("ratio.custom_background","");if(raw.isNotBlank()){val bitmap=runCatching{decodeBitmapBounded(raw.toUri(),1280)}.getOrNull();if(bitmap!=null)target.background=android.graphics.drawable.BitmapDrawable(resources,bitmap)}}
+            "Custom Image"->{val raw=toolSettings.optString("ratio.custom_background","");if(raw.isNotBlank()){val bitmap=runCatching{decodeBitmapBounded(raw.toUri(),1280)}.getOrNull();if(bitmap!=null)target.background=bitmap.toDrawable(resources)}}
             else->target.setBackgroundColor(Color.BLACK)
         }
     }
@@ -2332,8 +2336,8 @@ class EditorActivity : Activity() {
             val y1 = (row * left.height / 8).coerceIn(0, left.height - 1)
             val x2 = (column * right.width / 8).coerceIn(0, right.width - 1)
             val y2 = (row * right.height / 8).coerceIn(0, right.height - 1)
-            val a = left.getPixel(x1, y1)
-            val b = right.getPixel(x2, y2)
+            val a = left[x1, y1]
+            val b = right[x2, y2]
             val la = (0.2126f * Color.red(a) + 0.7152f * Color.green(a) + 0.0722f * Color.blue(a)) / 255f
             val lb = (0.2126f * Color.red(b) + 0.7152f * Color.green(b) + 0.0722f * Color.blue(b)) / 255f
             val delta = kotlin.math.abs(la - lb)
@@ -3935,7 +3939,7 @@ class EditorActivity : Activity() {
                             pixels[index] = Color.argb((confidence * 255f).toInt(), Color.red(color), Color.green(color), Color.blue(color))
                         }
                     }
-                    Bitmap.createBitmap(source.width, source.height, Bitmap.Config.ARGB_8888).also {
+                    createBitmap(source.width, source.height, Bitmap.Config.ARGB_8888).also {
                         it.setPixels(pixels, 0, source.width, 0, 0, source.width, source.height)
                     }
                 }.onSuccess { processed ->
@@ -4318,7 +4322,7 @@ class EditorActivity : Activity() {
         val overlays = mutableListOf<androidx.media3.effect.TextureOverlay>()
         val stickerText = when (toolSettings.optString("overlay.sticker", "None")) { "Star" -> "⭐"; "Heart" -> "❤️"; "Fire" -> "🔥"; "Sparkle" -> "✨"; else -> "" }
         if (stickerText.isNotEmpty()) {
-            val stickerBitmap = Bitmap.createBitmap(256, 256, Bitmap.Config.ARGB_8888)
+            val stickerBitmap = createBitmap(256, 256, Bitmap.Config.ARGB_8888)
             val stickerPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { textSize = 150f; textAlign = Paint.Align.CENTER; color = Color.WHITE }
             Canvas(stickerBitmap).drawText(stickerText, 128f, 178f, stickerPaint)
             val stickerSettings = StaticOverlaySettings.Builder().setScale(0.18f, 0.18f).setOverlayFrameAnchor(0.08f, 0.08f).build()
@@ -4337,7 +4341,7 @@ class EditorActivity : Activity() {
             }
         }
         if (textOverlay.isNotBlank()) {
-            val textBitmap = Bitmap.createBitmap(1080, 1920, Bitmap.Config.ARGB_8888)
+            val textBitmap = createBitmap(1080, 1920, Bitmap.Config.ARGB_8888)
             Canvas(textBitmap).apply {
                 val face=if(toolSettings.optString("text.font","Noto Sans")=="Noto Nastaliq Urdu")runCatching{Typeface.createFromAsset(assets,"fonts/NotoNastaliqUrdu-Regular.ttf")}.getOrElse{Typeface.create("NotoNastaliqUrdu",Typeface.NORMAL)}else Typeface.create("sans-serif",Typeface.NORMAL)
                 val paint=TextPaint(Paint.ANTI_ALIAS_FLAG).apply{color=when(toolSettings.optString("text.text_color","White")){"Yellow"->Color.YELLOW;"Cyan"->Color.CYAN;"Green"->Color.GREEN;"Red"->Color.RED;else->Color.WHITE};textSize=textSizeSp.coerceIn(12,64)*2.2f;setLetterSpacing(toolSettings.optInt("text.letter_spacing",0)/100f);typeface=face;setShadowLayer(if(fxPreset=="Neon Glow")18f else maxOf(8f,toolSettings.optInt("text.glow",0).toFloat()),2f,2f,if(fxPreset=="Neon Glow"||toolSettings.optInt("text.glow",0)>0)Color.CYAN else Color.BLACK)}
@@ -4385,19 +4389,19 @@ class EditorActivity : Activity() {
                 Color.red(selectedFilter.tintRgb), Color.green(selectedFilter.tintRgb), Color.blue(selectedFilter.tintRgb))
         } else 0
         if (tintColor != 0 || fxPreset == "Warm Glow") {
-            val tintBitmap = Bitmap.createBitmap(1080, 1920, Bitmap.Config.ARGB_8888)
+            val tintBitmap = createBitmap(1080, 1920, Bitmap.Config.ARGB_8888)
             Canvas(tintBitmap).drawColor(if (tintColor != 0) tintColor else 0x22ffbb55)
             overlays.add(BitmapOverlay.createStaticBitmapOverlay(tintBitmap))
         }
         val tempValue=toolSettings.optInt("adjust.temperature",0);val tintValue=toolSettings.optInt("adjust.tint",0)
-        if(tempValue!=0||tintValue!=0){val color=when{tempValue>0->0x22ff6b00;tempValue<0->0x22287bff;tintValue>0->0x22cc22aa;tintValue<0->0x2222aa55;else->0};val colorBitmap=Bitmap.createBitmap(1080,1920,Bitmap.Config.ARGB_8888);Canvas(colorBitmap).drawColor(color);overlays.add(BitmapOverlay.createStaticBitmapOverlay(colorBitmap))}
-        val highlightValue=toolSettings.optInt("adjust.highlights",0);if(highlightValue>0){val b=Bitmap.createBitmap(1080,1920,Bitmap.Config.ARGB_8888);Canvas(b).drawColor(Color.argb((highlightValue/4).coerceIn(0,80),255,255,255));overlays.add(BitmapOverlay.createStaticBitmapOverlay(b))}
-        val shadowValue=toolSettings.optInt("adjust.shadows",0);if(shadowValue<0){val b=Bitmap.createBitmap(1080,1920,Bitmap.Config.ARGB_8888);Canvas(b).drawColor(Color.argb((kotlin.math.abs(shadowValue)/4).coerceIn(0,80),0,0,0));overlays.add(BitmapOverlay.createStaticBitmapOverlay(b))}
-        if(fxPreset=="Light Leak"){val leak=Bitmap.createBitmap(1080,1920,Bitmap.Config.ARGB_8888);val paint=Paint(Paint.ANTI_ALIAS_FLAG).apply{shader=android.graphics.LinearGradient(0f,0f,1080f,1920f,intArrayOf(0x77ffb347,0x22ff6b00,0x00000000),null,Shader.TileMode.CLAMP)};Canvas(leak).drawRect(0f,0f,1080f,1920f,paint);overlays.add(BitmapOverlay.createStaticBitmapOverlay(leak))}
-        if(fxPreset=="Glitch"){val glitch=Bitmap.createBitmap(1080,1920,Bitmap.Config.ARGB_8888);val c=Canvas(glitch);val p=Paint(Paint.ANTI_ALIAS_FLAG);for(y in 100..1800 step 170){p.color=0x33ff0000;c.drawRect(0f,y.toFloat(),1080f,(y+5).toFloat(),p);p.color=0x3300ffff;c.drawRect(40f,y+9f,1080f,y+13f,p)};overlays.add(BitmapOverlay.createStaticBitmapOverlay(glitch))}
-        if(fxPreset=="Grain"){val grain=Bitmap.createBitmap(270,480,Bitmap.Config.ARGB_8888);val noise=IntArray(270*480){val n=Random.nextInt(50,240);Color.argb(38,n,n,n)};grain.setPixels(noise,0,270,0,0,270,480);overlays.add(BitmapOverlay.createStaticBitmapOverlay(Bitmap.createScaledBitmap(grain,1080,1920,false)))}
+        if(tempValue!=0||tintValue!=0){val color=when{tempValue>0->0x22ff6b00;tempValue<0->0x22287bff;tintValue>0->0x22cc22aa;tintValue<0->0x2222aa55;else->0};val colorBitmap=createBitmap(1080,1920,Bitmap.Config.ARGB_8888);Canvas(colorBitmap).drawColor(color);overlays.add(BitmapOverlay.createStaticBitmapOverlay(colorBitmap))}
+        val highlightValue=toolSettings.optInt("adjust.highlights",0);if(highlightValue>0){val b=createBitmap(1080,1920,Bitmap.Config.ARGB_8888);Canvas(b).drawColor(Color.argb((highlightValue/4).coerceIn(0,80),255,255,255));overlays.add(BitmapOverlay.createStaticBitmapOverlay(b))}
+        val shadowValue=toolSettings.optInt("adjust.shadows",0);if(shadowValue<0){val b=createBitmap(1080,1920,Bitmap.Config.ARGB_8888);Canvas(b).drawColor(Color.argb((kotlin.math.abs(shadowValue)/4).coerceIn(0,80),0,0,0));overlays.add(BitmapOverlay.createStaticBitmapOverlay(b))}
+        if(fxPreset=="Light Leak"){val leak=createBitmap(1080,1920,Bitmap.Config.ARGB_8888);val paint=Paint(Paint.ANTI_ALIAS_FLAG).apply{shader=android.graphics.LinearGradient(0f,0f,1080f,1920f,intArrayOf(0x77ffb347,0x22ff6b00,0x00000000),null,Shader.TileMode.CLAMP)};Canvas(leak).drawRect(0f,0f,1080f,1920f,paint);overlays.add(BitmapOverlay.createStaticBitmapOverlay(leak))}
+        if(fxPreset=="Glitch"){val glitch=createBitmap(1080,1920,Bitmap.Config.ARGB_8888);val c=Canvas(glitch);val p=Paint(Paint.ANTI_ALIAS_FLAG);for(y in 100..1800 step 170){p.color=0x33ff0000;c.drawRect(0f,y.toFloat(),1080f,(y+5).toFloat(),p);p.color=0x3300ffff;c.drawRect(40f,y+9f,1080f,y+13f,p)};overlays.add(BitmapOverlay.createStaticBitmapOverlay(glitch))}
+        if(fxPreset=="Grain"){val grain=createBitmap(270,480,Bitmap.Config.ARGB_8888);val noise=IntArray(270*480){val n=Random.nextInt(50,240);Color.argb(38,n,n,n)};grain.setPixels(noise,0,270,0,0,270,480);overlays.add(BitmapOverlay.createStaticBitmapOverlay(Bitmap.createScaledBitmap(grain,1080,1920,false)))}
         if (fxPreset == "Vignette") {
-            val vignetteBitmap = Bitmap.createBitmap(1080, 1920, Bitmap.Config.ARGB_8888)
+            val vignetteBitmap = createBitmap(1080, 1920, Bitmap.Config.ARGB_8888)
             val vignettePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
                 shader = RadialGradient(540f, 960f, 1380f,
                     intArrayOf(0x00000000, 0x99000000.toInt()),
@@ -4425,10 +4429,10 @@ class EditorActivity : Activity() {
             Toast.makeText(this, "Trim range is invalid. Check Edit settings.", Toast.LENGTH_LONG).show()
             return
         }
-        val opacityBitmap = Bitmap.createBitmap(1080, 1920, Bitmap.Config.ARGB_8888).also { Canvas(it).drawColor(Color.BLACK) }
-        val transitionFlashBitmap = Bitmap.createBitmap(1080,1920,Bitmap.Config.ARGB_8888).also { Canvas(it).drawColor(Color.WHITE) }
+        val opacityBitmap = createBitmap(1080, 1920, Bitmap.Config.ARGB_8888).also { Canvas(it).drawColor(Color.BLACK) }
+        val transitionFlashBitmap = createBitmap(1080,1920,Bitmap.Config.ARGB_8888).also { Canvas(it).drawColor(Color.WHITE) }
         val fxBitmap = if (fxPreset == "Fade" || fxPreset == "Flash") {
-            Bitmap.createBitmap(1080, 1920, Bitmap.Config.ARGB_8888).also { Canvas(it).drawColor(if (fxPreset == "Fade") Color.BLACK else Color.WHITE) }
+            createBitmap(1080, 1920, Bitmap.Config.ARGB_8888).also { Canvas(it).drawColor(if (fxPreset == "Fade") Color.BLACK else Color.WHITE) }
         } else null
         val videoItems = mutableListOf<EditedMediaItem>()
         val transitionVideoSources = mutableListOf<TransitionVideoCompositionFactory.SourceSegment>()
@@ -6959,7 +6963,7 @@ class EditorActivity : Activity() {
         val slot = prefs.getInt("theme.active_slot", -1)
         val raw = if (prefs.getString("theme.mode", "Dark") == "Custom" && slot in 0..4) prefs.getString("theme.slot.$slot", null) else null
         val bitmap = raw?.let { value -> runCatching { decodeBitmapBounded(value.toUri(), 1024) }.getOrNull() }
-        return if (bitmap != null) android.graphics.drawable.BitmapDrawable(resources, bitmap).also { it.alpha = 150 } else android.graphics.drawable.ColorDrawable(bg)
+        return if (bitmap != null) bitmap.toDrawable(resources).also { it.alpha = 150 } else android.graphics.drawable.ColorDrawable(bg)
     }
 
     private fun button(text:String,desc:String,click:()->Unit)=Button(this).apply{
