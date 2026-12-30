@@ -7,6 +7,7 @@ import android.graphics.BitmapFactory
 import android.graphics.Canvas
 import android.graphics.Paint
 import android.graphics.Rect
+import androidx.core.graphics.scale
 import android.media.MediaMetadataRetriever
 import android.net.Uri
 import android.os.Build
@@ -119,8 +120,7 @@ class MediaImporter(
                 val edge = maxOf(frame.width, frame.height)
                 if (edge <= MAX_VIDEO_FRAME_EDGE) return frame
                 val scale = MAX_VIDEO_FRAME_EDGE.toFloat() / edge
-                val scaled = Bitmap.createScaledBitmap(
-                    frame,
+                val scaled = frame.scale(
                     (frame.width * scale).toInt().coerceAtLeast(1),
                     (frame.height * scale).toInt().coerceAtLeast(1),
                     true
