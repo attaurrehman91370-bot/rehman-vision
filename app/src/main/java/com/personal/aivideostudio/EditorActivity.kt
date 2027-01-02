@@ -4016,8 +4016,8 @@ class EditorActivity : Activity() {
         val sticker=toolSettings.optString("overlay.sticker","None")
         val emoji=when(sticker){"Star"->"⭐";"Heart"->"❤️";"Fire"->"🔥";"Sparkle"->"✨";else->""}
         if(emoji.isNotEmpty())(canvasContainer?:preview).addView(TextView(this).apply{text=emoji;textSize=34f;contentDescription="Sticker "+sticker},FrameLayout.LayoutParams(dp(64),dp(64),Gravity.TOP or Gravity.START))
-        val clipFilterName = previewMediaUris.getOrNull(currentPreviewIndex)?.toString()?.let { toolSettings.optString("filter.clip." + it.hashCode(), "") }.orEmpty()
-        val activeFilterName = previewFilterName ?: if (filterScope == "clip" && clipFilterName.isNotBlank()) clipFilterName else toolSettings.optString("filter.filter", filterPreset)
+        val overlayClipFilterName = previewMediaUris.getOrNull(currentPreviewIndex)?.toString()?.let { toolSettings.optString("filter.clip." + it.hashCode(), "") }.orEmpty()
+        val activeFilterName = previewFilterName ?: if (filterScope == "clip" && overlayClipFilterName.isNotBlank()) clipFilterName else toolSettings.optString("filter.filter", filterPreset)
         val activeFilter = VcsPresetCatalog.filters.firstOrNull { it.name == activeFilterName }
         val tintAlpha = ((activeFilter?.tintAlpha ?: 0) * intensity / 100).coerceIn(0, 255)
         val tint = if (activeFilter != null && tintAlpha > 0) Color.argb(tintAlpha, Color.red(activeFilter.tintRgb), Color.green(activeFilter.tintRgb), Color.blue(activeFilter.tintRgb)) else Color.TRANSPARENT
