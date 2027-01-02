@@ -148,9 +148,6 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
 
-        window.statusBarColor = Color.BLACK
-        window.navigationBarColor = Color.BLACK
-        window.isStatusBarContrastEnforced = false
         window.isNavigationBarContrastEnforced = false
         val attributes = window.attributes
         attributes.layoutInDisplayCutoutMode =
