@@ -7,7 +7,7 @@ import androidx.core.graphics.get
 
 import androidx.core.graphics.createBitmap
 
-import android.app.Activity
+import androidx.activity.ComponentActivity
 import android.animation.ObjectAnimator
 import kotlin.random.Random
 import android.Manifest
@@ -176,7 +176,7 @@ private class FadeEnvelopeProcessor(
 }
 
 @UnstableApi
-class EditorActivity : Activity() {
+class EditorActivity : ComponentActivity() {
     override fun attachBaseContext(newBase: Context) {
         super.attachBaseContext(AppLocale.wrap(newBase))
     }
