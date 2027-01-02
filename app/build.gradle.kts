@@ -33,7 +33,7 @@ android {
     defaultConfig {
         applicationId = "com.personal.aivideostudio"
         minSdk = 31
-        targetSdk = 35
+        targetSdk = 36
         versionCode = 120184
         versionName = "1.2.184"
 
