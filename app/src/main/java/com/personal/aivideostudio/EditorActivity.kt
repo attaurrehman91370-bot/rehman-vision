@@ -1558,7 +1558,7 @@ class EditorActivity : ComponentActivity() {
             .setRemoveVideo(true)
             .setEffects(Effects(processors, emptyList()))
             .build()
-        val composition = Composition.Builder(EditedMediaItemSequence.Builder(item).build()).build()
+        val composition = Composition.Builder(EditedMediaItemSequence.Builder(setOf(C.TRACK_TYPE_AUDIO)).addItem(item).build()).build()
         val listener = object : Transformer.Listener {
             override fun onCompleted(composition: Composition, exportResult: ExportResult) {
                 if (!cancellationGuard.mayPublish()) {
@@ -4843,8 +4843,8 @@ class EditorActivity : ComponentActivity() {
                 MediaItem.fromUri(Uri.fromFile(createSilenceWav(lane.timelineStartMs)))
             ).setRemoveVideo(true).build()
             sequences.add(
-                if (lane.timelineStartMs > 0L) EditedMediaItemSequence.Builder(silence).addItem(audioItem).build()
-                else EditedMediaItemSequence.Builder(audioItem).build()
+                if (lane.timelineStartMs > 0L) EditedMediaItemSequence.Builder(setOf(C.TRACK_TYPE_AUDIO)).addItem(silence).addItem(audioItem).build()
+                else EditedMediaItemSequence.Builder(setOf(C.TRACK_TYPE_AUDIO)).addItem(audioItem).build()
             )
         }
         if (skippedContinuousSilenceRemoval) {
@@ -4866,7 +4866,7 @@ class EditorActivity : ComponentActivity() {
                 }
                 val overlayEffects = Effects(emptyList(), listOf(overlayTransform, AlphaScale(toolSettings.optInt("overlay.opacity", 100).coerceIn(0, 100) / 100f)))
                 val overlayItem = EditedMediaItem.Builder(overlayMedia).setRemoveAudio(true).setEffects(overlayEffects).build()
-                sequences.add(EditedMediaItemSequence.Builder(overlayItem).setIsLooping(overlayDuration < videoTotalDurationMs).build())
+                sequences.add(EditedMediaItemSequence.Builder(setOf(C.TRACK_TYPE_VIDEO)).addItem(overlayItem).setIsLooping(overlayDuration < videoTotalDurationMs).build())
             }
         }
         fun buildAudioSequence(rawUri: String, looping: Boolean, startOffsetMs: Long): EditedMediaItemSequence {
@@ -4933,7 +4933,7 @@ class EditorActivity : ComponentActivity() {
             }
             val sequenceBuilder = if (offsetMs > 0L) {
                 val silence = EditedMediaItem.Builder(MediaItem.fromUri(Uri.fromFile(createSilenceWav(offsetMs)))).setRemoveVideo(true).build()
-                EditedMediaItemSequence.Builder(silence)
+                EditedMediaItemSequence.Builder(setOf(C.TRACK_TYPE_AUDIO)).addItem(silence)
             } else null
             var builder = sequenceBuilder
             var cycleOffsetMs = 0L
@@ -4945,7 +4945,7 @@ class EditorActivity : ComponentActivity() {
                     val segmentStart = cycleBoundaries[index]
                     val segmentEnd = cycleBoundaries[index+1]
                     val item = buildSegment(segmentStart,segmentEnd,cycleOffsetMs+segmentStart)
-                    if (builder == null) builder = EditedMediaItemSequence.Builder(item) else builder.addItem(item)
+                    if (builder == null) builder = EditedMediaItemSequence.Builder(setOf(C.TRACK_TYPE_AUDIO)).addItem(item) else builder.addItem(item)
                 }
                 cycleOffsetMs += cycleLength
                 remainingTrackMs -= cycleLength
