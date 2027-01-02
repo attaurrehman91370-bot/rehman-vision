@@ -5254,7 +5254,6 @@ class EditorActivity : Activity() {
                 }
                 pendingMediaStoreUri = null
                 file.delete()
-            }
             // Stop the foreground progress service as soon as the verified file is saved.
             ExportService.complete(applicationContext)
             Toast.makeText(applicationContext, "Video saved to Movies/VisionCraftStudio.", Toast.LENGTH_LONG).show()
