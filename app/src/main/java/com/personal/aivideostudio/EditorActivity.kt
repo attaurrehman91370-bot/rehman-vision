@@ -481,8 +481,6 @@ class EditorActivity : ComponentActivity() {
         val cleanupNow = System.currentTimeMillis()
         ExportTempFileCleanup.cleanup(cacheDir, cleanupNow)
         ExportTempFileCleanup.cleanup(File(filesDir, "exports"), cleanupNow)
-        window.statusBarColor = bg
-        window.navigationBarColor = bg
         WindowCompat.setDecorFitsSystemWindows(window, false)
         WindowCompat.getInsetsController(window, window.decorView).apply {
             isAppearanceLightStatusBars = false
