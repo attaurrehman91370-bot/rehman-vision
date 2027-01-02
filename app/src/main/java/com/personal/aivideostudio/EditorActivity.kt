@@ -25,7 +25,6 @@ import android.speech.SpeechRecognizer
 import android.speech.RecognizerIntent
 import android.speech.RecognitionListener
 import android.widget.ProgressBar
-import android.app.ProgressDialog
 import android.app.AlertDialog
 import android.text.InputType
 import android.text.TextPaint
@@ -1454,7 +1453,6 @@ class EditorActivity : Activity() {
         normalizationDialog = ProgressDialog(this).apply {
             setTitle("Audio Normalization")
             setMessage("Analyzing audio · 0%")
-            setProgressStyle(ProgressDialog.STYLE_HORIZONTAL)
             max = 100
             progress = 0
             setCancelable(false)
@@ -1530,7 +1528,6 @@ class EditorActivity : Activity() {
         denoiseDialog = ProgressDialog(this).apply {
             setTitle("AI Noise Removal")
             setMessage("Processing audio · 0%")
-            setProgressStyle(ProgressDialog.STYLE_HORIZONTAL)
             max = 100
             progress = 0
             setCancelable(true)
@@ -2419,7 +2416,6 @@ class EditorActivity : Activity() {
         val progress = ProgressDialog(this).apply {
             setTitle("Auto Transitions")
             setMessage("Analyzing boundaries · 0%")
-            setProgressStyle(ProgressDialog.STYLE_HORIZONTAL)
             max = 100
             this.progress = 0
             setCancelable(false)
@@ -2893,7 +2889,6 @@ class EditorActivity : Activity() {
         val progress = ProgressDialog(this).apply {
             setTitle("Auto Motion · " + categoryId)
             setMessage("Analyzing imported clips · 0%")
-            setProgressStyle(ProgressDialog.STYLE_HORIZONTAL)
             max = 100
             this.progress = 0
             setCancelable(false)
@@ -3981,7 +3976,7 @@ class EditorActivity : Activity() {
         if(fxPreset=="Shake"&&canvasContainer!=null){shakeAnimator=ObjectAnimator.ofFloat(canvasContainer,View.TRANSLATION_X,-dp(4).toFloat(),dp(4).toFloat()).apply{duration=90;repeatMode=android.animation.ValueAnimator.REVERSE;repeatCount=android.animation.ValueAnimator.INFINITE;start()}}
         if(Build.VERSION.SDK_INT>=31){val activeClipRaw=previewMediaUris.getOrNull(currentPreviewIndex)?.toString();val clipEffectId=activeClipRaw?.let{toolSettings.optString("fx.effect.clip."+it.hashCode(),"")}.orEmpty();val activeEffectId=VcsEffectRenderer.effectivePresetId(toolSettings.optString("fx.effect_id",""),clipEffectId,previewEffectId);val activeEffect=VcsEffectCatalog.find(activeEffectId);val bgBlur=when(toolSettings.optString("ratio.canvas_background","")){"Blur Low"->3f;"Blur Medium"->7f;"Blur High"->12f;"Smart Extend"->18f;else->0f};val effectBlur=if(activeEffect?.family==VcsEffectCatalog.Family.SOFT_BLUR)1.5f+activeEffect.intensity.coerceIn(0.12f,0.95f)*18f else 0f;val radius=maxOf(bgBlur,if(fxPreset=="Blur")7f else 0f,effectBlur);val clipFilterName=previewMediaUris.getOrNull(currentPreviewIndex)?.toString()?.let{toolSettings.optString("filter.clip."+it.hashCode(),"")}.orEmpty();val filterName=previewFilterName?:if(filterScope=="clip"&&clipFilterName.isNotBlank())clipFilterName else toolSettings.optString("filter.filter",filterPreset);val filter=VcsPresetCatalog.filters.firstOrNull{it.name==filterName};val effectContrast=if(activeEffect?.family==VcsEffectCatalog.Family.CONTRAST)1f+activeEffect.intensity.coerceIn(0.12f,0.95f)*0.85f else if(activeEffect?.family==VcsEffectCatalog.Family.COLOR_GRADE)1f+activeEffect.intensity.coerceIn(0.12f,0.95f)*0.45f else 1f;val contrastFactor=(contrast.coerceIn(0,200)/100f)*(filter?.contrast?:1f)*effectContrast;val filterSaturation=1f+(filter?.saturation?:0f)/100f;val effectSaturation=when(activeEffect?.family){VcsEffectCatalog.Family.MONOCHROME->0f;VcsEffectCatalog.Family.COLOR_GRADE->(1f+(activeEffect.secondary.coerceIn(-0.7f,0.7f)*0.55f+activeEffect.intensity*0.18f)).coerceIn(0f,2f);else->1f};val effectiveSaturation=(saturation.coerceIn(0,200)/100f*filterSaturation*effectSaturation).coerceIn(0f,2f);val effectLightness=if(activeEffect?.family==VcsEffectCatalog.Family.COLOR_GRADE)activeEffect.secondary.coerceIn(-0.7f,0.7f)*14f else 0f;val effectiveLightness=(brightness+(filter?.lightness?:0f)+effectLightness).coerceIn(-100f,100f);val offset=(1f-contrastFactor)*128f+effectiveLightness*2.55f;val colorMatrix=android.graphics.ColorMatrix().apply{setSaturation(effectiveSaturation);postConcat(android.graphics.ColorMatrix(floatArrayOf(contrastFactor,0f,0f,0f,offset,0f,contrastFactor,0f,0f,offset,0f,0f,contrastFactor,0f,offset,0f,0f,0f,1f,0f)));val tintAlpha=((filter?.tintAlpha?:0).coerceIn(0,255))/255f;if(tintAlpha>0f){val tint=filter?.tintRgb?:Color.BLACK;postConcat(android.graphics.ColorMatrix(floatArrayOf(1f-tintAlpha,0f,0f,0f,Color.red(tint)*tintAlpha,0f,1f-tintAlpha,0f,0f,Color.green(tint)*tintAlpha,0f,0f,1f-tintAlpha,0f,Color.blue(tint)*tintAlpha,0f,0f,0f,1f,0f)))} };val colorEffect=RenderEffect.createColorFilterEffect(android.graphics.ColorMatrixColorFilter(colorMatrix));val blurEffect=if(radius>0f)RenderEffect.createBlurEffect(radius,radius,Shader.TileMode.CLAMP)else null;canvasContainer?.setRenderEffect(if(blurEffect!=null)RenderEffect.createChainEffect(colorEffect,blurEffect)else colorEffect)}
         overlayUri?.let { raw ->
-            val overlayType=resolvedMediaMimeType(raw.toUri())?: ""
+            val overlayType=resolvedMediaMimeType(raw.toUri())
             if(overlayType.startsWith("video/")){
                 val pip=VideoView(this).apply{
                     alpha=toolSettings.optInt("overlay.opacity",100).coerceIn(0,100)/100f
@@ -4281,7 +4276,7 @@ class EditorActivity : Activity() {
             val type = resolvedMediaMimeType(raw.toUri())
             type.startsWith("video/") || type.startsWith("image/")
         }
-        val sourceVideo = mediaSources.firstOrNull { resolvedMediaMimeType(it.toUri())?.startsWith("video/") == true }
+        val sourceVideo = mediaSources.firstOrNull { resolvedMediaMimeType(it.toUri()).startsWith("video/") }
         if (mediaSources.isEmpty()) {
             Toast.makeText(this, "Select at least one video or image before exporting.", Toast.LENGTH_LONG).show()
             announce("No exportable media selected.")
@@ -4986,7 +4981,6 @@ class EditorActivity : Activity() {
         exportDialog = ProgressDialog(this).apply {
             setTitle("Exporting video")
             setMessage("Preparing your edited video...")
-            setProgressStyle(ProgressDialog.STYLE_HORIZONTAL)
             max = 100
             setCancelable(true)
             setOnCancelListener {
@@ -5485,7 +5479,6 @@ class EditorActivity : Activity() {
         val dialog = ProgressDialog(this).apply {
             setTitle("Auto Keyframe")
             setMessage("Analyzing selected clip...")
-            setProgressStyle(ProgressDialog.STYLE_HORIZONTAL)
             max = 100
             progress = 0
             setCancelable(true)
@@ -6083,7 +6076,7 @@ class EditorActivity : Activity() {
     private fun displayPreviewMedia(index: Int, autoplay: Boolean, refreshOverlays: Boolean = true): Boolean {
         if (index !in previewMediaUris.indices) return false
         val uri = previewMediaUris[index]
-        val type = resolvedMediaMimeType(uri) ?: return false
+        val type = resolvedMediaMimeType(uri)
         CrashDiagnostics.updatePlaybackState("preview clip=${index + 1}/${previewMediaUris.size} playing=$autoplay")
         val loadToken = previewLoadGuard.begin()
         previewOverlapLoadGuard.begin()
@@ -6305,7 +6298,7 @@ class EditorActivity : Activity() {
         val overlap = minOf(duration, currentDuration / 2L, nextDuration / 2L)
         if (overlap < 1L || clipElapsedMs < currentDuration - overlap) return
         val nextUri = previewMediaUris[next]
-        val nextType = resolvedMediaMimeType(nextUri) ?: return
+        val nextType = resolvedMediaMimeType(nextUri)
         if (!nextType.startsWith("video/") && !nextType.startsWith("image/")) return
         val target = canvasContainer ?: preview
         if (nextType.startsWith("image/")) {
@@ -6739,7 +6732,6 @@ class EditorActivity : Activity() {
         val dialog = ProgressDialog(this).apply {
             setTitle("Auto Reframe · Subject Tracking")
             setMessage("Preparing person detection...")
-            setProgressStyle(ProgressDialog.STYLE_HORIZONTAL)
             max = 100
             progress = 0
             setCancelable(true)
