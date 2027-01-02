@@ -1,4 +1,5 @@
 package com.personal.aivideostudio
+import androidx.activity.OnBackPressedCallback
 import androidx.core.content.edit
 import androidx.core.graphics.withSave
 import androidx.core.graphics.drawable.toDrawable
@@ -469,6 +470,14 @@ class EditorActivity : Activity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        onBackPressedDispatcher.addCallback(this, object : OnBackPressedCallback(true) {
+            override fun handleOnBackPressed() {
+                if (sheet != null) closeSheet() else {
+                    saveDraft()
+                    finish()
+                }
+            }
+        })
         val cleanupNow = System.currentTimeMillis()
         ExportTempFileCleanup.cleanup(cacheDir, cleanupNow)
         ExportTempFileCleanup.cleanup(File(filesDir, "exports"), cleanupNow)
@@ -7027,5 +7036,5 @@ class EditorActivity : Activity() {
         backgroundRemovedBitmap = null
         super.onDestroy()
     }
-    override fun onBackPressed(){if(sheet!=null)closeSheet()else{saveDraft();super.onBackPressed()}}
+
 }
