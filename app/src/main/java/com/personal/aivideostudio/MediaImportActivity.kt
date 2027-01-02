@@ -111,8 +111,6 @@ class MediaImportActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        window.statusBarColor = Color.BLACK
-        window.navigationBarColor = Color.BLACK
         buildUi()
         if (hasMediaPermission()) loadMedia() else requestMediaPermission()
     }
