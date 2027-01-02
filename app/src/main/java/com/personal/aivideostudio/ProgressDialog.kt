@@ -60,7 +60,7 @@ class ProgressDialog(context: Context) {
         dialog.setCanceledOnTouchOutside(cancelable)
     }
 
-    fun setOnCancelListener(listener: () -> Unit) {
+    fun setOnCancelListener(listener: (() -> Unit)?) {
         cancelAction = listener
     }
 
